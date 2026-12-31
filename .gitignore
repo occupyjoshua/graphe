@@ -1,0 +1,34 @@
+# Built SQLite resource packs & user databases
+resources/**/*.db
+resources/**/*.db-wal
+resources/**/*.db-shm
+resources/**/*.db.tmp
+user/*.db
+user/*.db-wal
+user/*.db-shm
+
+# Downloaded upstream source archives
+pack-builder/.cache/
+
+# Compiled binaries & Blood build artifacts
+/bin/
+/build/
+/target/
+*.o
+*.a
+*.so
+.blood-cache/
+.toolchain/
+app-gui/graphe
+graphe
+
+# Python
+__pycache__/
+*.py[cod]
+.pytest_cache/
+
+# Local verification captures & OS files
+smoke-*.png
+.DS_Store
+*.swp
+*~

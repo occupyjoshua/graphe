@@ -1,0 +1,14 @@
+schema_version = 1
+id = "bsb"
+kind = "bible"
+name = "Berean Standard Bible"
+short_name = "BSB"
+language = "en"
+direction = "ltr"
+version = "2024.1"
+license = "Public Domain (CC0 1.0)"
+license_url = "https://berean.bible/terms.htm"
+attribution = "The Holy Bible, Berean Standard Bible, BSB is produced in cooperation with Bible Hub, Discovery Bible, OpenBible.com, and the Berean Bible Translation Committee. This text of God's Word has been dedicated to the public domain."
+source_url = "https://bereanbible.com/bsb.txt"
+# Run `python3 pack-builder/build_bsb.py` to generate resources/bsb/pack.db
+# and populate source_sha256, built_at, book_count, chapter_count, verse_count.
