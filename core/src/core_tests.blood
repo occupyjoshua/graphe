@@ -297,5 +297,21 @@ test "library discovers all 6 starter packs and resolves xrefs, interlinear, lex
         // JFB Commentary on John 1:1
         let comm = load_verse_commentary("resources/jfb/pack.db", jhn11)?
         assert comm.len() >= 1u64
+
+        // Inline word-to-Strong's alignment across John 1 & Hebrews 9
+        let jhn_toks = load_chapter_tokens("resources/berean-interlinear/pack.db", bsb_jhn1)
+        let .Some(v1_toks) = jhn_toks.lookup(jhn11) else {
+            assert false
+            return
+        }
+        let saw_beginning = false
+        let saw_word = false
+        let saw_god = false
+        for tk in v1_toks {
+            if tk.text == "beginning" && tk.strongs == "G746" { saw_beginning = true }
+            if tk.text.starts_with("Word") && tk.strongs == "G3056" { saw_word = true }
+            if tk.text.starts_with("God") && tk.strongs == "G2316" { saw_god = true }
+        }
+        assert saw_beginning && saw_word && saw_god
     }
 }

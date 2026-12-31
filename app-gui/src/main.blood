@@ -47,8 +47,9 @@ pub enum Msg {
     OpenPackLibrary
     ToggleAaPopover
     CloseOverlay
-    // Verse selection, gutter rail, word study
+    // Verse selection, inline word click, gutter rail, word study
     SelectVerse(u32)
+    ClickInlineWord { verse: u32, strongs: str }
     SetHighlight(str)
     CopyActiveVerse
     FocusNoteEditor
@@ -98,6 +99,7 @@ pub struct AppState {
     active_verse: Option<u32>
     range_end_verse: Option<u32>
     verses: Vec<graphe_core.Verse>
+    chapter_tokens: Map<i64, Vec<graphe_core.InlineToken>>
     kjv_verses: Vec<graphe_core.Verse>
     highlights: Map<i64, str>
     // Study Inspector live data (anchored to active_verse)
@@ -266,6 +268,8 @@ priv fn load_chapter_into(
         s.active_verse = anchor_verse
         s.range_end_verse = range_end
         s.verses = move vs
+        let int_p = if pack_is_mounted(s, "berean-interlinear") { s.int_db_path.clone() } else { "" }
+        s.chapter_tokens = graphe_core.load_chapter_tokens(int_p, s.verses)
         if !s.kjv_db_path.is_empty() && pack_is_mounted(s, "kjv") {
             s.kjv_verses = graphe_core.load_chapter(s.kjv_db_path, book_id, chapter) ?? []
         } else {
@@ -500,10 +504,103 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn compute_prose_avail_w(v: ui.View<Msg>, s: AppState, is_first_verse: bool) -> f32 {
+    let vw = if v.vw > 100.0 { v.vw } else { 1240.0 }
+    let pane_w = match s.layout {
+        .Focus => {
+            let inner = vw - 20.0 - 88.0
+            if inner < 635.0 { inner } else { 635.0 }
+        },
+        .Inspector => {
+            let usable = vw - 20.0 - 38.0
+            let insp_w = if usable * 0.5 < 490.0 { usable * 0.5 } else { 490.0 }
+            let left = usable - insp_w - 52.0
+            if left < 600.0 { left } else { 600.0 }
+        },
+        .Workbench => {
+            let col_w = (vw - 36.0) / 3.0
+            col_w - 40.0
+        },
+    }
+    let gutter_w: f32 = if is_first_verse {
+        if s.theme is .Blood {
+            let cap_w = if s.chapter >= 100u32 { 86.0 } else if s.chapter >= 10u32 { 74.0 } else { 66.0 }
+            cap_w + 14.0
+        } else {
+            42.0
+        }
+    } else if s.show_vnums {
+        34.0
+    } else {
+        0.0
+    }
+    let avail = pane_w - gutter_w - 22.0
+    if avail < 120.0 { 120.0 } else { avail }
+}
+
+priv fn draw_inline_verse_words(
+    mut v: ui.View<Msg>,
+    verse: graphe_core.Verse,
+    tokens: Vec<graphe_core.InlineToken>,
+    avail_w: f32,
+    prose_f: ui.Font,
+    word_box_plain: ui.StyleId,
+    word_box_sel: ui.StyleId,
+    word_txt_st: ui.StyleId,
+    active_verse: bool,
+    active_strongs: str,
+) {
+    let n = tokens.len()
+    if n == 0u64 {
+        return
+    }
+    let gap_w: f32 = 2.0
+    let chip_pad_w: f32 = 6.0
+
+    // Measure each token width via cached zero-alloc host metrics
+    let widths = Vec.with_capacity<f32>(n)
+    for tk in tokens {
+        widths.push(v.measure_text(tk.text, prose_f) + chip_pad_w)
+    }
+
+    // Greedily pack into visual lines matching exact column measure
+    v.col("vw_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+        let idx: u64 = 0u64
+        let line_no: u64 = 0u64
+        while idx < n {
+            let start = idx
+            let line_w: f32 = 0.0
+            while idx < n {
+                let tw = widths[idx]
+                let extra = if idx == start { tw } else { gap_w + tw }
+                if idx > start && line_w + extra > avail_w {
+                    break
+                }
+                line_w = line_w + extra
+                idx = idx + 1u64
+            }
+            let end = idx
+            v.row("vl_${verse.verse_id}_${line_no}", ui.Box { w: .Fill, h: .Hug, gap: gap_w, align: .Baseline }) { mut v =>
+                for wi in start..end {
+                    let tk = tokens[wi]
+                    let is_sel = active_verse && !active_strongs.is_empty() && tk.strongs == active_strongs
+                    let bst = if is_sel { word_box_sel } else { word_box_plain }
+                    v.row("wb_${verse.verse_id}_${wi}", ui.Box { w: .Hug, h: .Hug, style: bst }) { mut v =>
+                        v.on_click(Msg.ClickInlineWord { verse: verse.verse, strongs: tk.strongs.clone() })
+                        v.text("wt_${verse.verse_id}_${wi}", tk.text, word_txt_st)
+                    }
+                }
+            }
+            line_no = line_no + 1u64
+        }
+    }
+}
+
 // ============================================================================
 // PANE 1: PRIMARY SCRIPTURE READER SHEET (BSB)
 // ============================================================================
 priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
+    v.reads_viewport = true
     let sheet_st = v.style(ui.Style {
         bg: .Some(p.surface),
         border: .Some(p.hairline),
@@ -543,9 +640,23 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         font: serif_display_font(48.0, 48.0),
     })
     let line_h = s.prose_size * 1.68
+    let prose_f = prose_font(if s.theme is .Blood { s.prose_size + 1.0 } else { s.prose_size }, line_h, s.use_alt_serif, s.theme)
     let prose_st = v.style(ui.Style {
         color: .Some(p.text),
-        font: prose_font(if s.theme is .Blood { s.prose_size + 1.0 } else { s.prose_size }, line_h, s.use_alt_serif, s.theme),
+        font: prose_f,
+    })
+    let word_box_plain = v.style(ui.Style {
+        hover_bg: .Some(p.brass_soft),
+        radius: 4.0,
+        pad: ui.Insets.xy(2.0, 0.0),
+    })
+    let word_box_sel = v.style(ui.Style {
+        bg: .Some(p.rubric_soft),
+        hover_bg: .Some(p.rubric_soft),
+        border: .Some(p.rubric),
+        border_w: 1.0,
+        radius: 4.0,
+        pad: ui.Insets.xy(2.0, 0.0),
     })
     let vnum_st = v.style(ui.Style {
         color: .Some(p.muted),
@@ -661,7 +772,29 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                             if verse.text.is_empty() {
                                 v.text_box("vt_${verse.verse_id}", "[Omitted in critical text]", ui.Sizing.Fill, ui.Sizing.Hug, omitted_st)
                             } else {
-                                v.text_box("vt_${verse.verse_id}", verse.text, ui.Sizing.Fill, ui.Sizing.Hug, prose_st)
+                                let use_inline = s.verses.len() <= 70u64 || anchored
+                                if use_inline {
+                                    match s.chapter_tokens.lookup(verse.verse_id) {
+                                        .Some(toks) if !toks.is_empty() => {
+                                            let avail_w = compute_prose_avail_w(v, s, verse.verse == 1u32)
+                                            draw_inline_verse_words(
+                                                mut v,
+                                                verse,
+                                                toks,
+                                                avail_w,
+                                                prose_f,
+                                                word_box_plain,
+                                                word_box_sel,
+                                                prose_st,
+                                                anchored,
+                                                s.active_strongs,
+                                            )
+                                        },
+                                        _ => v.text_box("vt_${verse.verse_id}", verse.text, ui.Sizing.Fill, ui.Sizing.Hug, prose_st),
+                                    }
+                                } else {
+                                    v.text_box("vt_${verse.verse_id}", verse.text, ui.Sizing.Fill, ui.Sizing.Hug, prose_st)
+                                }
                             }
                         }
                     }
@@ -978,6 +1111,23 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             refresh_anchored_study(mut s)
             s.toast = ""
         },
+        .ClickInlineWord { verse, strongs } => {
+            let verse_changed = match s.active_verse {
+                .Some(cur) => cur != verse,
+                .None => true,
+            }
+            s.active_verse = .Some(verse)
+            s.range_end_verse = .Some(verse)
+            if s.layout is .Focus { s.layout = .Inspector }
+            if verse_changed {
+                refresh_anchored_study(mut s)
+            }
+            if !strongs.is_empty() {
+                refresh_word_study(mut s, strongs, "")
+                s.inspector_tab = .Greek
+            }
+            s.toast = ""
+        },
         .SetHighlight(color) => {
             let vid = active_verse_id(s)
             try {
@@ -1167,6 +1317,7 @@ pub fn main() -> u8 {
             active_verse: .None,
             range_end_verse: .None,
             verses: [],
+            chapter_tokens: Map.new<i64, Vec<graphe_core.InlineToken>>(),
             kjv_verses: [],
             highlights: Map.new<i64, str>(),
             interlinear: [],

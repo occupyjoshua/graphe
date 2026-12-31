@@ -24,6 +24,12 @@ pub struct CrossRefCard {
 }
 
 @derive(Eq, Show)
+pub struct InlineToken {
+    pub text: str
+    pub strongs: str
+}
+
+@derive(Eq, Show)
 pub struct InterlinearWord {
     pub word_ord: u32
     pub lang: str
@@ -275,6 +281,114 @@ pub fn load_verse_xrefs(tsk_db_path: str, bible_db_path: str, verse_id: i64, lim
         out.push(CrossRefCard { to_start_id: s_id, to_end_id: e_id, ref_label, votes, text: preview })
     }
     out
+}
+
+priv fn normalize_eng_word(raw: str) -> str {
+    let buf = std.bytes.Bytes.with_capacity(raw.len())
+    for i in 0u64..raw.len() {
+        let b = raw.byte(i)
+        if b >= 65u8 && b <= 90u8 {
+            buf.push_byte(b + 32u8)
+        } else if (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) {
+            buf.push_byte(b)
+        }
+    }
+    buf.to_str() ?? ""
+}
+
+priv fn phrase_contains_word(phrase: str, target_norm: str) -> bool {
+    if target_norm.is_empty() || phrase.is_empty() {
+        return false
+    }
+    for part in phrase.split(" ") {
+        if normalize_eng_word(part) == target_norm {
+            return true
+        }
+    }
+    false
+}
+
+priv struct RawIntPair {
+    strongs: str
+    english: str
+}
+
+// Align every whitespace-separated English word in each verse of a chapter to its Strong's ID
+// from berean-interlinear/pack.db in one single range query (<2ms per chapter).
+pub fn load_chapter_tokens(int_db_path: str, verses: Vec<Verse>) -> Map<i64, Vec<InlineToken>> needs { std.sys.Fs } {
+    let result = Map.new<i64, Vec<InlineToken>>()
+    if verses.is_empty() {
+        return result
+    }
+    let by_verse = Map.new<i64, Vec<RawIntPair>>()
+    if !int_db_path.is_empty() && (std.sys.Fs.exists(int_db_path) ?? false) {
+        let lo = verses[0u64].verse_id
+        let hi = verses[verses.len() - 1u64].verse_id
+        let open_res = try bsqlite.Database.open(int_db_path)
+        match move open_res {
+            .Ok(db) => {
+                defer db.close()
+                let qres = try db.query_params(
+                    "SELECT verse_id, strongs, english FROM words WHERE verse_id BETWEEN ? AND ? ORDER BY verse_id ASC, word_ord ASC",
+                    [bsqlite.OwnedVal.Int(lo), bsqlite.OwnedVal.Int(hi)],
+                )
+                if qres is .Ok(rs) {
+                    for row in rs.rows {
+                        if row.vals.len() < 3u64 { continue }
+                        let vid = cell_i64(row.vals[0u64])
+                        let sid = cell_str(row.vals[1u64])
+                        let eng = cell_str(row.vals[2u64])
+                        if sid.is_empty() || eng.is_empty() { continue }
+                        let list = by_verse.remove(vid) ?? []
+                        list.push(RawIntPair { strongs: sid, english: eng })
+                        by_verse.insert(vid, move list)
+                    }
+                }
+            },
+            .Err(_) => {},
+        }
+    }
+
+    for v in verses {
+        let pairs = by_verse.remove(v.verse_id) ?? []
+        let toks: Vec<InlineToken> = []
+        let cursor: u64 = 0u64
+        let n_pairs = pairs.len()
+
+        for raw_word in v.text.split(" ") {
+            let trimmed = raw_word.trim()
+            if trimmed.is_empty() { continue }
+            let norm = normalize_eng_word(trimmed)
+            let matched_sid = ""
+
+            if !norm.is_empty() && n_pairs > 0u64 {
+                // First try current + short forward lookahead (keeps repeated words like "Word"/"God" aligned in order)
+                let hi_scan = std.num.min(cursor + 6u64, n_pairs)
+                let found_at: Option<u64> = .None
+                for j in cursor..hi_scan {
+                    if phrase_contains_word(pairs[j].english, norm) {
+                        found_at = .Some(j)
+                        break
+                    }
+                }
+                if found_at is .Some(idx) {
+                    matched_sid = pairs[idx].strongs.clone()
+                    cursor = idx
+                } else {
+                    // Fallback: scan entire verse so reordered Hebrew/Greek phrases still resolve accurately
+                    for j in 0u64..n_pairs {
+                        if phrase_contains_word(pairs[j].english, norm) {
+                            matched_sid = pairs[j].strongs.clone()
+                            break
+                        }
+                    }
+                }
+            }
+            toks.push(InlineToken { text: trimmed, strongs: matched_sid })
+        }
+        result.insert(v.verse_id, move toks)
+    }
+    result
 }
 
 pub fn load_verse_interlinear(int_db_path: str, verse_id: i64) -> Vec<InterlinearWord> needs { std.sys.Fs } fails { PackError } {

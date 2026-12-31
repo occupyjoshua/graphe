@@ -20,10 +20,11 @@
    - **3 Progressive Workspace States (`Focus | Inspector | Workbench`, `Ctrl+I`, `Ctrl+\`):** Focus Reader, Book + 38px Center Gutter Rail + Study Inspector, and 3-Pane Disciplined Workbench (`BSB | KJV Link Set A | Study Inspector`).
    - **All 6 Live Study Inspector Tabs:** `Greek` (polytonic Greek & RTL pointed Hebrew lemmas, Strong's + morph badge, STEPBible gloss, clickable BSB translation frequency bars, clickable reverse-interlinear word cards, clickable verse occurrences), `Refs` (344k TSK cross-refs with BSB previews), `Parallel` (BSB + KJV + SBLGNT/WLC), `Comm` (JFB exposition), `Notes` (`user/notes.db`), and `Search` (FTS5).
    - **All 4 Interactive Overlays:** `Ctrl+K`/`/` Command Palette (passages + Strong's + FTS5 + commands), `Ctrl+G` 66-Book Canonical Picker & Chapter Matrix (click `John 1 ▾`), `Ctrl+L` Offline BYOR Pack Library with live mount toggles & `manifest.toml` provenance (click `BSB`), and `AA` Typography & Theme Popover (`A−/A+`, verse numbers toggle, Noto/Liberation Serif toggle, Warm Obsidian / Archival Linen / Written in Blood themes).
-   - Verified live on Hyprland across Greek Interlinear (`John 1:1` `G3056`), Hebrew RTL (`Gen 1:1` `H7225`), Archival Linen 3-Pane Workbench (`BSB + KJV + JFB`), 66-Book Picker, and 6-Pack Library.
+   - **Inline Clickable English Words (`core/src/library.blood` -> `app-gui/src/main.blood`):** Every verse aligns its English words 1-to-1 to Berean Interlinear Strong's IDs in a single chapter query; words wrap via cached `View.measure_text`, tint antique brass on hover, and highlight all matching Strong's occurrences in rubric crimson when clicked—opening the exact Greek/Hebrew Word Study in place.
+   - **Written in Blood Scriptorium Craft (`app-gui/src/theme.blood`):** Bundled SIL OFL fonts (`UnifrakturMaguntia-Book`, `CinzelDecorative-Bold`, `EBGaramond-Variable`) + GPU `ui.View.canvas` illuminated drop-cap cartouche with double crimson hairlines, corner filigree vines, and antique-brass diamonds.
+   - Verified live on Hyprland across Greek Interlinear (`John 1:1` `G3056` with inline rubric `"Word"` pills), Hebrew RTL (`Gen 1:1` `H7225`), Written in Blood (`Heb 9:1` illuminated blackletter `9` + `αἷμα` `G129`), Archival Linen 3-Pane Workbench (`BSB + KJV + JFB`), 66-Book Picker, and 6-Pack Library.
 
 ## Next Polish / Future Milestones
-- Clickable individual English word tokens inline inside the reading prose (currently clicking a verse anchors it and opens all its clickable interlinear word cards right beside it).
 - `.desktop` launcher entry + SVG/PNG app icon installation (`design/icons/graphe-icon-01-rubric-gamma-*.png`) for Omarchy's app launcher.
 - BYOR importers (USFM / Markdown / Obsidian) & `app-tui/` terminal frontend sharing `core/`.
 
