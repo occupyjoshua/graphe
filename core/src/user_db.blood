@@ -1,0 +1,173 @@
+namespace graphe_core
+
+@derive(Eq, Show)
+pub struct UserNote {
+    pub id: i64
+    pub verse_id: i64
+    pub title: str
+    pub body: str
+}
+
+priv fn ensure_user_schema(mut db: bsqlite.Database) needs { std.sys.Fs } fails { PackError } {
+    let stmts: Vec<str> = [
+        "CREATE TABLE IF NOT EXISTS user_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
+        "CREATE TABLE IF NOT EXISTS highlights (id INTEGER PRIMARY KEY AUTOINCREMENT, pack_id TEXT NOT NULL, verse_id INTEGER NOT NULL, start_offset INTEGER NOT NULL DEFAULT 0, end_offset INTEGER NOT NULL DEFAULT -1, color TEXT NOT NULL DEFAULT 'brass', created_at TEXT NOT NULL DEFAULT '')",
+        "CREATE INDEX IF NOT EXISTS idx_highlights_verse ON highlights(verse_id)",
+        "CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, verse_id INTEGER NOT NULL, end_verse_id INTEGER, title TEXT NOT NULL DEFAULT '', body TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT '')",
+        "CREATE INDEX IF NOT EXISTS idx_notes_verse ON notes(verse_id)",
+        "CREATE TABLE IF NOT EXISTS bookmarks (id INTEGER PRIMARY KEY AUTOINCREMENT, verse_id INTEGER NOT NULL, end_verse_id INTEGER, label TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT '')",
+    ]
+    for s in stmts {
+        let _ = try { db.exec(s)? } catch { e => fail .Sql(e) }
+    }
+}
+
+priv fn open_user_db(db_path: str) -> bsqlite.Database needs { std.sys.Fs } fails { PackError } {
+    let parent = std.path.parent(db_path) ?? ""
+    if !parent.is_empty() && parent != "." {
+        try { std.sys.Fs.make_dir_all(parent)? } catch { _ => fail .Sql(.Io) }
+    }
+    let db = try { bsqlite.Database.open_rw(db_path)? } catch { e => fail .Sql(e) }
+    errdefer db.close()
+    ensure_user_schema(mut db)?
+    move db
+}
+
+pub fn load_chapter_highlights(db_path: str, pack_id: str, book_id: u32, chapter: u32) -> Map<i64, str> needs { std.sys.Fs } fails { PackError } {
+    let out = Map.new<i64, str>()
+    if !(std.sys.Fs.exists(db_path) ?? false) {
+        return out
+    }
+    let db = open_user_db(db_path)?
+    defer db.close()
+    let lo = encode_verse_id(book_id, chapter, 1u32)
+    let hi = encode_verse_id(book_id, chapter, 999u32)
+    let rs = try {
+        db.query_params(
+            "SELECT verse_id, color FROM highlights WHERE pack_id = ? AND verse_id BETWEEN ? AND ?",
+            [
+                bsqlite.OwnedVal.Text(std.bytes.of_str(pack_id)),
+                bsqlite.OwnedVal.Int(lo),
+                bsqlite.OwnedVal.Int(hi),
+            ],
+        )?
+    } catch { e => fail .Sql(e) }
+    for row in rs.rows {
+        if row.vals.len() < 2u64 { continue }
+        let vid = match row.vals[0u64] {
+            .Int(n) => n,
+            _ => continue,
+        }
+        let col = match row.vals[1u64] {
+            .Text(bytes) => std.text.from_utf8_slice(bytes.view_of()) ?? "",
+            _ => "",
+        }
+        if !col.is_empty() {
+            out.insert(vid, move col)
+        }
+    }
+    out
+}
+
+pub fn set_verse_highlight(db_path: str, pack_id: str, verse_id: i64, color: str) needs { std.sys.Fs } fails { PackError } {
+    let db = open_user_db(db_path)?
+    defer db.close()
+    let _ = try {
+        db.exec_params(
+            "DELETE FROM highlights WHERE pack_id = ? AND verse_id = ?",
+            [
+                bsqlite.OwnedVal.Text(std.bytes.of_str(pack_id)),
+                bsqlite.OwnedVal.Int(verse_id),
+            ],
+        )?
+    } catch { e => fail .Sql(e) }
+    let trimmed = color.trim()
+    if !trimmed.is_empty() {
+        let _ = try {
+            db.exec_params(
+                "INSERT INTO highlights(pack_id, verse_id, color) VALUES (?, ?, ?)",
+                [
+                    bsqlite.OwnedVal.Text(std.bytes.of_str(pack_id)),
+                    bsqlite.OwnedVal.Int(verse_id),
+                    bsqlite.OwnedVal.Text(std.bytes.of_str(trimmed)),
+                ],
+            )?
+        } catch { e => fail .Sql(e) }
+    }
+}
+
+pub fn load_verse_note(db_path: str, verse_id: i64) -> Option<UserNote> needs { std.sys.Fs } fails { PackError } {
+    if !(std.sys.Fs.exists(db_path) ?? false) {
+        return .None
+    }
+    let db = open_user_db(db_path)?
+    defer db.close()
+    let rs = try {
+        db.query_params(
+            "SELECT id, verse_id, title, body FROM notes WHERE verse_id = ? ORDER BY id DESC LIMIT 1",
+            [bsqlite.OwnedVal.Int(verse_id)],
+        )?
+    } catch { e => fail .Sql(e) }
+    if rs.rows.is_empty() {
+        return .None
+    }
+    let row = rs.rows[0u64]
+    if row.vals.len() < 4u64 {
+        return .None
+    }
+    let id = match row.vals[0u64] { .Int(n) => n, _ => 0i64 }
+    let vid = match row.vals[1u64] { .Int(n) => n, _ => verse_id }
+    let title = match row.vals[2u64] { .Text(b) => std.text.from_utf8_slice(b.view_of()) ?? "", _ => "" }
+    let body = match row.vals[3u64] { .Text(b) => std.text.from_utf8_slice(b.view_of()) ?? "", _ => "" }
+    .Some(UserNote { id, verse_id: vid, title, body })
+}
+
+pub fn save_verse_note(db_path: str, verse_id: i64, title: str, body: str) needs { std.sys.Fs } fails { PackError } {
+    let db = open_user_db(db_path)?
+    defer db.close()
+    let _ = try {
+        db.exec_params(
+            "DELETE FROM notes WHERE verse_id = ?",
+            [bsqlite.OwnedVal.Int(verse_id)],
+        )?
+    } catch { e => fail .Sql(e) }
+    let t = title.trim()
+    let b = body.trim()
+    if !t.is_empty() || !b.is_empty() {
+        let _ = try {
+            db.exec_params(
+                "INSERT INTO notes(verse_id, title, body) VALUES (?, ?, ?)",
+                [
+                    bsqlite.OwnedVal.Int(verse_id),
+                    bsqlite.OwnedVal.Text(std.bytes.of_str(t)),
+                    bsqlite.OwnedVal.Text(std.bytes.of_str(b)),
+                ],
+            )?
+        } catch { e => fail .Sql(e) }
+    }
+}
+
+pub fn list_recent_notes(db_path: str, limit: i64) -> Vec<UserNote> needs { std.sys.Fs } fails { PackError } {
+    let out: Vec<UserNote> = []
+    if !(std.sys.Fs.exists(db_path) ?? false) {
+        return out
+    }
+    let db = open_user_db(db_path)?
+    defer db.close()
+    let lim = if limit <= 0i64 { 20i64 } else { limit }
+    let rs = try {
+        db.query_params(
+            "SELECT id, verse_id, title, body FROM notes ORDER BY id DESC LIMIT ?",
+            [bsqlite.OwnedVal.Int(lim)],
+        )?
+    } catch { e => fail .Sql(e) }
+    for row in rs.rows {
+        if row.vals.len() < 4u64 { continue }
+        let id = match row.vals[0u64] { .Int(n) => n, _ => 0i64 }
+        let vid = match row.vals[1u64] { .Int(n) => n, _ => 0i64 }
+        let title = match row.vals[2u64] { .Text(b) => std.text.from_utf8_slice(b.view_of()) ?? "", _ => "" }
+        let body = match row.vals[3u64] { .Text(b) => std.text.from_utf8_slice(b.view_of()) ?? "", _ => "" }
+        out.push(UserNote { id, verse_id: vid, title, body })
+    }
+    out
+}

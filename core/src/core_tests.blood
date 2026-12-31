@@ -204,3 +204,39 @@ test "bsqlite loads full BSB pack, reads chapters/passages, and runs FTS5 search
         assert begin_hits[0u64].verse_id == 1001001i64
     }
 }
+
+test "user_db persists highlights and verse notes in SQLite" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("graphe-userdb-")?
+        defer { let _ = try tmp.close() }
+        let db = tmp.join("notes.db")?
+
+        // Highlights: set, read, overwrite, clear
+        let rom81 = encode_verse_id(45u32, 8u32, 1u32)
+        set_verse_highlight(db, "bsb", rom81, "brass")?
+        let h1 = load_chapter_highlights(db, "bsb", 45u32, 8u32)?
+        assert h1.lookup(rom81) == .Some("brass")
+
+        set_verse_highlight(db, "bsb", rom81, "crimson")?
+        let h2 = load_chapter_highlights(db, "bsb", 45u32, 8u32)?
+        assert h2.lookup(rom81) == .Some("crimson")
+
+        set_verse_highlight(db, "bsb", rom81, "")?
+        let h3 = load_chapter_highlights(db, "bsb", 45u32, 8u32)?
+        assert h3.lookup(rom81) is .None
+
+        // Notes: save, load, list, delete
+        save_verse_note(db, rom81, "No Condemnation", "Key sermon anchor on justification.")?
+        let .Some(note) = load_verse_note(db, rom81)? else {
+            assert false
+            return
+        }
+        assert note.title == "No Condemnation"
+        assert note.body == "Key sermon anchor on justification."
+        let recent = list_recent_notes(db, 10i64)?
+        assert recent.len() == 1u64
+
+        save_verse_note(db, rom81, "", "")?
+        assert load_verse_note(db, rom81)? is .None
+    }
+}
