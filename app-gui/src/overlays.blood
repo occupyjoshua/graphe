@@ -96,6 +96,7 @@ pub fn draw_command_palette(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         v.col("cmd_modal", ui.Box { w: .Fill, max_w: 580.0, h: .Hug, max_h: 540.0, style: modal_st }) { mut v =>
             v.key(ui.KeyIn.Enter, ui.Mods {}, Msg.PaletteSubmit)
             v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.CloseOverlay)
+            v.key(ui.KeyIn.Char { ch: 107u32 }, ui.Mods { cmd: true }, Msg.CloseOverlay)
 
             v.field(
                 "palette_input",

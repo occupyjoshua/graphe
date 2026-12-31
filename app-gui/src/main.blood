@@ -524,20 +524,28 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     })
     let book_title_st = v.style(ui.Style {
         color: .Some(p.text),
-        font: serif_display_font(if s.theme is .Blood { 36.0 } else { 32.0 }, 38.0),
+        font: if s.theme is .Blood {
+            blood_title_font(32.0, 38.0)
+        } else {
+            serif_display_font(32.0, 38.0)
+        },
     })
     let pericope_st = v.style(ui.Style {
-        color: .Some(p.brass),
-        font: ui_font(11.0, ui.FACE_SEMIBOLD),
+        color: .Some(if s.theme is .Blood { p.rubric } else { p.brass }),
+        font: if s.theme is .Blood {
+            blood_title_font(12.5, 16.0)
+        } else {
+            ui_font(11.0, ui.FACE_SEMIBOLD)
+        },
     })
     let dropcap_st = v.style(ui.Style {
         color: .Some(p.rubric),
-        font: serif_display_font(if s.theme is .Blood { 54.0 } else { 48.0 }, 48.0),
+        font: serif_display_font(48.0, 48.0),
     })
     let line_h = s.prose_size * 1.68
     let prose_st = v.style(ui.Style {
         color: .Some(p.text),
-        font: prose_font(s.prose_size, line_h, s.use_alt_serif),
+        font: prose_font(if s.theme is .Blood { s.prose_size + 1.0 } else { s.prose_size }, line_h, s.use_alt_serif, s.theme),
     })
     let vnum_st = v.style(ui.Style {
         color: .Some(p.muted),
@@ -606,8 +614,11 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                             .None => "CHAPTER ${s.chapter}",
                         }
                     } else { "CHAPTER ${s.chapter}" }
-                    v.col("pericope_wrap", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 10.0, top: 10.0, right: 0.0, bottom: 8.0 } }) { mut v =>
+                    v.col("pericope_wrap", ui.Box { w: .Fill, h: .Hug, gap: 6.0, pad: ui.Insets { left: 10.0, top: 10.0, right: 0.0, bottom: 8.0 } }) { mut v =>
                         v.text("ch_eyebrow", first_hdg, pericope_st)
+                        if s.theme is .Blood {
+                            draw_scriptorium_rule(mut v, "blood_rule_${s.chapter}", p)
+                        }
                     }
 
                     for verse in s.verses {
@@ -634,10 +645,14 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                             }
                         }
 
-                        v.row("v_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Start, style: row_st }) { mut v =>
+                        v.row("v_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Start, style: row_st }) { mut v =>
                             v.on_click(Msg.SelectVerse(verse.verse))
                             if verse.verse == 1u32 {
-                                v.text_box("dropcap_${s.chapter}", "${s.chapter}", ui.Sizing.Hug, ui.Sizing.Hug, dropcap_st)
+                                if s.theme is .Blood {
+                                    draw_illuminated_cap(mut v, s.chapter, p)
+                                } else {
+                                    v.text_box("dropcap_${s.chapter}", "${s.chapter}", ui.Sizing.Hug, ui.Sizing.Hug, dropcap_st)
+                                }
                             } else if s.show_vnums {
                                 v.col("vnw_${verse.verse_id}", ui.Box { w: .Fixed { pt: 22.0 }, h: .Hug, pad: ui.Insets { left: 0.0, top: 5.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                                     v.text("vn_${verse.verse_id}", "${verse.verse}", if anchored { vnum_active_st } else { vnum_st })
@@ -689,11 +704,11 @@ priv fn draw_parallel_kjv_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     let kjv_line = kjv_size * 1.65
     let kjv_st = v.style(ui.Style {
         color: .Some(p.secondary),
-        font: prose_font(kjv_size, kjv_line, s.use_alt_serif),
+        font: prose_font(kjv_size, kjv_line, s.use_alt_serif, s.theme),
     })
     let kjv_sync_st = v.style(ui.Style {
         color: .Some(p.text),
-        font: prose_font(kjv_size, kjv_line, s.use_alt_serif),
+        font: prose_font(kjv_size, kjv_line, s.use_alt_serif, s.theme),
     })
     let vnum_st = v.style(ui.Style {
         color: .Some(p.muted),
@@ -829,20 +844,20 @@ priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
     })
 
     v.zstack { mut v =>
-        // Global precision shortcuts (matching docs/DESIGN_SYSTEM.md)
-        v.key(ui.KeyIn.Char { ch: 107u32 }, ui.Mods { ctrl: true }, Msg.OpenPalette)             // Ctrl+K
-        v.key(ui.KeyIn.Char { ch: 47u32 }, ui.Mods {}, Msg.OpenPalette)                          // /
-        v.key(ui.KeyIn.Char { ch: 103u32 }, ui.Mods { ctrl: true }, Msg.OpenBookPicker)          // Ctrl+G
-        v.key(ui.KeyIn.Char { ch: 108u32 }, ui.Mods { ctrl: true }, Msg.OpenPackLibrary)         // Ctrl+L
-        v.key(ui.KeyIn.Char { ch: 105u32 }, ui.Mods { ctrl: true }, Msg.ToggleInspector)         // Ctrl+I
-        v.key(ui.KeyIn.Char { ch: 92u32 }, ui.Mods { ctrl: true }, Msg.ToggleWorkbench)          // Ctrl+\
-        v.key(ui.KeyIn.Char { ch: 116u32 }, ui.Mods { ctrl: true, shift: true }, Msg.CycleTheme) // Ctrl+Shift+T
-        v.key(ui.KeyIn.Char { ch: 91u32 }, ui.Mods {}, Msg.PrevChapter)                          // [
-        v.key(ui.KeyIn.Char { ch: 93u32 }, ui.Mods {}, Msg.NextChapter)                          // ]
-        v.key(ui.KeyIn.Left, ui.Mods { opt: true }, Msg.PrevChapter)                             // Alt+Left
-        v.key(ui.KeyIn.Right, ui.Mods { opt: true }, Msg.NextChapter)                            // Alt+Right
+        // Global precision shortcuts (in pkg/ui on Linux/Windows, physical Ctrl maps to `cmd: true`)
+        v.key(ui.KeyIn.Char { ch: 107u32 }, ui.Mods { cmd: true }, Msg.OpenPalette)             // Ctrl+K
+        v.key(ui.KeyIn.Char { ch: 47u32 }, ui.Mods {}, Msg.OpenPalette)                         // /
+        v.key(ui.KeyIn.Char { ch: 103u32 }, ui.Mods { cmd: true }, Msg.OpenBookPicker)          // Ctrl+G
+        v.key(ui.KeyIn.Char { ch: 108u32 }, ui.Mods { cmd: true }, Msg.OpenPackLibrary)         // Ctrl+L
+        v.key(ui.KeyIn.Char { ch: 105u32 }, ui.Mods { cmd: true }, Msg.ToggleInspector)         // Ctrl+I
+        v.key(ui.KeyIn.Char { ch: 92u32 }, ui.Mods { cmd: true }, Msg.ToggleWorkbench)          // Ctrl+\
+        v.key(ui.KeyIn.Char { ch: 116u32 }, ui.Mods { cmd: true, shift: true }, Msg.CycleTheme) // Ctrl+Shift+T
+        v.key(ui.KeyIn.Char { ch: 91u32 }, ui.Mods {}, Msg.PrevChapter)                         // [
+        v.key(ui.KeyIn.Char { ch: 93u32 }, ui.Mods {}, Msg.NextChapter)                         // ]
+        v.key(ui.KeyIn.Left, ui.Mods { opt: true }, Msg.PrevChapter)                            // Alt+Left
+        v.key(ui.KeyIn.Right, ui.Mods { opt: true }, Msg.NextChapter)                           // Alt+Right
         v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Escape)
-        v.key(ui.KeyIn.Char { ch: 113u32 }, ui.Mods { ctrl: true }, Msg.Quit)                    // Ctrl+Q
+        v.key(ui.KeyIn.Char { ch: 113u32 }, ui.Mods { cmd: true }, Msg.Quit)                    // Ctrl+Q
 
         // Base stage: unified 36px chrome bar + 3-state progressive workspace
         v.col("stage", ui.Box { w: .Fill, h: .Fill, gap: 8.0, style: stage_st }) { mut v =>

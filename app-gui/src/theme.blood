@@ -1,11 +1,14 @@
 namespace graphe_gui
 
-// Registered custom serif face slots (via ui.app.Runner.font -> FreeType/HarfBuzz)
+// Registered custom serif & illuminated face slots (via ui.app.Runner.font -> FreeType/HarfBuzz)
 pub const FACE_SERIF: u8 = 16u8
 pub const FACE_SERIF_MED: u8 = 17u8
 pub const FACE_SERIF_DISPLAY: u8 = 18u8
 pub const FACE_SERIF_ITALIC: u8 = 19u8
 pub const FACE_SERIF_ALT: u8 = 20u8
+pub const FACE_BLOOD_INITIAL: u8 = 21u8
+pub const FACE_BLOOD_TITLE: u8 = 22u8
+pub const FACE_BLOOD_PROSE: u8 = 23u8
 
 @derive(Copy, Eq, Show)
 pub enum ThemeMode {
@@ -156,8 +159,120 @@ pub fn highlight_wash(p: Palette, color_name: str) -> Option<ui.Color> {
     }
 }
 
-pub fn prose_font(size_pt: f32, line_height: f32, use_alt: bool) -> ui.Font {
-    ui.Font { size_pt, face: if use_alt { FACE_SERIF_ALT } else { FACE_SERIF }, explicit_face: true, line_height }
+pub fn prose_font(size_pt: f32, line_height: f32, use_alt: bool, theme: ThemeMode) -> ui.Font {
+    let face = if theme is .Blood {
+        FACE_BLOOD_PROSE
+    } else if use_alt {
+        FACE_SERIF_ALT
+    } else {
+        FACE_SERIF
+    }
+    ui.Font { size_pt, face, explicit_face: true, line_height }
+}
+
+pub fn blood_initial_font(size_pt: f32) -> ui.Font {
+    ui.Font { size_pt, face: FACE_BLOOD_INITIAL, explicit_face: true, line_height: size_pt }
+}
+
+pub fn blood_title_font(size_pt: f32, line_height: f32) -> ui.Font {
+    ui.Font { size_pt, face: FACE_BLOOD_TITLE, explicit_face: true, line_height }
+}
+
+// GPU-drawn illuminated manuscript initial cartouche (filigree corners + double hairline + blackletter numeral)
+pub fn draw_illuminated_cap<Msg>(mut v: ui.View<Msg>, chapter: u32, p: Palette) {
+    let label = "${chapter}"
+    let box_w: f32 = if chapter >= 100u32 { 86.0 } else if chapter >= 10u32 { 74.0 } else { 66.0 }
+    let box_h: f32 = 66.0
+    let font_sz: f32 = if chapter >= 100u32 { 34.0 } else if chapter >= 10u32 { 40.0 } else { 46.0 }
+
+    let bg_st = v.style(ui.Style {
+        bg: .Some(ui.Color.srgb(24u8, 10u8, 13u8, 1.0)),
+        radius: 3.0,
+    })
+    let num_st = v.style(ui.Style {
+        color: .Some(ui.Color.srgb(218u8, 52u8, 60u8, 1.0)),
+        font: blood_initial_font(font_sz),
+    })
+
+    let outer_ink = ui.Color.srgb(168u8, 42u8, 48u8, 0.92)
+    let inner_ink = ui.Color.srgb(112u8, 30u8, 36u8, 0.80)
+    let vine_ink = ui.Color.srgb(196u8, 48u8, 56u8, 0.55)
+    let gold_ink = p.brass
+
+    v.stack("illum_cap_${chapter}", ui.Box { w: .Fixed { pt: box_w }, h: .Fixed { pt: box_h }, style: bg_st }) { mut v =>
+        v.canvas("illum_art_${chapter}", ui.Size { w: box_w, h: box_h }) { mut c, _t =>
+            let st_out = ui.canvas.StrokeStyle { width: 1.25, ink: outer_ink }
+            let st_in = ui.canvas.StrokeStyle { width: 0.9, ink: inner_ink }
+            let st_vine = ui.canvas.StrokeStyle { width: 1.1, ink: vine_ink }
+
+            // Outer frame
+            let ox0: f32 = 2.0
+            let oy0: f32 = 2.0
+            let ox1: f32 = box_w - 2.0
+            let oy1: f32 = box_h - 2.0
+            c.line(ui.canvas.Pt.new(ox0, oy0), ui.canvas.Pt.new(ox1, oy0), st_out)
+            c.line(ui.canvas.Pt.new(ox1, oy0), ui.canvas.Pt.new(ox1, oy1), st_out)
+            c.line(ui.canvas.Pt.new(ox1, oy1), ui.canvas.Pt.new(ox0, oy1), st_out)
+            c.line(ui.canvas.Pt.new(ox0, oy1), ui.canvas.Pt.new(ox0, oy0), st_out)
+
+            // Inner double hairline
+            let ix0: f32 = 6.0
+            let iy0: f32 = 6.0
+            let ix1: f32 = box_w - 6.0
+            let iy1: f32 = box_h - 6.0
+            c.line(ui.canvas.Pt.new(ix0, iy0), ui.canvas.Pt.new(ix1, iy0), st_in)
+            c.line(ui.canvas.Pt.new(ix1, iy0), ui.canvas.Pt.new(ix1, iy1), st_in)
+            c.line(ui.canvas.Pt.new(ix1, iy1), ui.canvas.Pt.new(ix0, iy1), st_in)
+            c.line(ui.canvas.Pt.new(ix0, iy1), ui.canvas.Pt.new(ix0, iy0), st_in)
+
+            // Corner filigree scrolling tendrils (all 4 corners)
+            // Top-left scroll
+            c.quad_bezier(ui.canvas.Pt.new(ix0, iy0 + 16.0), ui.canvas.Pt.new(ix0 + 3.0, iy0 + 3.0), ui.canvas.Pt.new(ix0 + 16.0, iy0), st_vine)
+            c.quad_bezier(ui.canvas.Pt.new(ix0 + 2.0, iy0 + 10.0), ui.canvas.Pt.new(ix0 + 12.0, iy0 + 12.0), ui.canvas.Pt.new(ix0 + 10.0, iy0 + 2.0), st_vine)
+            // Top-right scroll
+            c.quad_bezier(ui.canvas.Pt.new(ix1 - 16.0, iy0), ui.canvas.Pt.new(ix1 - 3.0, iy0 + 3.0), ui.canvas.Pt.new(ix1, iy0 + 16.0), st_vine)
+            c.quad_bezier(ui.canvas.Pt.new(ix1 - 10.0, iy0 + 2.0), ui.canvas.Pt.new(ix1 - 12.0, iy0 + 12.0), ui.canvas.Pt.new(ix1 - 2.0, iy0 + 10.0), st_vine)
+            // Bottom-left scroll
+            c.quad_bezier(ui.canvas.Pt.new(ix0, iy1 - 16.0), ui.canvas.Pt.new(ix0 + 3.0, iy1 - 3.0), ui.canvas.Pt.new(ix0 + 16.0, iy1), st_vine)
+            c.quad_bezier(ui.canvas.Pt.new(ix0 + 2.0, iy1 - 10.0), ui.canvas.Pt.new(ix0 + 12.0, iy1 - 12.0), ui.canvas.Pt.new(ix0 + 10.0, iy1 - 2.0), st_vine)
+            // Bottom-right scroll
+            c.quad_bezier(ui.canvas.Pt.new(ix1 - 16.0, iy1), ui.canvas.Pt.new(ix1 - 3.0, iy1 - 3.0), ui.canvas.Pt.new(ix1, iy1 - 16.0), st_vine)
+            c.quad_bezier(ui.canvas.Pt.new(ix1 - 10.0, iy1 - 2.0), ui.canvas.Pt.new(ix1 - 12.0, iy1 - 12.0), ui.canvas.Pt.new(ix1 - 2.0, iy1 - 10.0), st_vine)
+
+            // Subtle antique-brass corner diamond pips
+            let d: f32 = 2.6
+            let corners: [(f32, f32); 4] = [(ox0 + 2.0, oy0 + 2.0), (ox1 - 2.0, oy0 + 2.0), (ox0 + 2.0, oy1 - 2.0), (ox1 - 2.0, oy1 - 2.0)]
+            for pt in corners {
+                let cx = pt.0
+                let cy = pt.1
+                c.tri_solid(ui.canvas.Pt.new(cx, cy - d), ui.canvas.Pt.new(cx + d, cy), ui.canvas.Pt.new(cx, cy + d), gold_ink, 0u32)
+                c.tri_solid(ui.canvas.Pt.new(cx, cy - d), ui.canvas.Pt.new(cx - d, cy), ui.canvas.Pt.new(cx, cy + d), gold_ink, 0u32)
+            }
+        }
+
+        v.row("illum_num_wrap_${chapter}", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.text("illum_num_${chapter}", label, num_st)
+        }
+    }
+}
+
+// Ornamental crimson rule with brass center diamond for Written in Blood headings
+pub fn draw_scriptorium_rule<Msg>(mut v: ui.View<Msg>, key: str, p: Palette) {
+    let rule_w: f32 = 220.0
+    let rule_h: f32 = 10.0
+    let line_ink = ui.Color.srgb(176u8, 42u8, 48u8, 0.75)
+    let gold_ink = p.brass
+    v.canvas(key, ui.Size { w: rule_w, h: rule_h }) { mut c, _t =>
+        let st = ui.canvas.StrokeStyle { width: 1.0, ink: line_ink }
+        let mid_y: f32 = 5.0
+        let mid_x: f32 = rule_w * 0.5
+        c.line(ui.canvas.Pt.new(0.0, mid_y), ui.canvas.Pt.new(mid_x - 8.0, mid_y), st)
+        c.line(ui.canvas.Pt.new(mid_x + 8.0, mid_y), ui.canvas.Pt.new(rule_w, mid_y), st)
+        // Center antique-brass diamond
+        let d: f32 = 3.5
+        c.tri_solid(ui.canvas.Pt.new(mid_x, mid_y - d), ui.canvas.Pt.new(mid_x + d, mid_y), ui.canvas.Pt.new(mid_x, mid_y + d), gold_ink, 0u32)
+        c.tri_solid(ui.canvas.Pt.new(mid_x, mid_y - d), ui.canvas.Pt.new(mid_x - d, mid_y), ui.canvas.Pt.new(mid_x, mid_y + d), gold_ink, 0u32)
+    }
 }
 
 pub fn serif_font(size_pt: f32, line_height: f32) -> ui.Font {
@@ -258,9 +373,35 @@ pub fn register_editorial_fonts<WinId, Msg>(mut r: ui.app.Runner<WinId, Msg>) ne
     } else {
         regular.clone()
     }
+    let blood_init = if std.sys.Fs.exists("resources/fonts/UnifrakturMaguntia-Book.ttf") ?? false {
+        "resources/fonts/UnifrakturMaguntia-Book.ttf"
+    } else if std.sys.Fs.exists("../resources/fonts/UnifrakturMaguntia-Book.ttf") ?? false {
+        "../resources/fonts/UnifrakturMaguntia-Book.ttf"
+    } else if std.sys.Fs.exists("resources/fonts/CinzelDecorative-Bold.ttf") ?? false {
+        "resources/fonts/CinzelDecorative-Bold.ttf"
+    } else {
+        display.clone()
+    }
+    let blood_title = if std.sys.Fs.exists("resources/fonts/CinzelDecorative-Bold.ttf") ?? false {
+        "resources/fonts/CinzelDecorative-Bold.ttf"
+    } else if std.sys.Fs.exists("../resources/fonts/CinzelDecorative-Bold.ttf") ?? false {
+        "../resources/fonts/CinzelDecorative-Bold.ttf"
+    } else {
+        display.clone()
+    }
+    let blood_prose = if std.sys.Fs.exists("resources/fonts/EBGaramond-Variable.ttf") ?? false {
+        "resources/fonts/EBGaramond-Variable.ttf"
+    } else if std.sys.Fs.exists("../resources/fonts/EBGaramond-Variable.ttf") ?? false {
+        "../resources/fonts/EBGaramond-Variable.ttf"
+    } else {
+        regular.clone()
+    }
     r.font(FACE_SERIF, regular, 0u8)
     r.font(FACE_SERIF_MED, medium, 0u8)
     r.font(FACE_SERIF_DISPLAY, display, 0u8)
     r.font(FACE_SERIF_ITALIC, italic, 0u8)
     r.font(FACE_SERIF_ALT, alt, 0u8)
+    r.font(FACE_BLOOD_INITIAL, blood_init, 0u8)
+    r.font(FACE_BLOOD_TITLE, blood_title, 0u8)
+    r.font(FACE_BLOOD_PROSE, blood_prose, 0u8)
 }
