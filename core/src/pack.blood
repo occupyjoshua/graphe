@@ -9,6 +9,9 @@ pub struct Verse {
     pub ref_label: str
     pub heading: Option<str>
     pub text: str
+    pub para_start: bool
+    pub poetry_level: u32
+    pub footnotes: Option<str>
 }
 
 @derive(Eq, Show)
@@ -94,7 +97,19 @@ priv fn parse_verse_rows(rows: bsqlite.RowSet) -> Vec<Verse> fails { PackError }
         let ref_label = val_to_str(row.vals[4u64])?
         let heading = val_to_opt_str(row.vals[5u64])?
         let text = val_to_str(row.vals[6u64])?
-        out.push(Verse { verse_id, book_id, chapter, verse, ref_label, heading, text })
+        let para_start = if row.vals.len() >= 8u64 {
+            match row.vals[7u64] { .Int(n) => n != 0i64, _ => false }
+        } else { false }
+        let poetry_level = if row.vals.len() >= 9u64 {
+            match row.vals[8u64] { .Int(n) => if n > 0i64 { n.to_u32() } else { 0u32 }, _ => 0u32 }
+        } else { 0u32 }
+        let footnotes: Option<str> = if row.vals.len() >= 10u64 {
+            val_to_opt_str(row.vals[9u64])?
+        } else { .None }
+        out.push(Verse {
+            verse_id, book_id, chapter, verse, ref_label, heading, text,
+            para_start, poetry_level, footnotes,
+        })
     }
     out
 }
@@ -131,25 +146,44 @@ pub fn BiblePack.info(mut p: BiblePack) -> PackInfo needs { std.sys.Fs } fails {
 }
 
 pub fn BiblePack.chapter(mut p: BiblePack, book_id: u32, chapter: u32) -> Vec<Verse> needs { std.sys.Fs } fails { PackError } {
-    let rs = try {
-        p.db.query_params(
-            "SELECT verse_id, book_id, chapter, verse, ref_label, heading, text FROM verses WHERE book_id = ? AND chapter = ? ORDER BY verse ASC",
-            [bsqlite.OwnedVal.Int(book_id.to_i64()), bsqlite.OwnedVal.Int(chapter.to_i64())],
-        )?
-    } catch { e => fail .Sql(e) }
-    parse_verse_rows(rs)?
+    let params = [bsqlite.OwnedVal.Int(book_id.to_i64()), bsqlite.OwnedVal.Int(chapter.to_i64())]
+    let rich = try p.db.query_params(
+        "SELECT verse_id, book_id, chapter, verse, ref_label, heading, text, para_start, poetry_level, footnotes FROM verses WHERE book_id = ? AND chapter = ? ORDER BY verse ASC",
+        params,
+    )
+    match move rich {
+        .Ok(rs) => parse_verse_rows(rs)?,
+        .Err(_) => {
+            let rs = try {
+                p.db.query_params(
+                    "SELECT verse_id, book_id, chapter, verse, ref_label, heading, text FROM verses WHERE book_id = ? AND chapter = ? ORDER BY verse ASC",
+                    [bsqlite.OwnedVal.Int(book_id.to_i64()), bsqlite.OwnedVal.Int(chapter.to_i64())],
+                )?
+            } catch { e => fail .Sql(e) }
+            parse_verse_rows(rs)?
+        },
+    }
 }
 
 pub fn BiblePack.passage(mut p: BiblePack, r: PassageRef) -> Vec<Verse> needs { std.sys.Fs } fails { PackError } {
     let lo = r.start_verse_id()
     let hi = r.end_verse_id()
-    let rs = try {
-        p.db.query_params(
-            "SELECT verse_id, book_id, chapter, verse, ref_label, heading, text FROM verses WHERE verse_id BETWEEN ? AND ? ORDER BY verse_id ASC",
-            [bsqlite.OwnedVal.Int(lo), bsqlite.OwnedVal.Int(hi)],
-        )?
-    } catch { e => fail .Sql(e) }
-    parse_verse_rows(rs)?
+    let rich = try p.db.query_params(
+        "SELECT verse_id, book_id, chapter, verse, ref_label, heading, text, para_start, poetry_level, footnotes FROM verses WHERE verse_id BETWEEN ? AND ? ORDER BY verse_id ASC",
+        [bsqlite.OwnedVal.Int(lo), bsqlite.OwnedVal.Int(hi)],
+    )
+    match move rich {
+        .Ok(rs) => parse_verse_rows(rs)?,
+        .Err(_) => {
+            let rs = try {
+                p.db.query_params(
+                    "SELECT verse_id, book_id, chapter, verse, ref_label, heading, text FROM verses WHERE verse_id BETWEEN ? AND ? ORDER BY verse_id ASC",
+                    [bsqlite.OwnedVal.Int(lo), bsqlite.OwnedVal.Int(hi)],
+                )?
+            } catch { e => fail .Sql(e) }
+            parse_verse_rows(rs)?
+        },
+    }
 }
 
 priv fn quote_fts_literal(raw: str) -> str {
@@ -206,7 +240,6 @@ pub fn BiblePack.search(mut p: BiblePack, query: str, limit: i64) -> Vec<SearchH
     out
 }
 
-// Convenience stateless wrappers for UI frontends whose state must be Discard-compatible.
 pub fn load_pack_info(db_path: str) -> PackInfo needs { std.sys.Fs } fails { PackError } {
     let pack = BiblePack.open(db_path)?
     defer pack.close()

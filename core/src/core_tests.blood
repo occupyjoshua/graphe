@@ -313,5 +313,82 @@ test "library discovers all 6 starter packs and resolves xrefs, interlinear, lex
             if tk.text.starts_with("God") && tk.strongs == "G2316" { saw_god = true }
         }
         assert saw_beginning && saw_word && saw_god
+
+        // USFM paragraph breaks, poetry levels, and footnotes in BSB
+        assert bsb_jhn1[13u64].footnotes is .Some(_)
+        let psa1 = load_chapter("resources/bsb/pack.db", 19u32, 1u32)?
+        assert psa1[0u64].poetry_level >= 1u32
+        assert packs[0u64].size_bytes > 1000000u64
+        assert packs[0u64].size_label.ends_with("MB")
+
+        // Transliteration lexicon search (logos, agape, chesed)
+        let lex_hits = search_lexicon_translit("resources/stepbible-lexicon/pack.db", "logos", 4i64)
+        assert !lex_hits.is_empty() && lex_hits[0u64].strongs == "G3056"
+        let agape_hits = search_lexicon_translit("resources/stepbible-lexicon/pack.db", "agape", 4i64)
+        assert !agape_hits.is_empty()
+        let chesed_hits = search_lexicon_translit("resources/stepbible-lexicon/pack.db", "chesed", 4i64)
+        assert !chesed_hits.is_empty()
+        assert logos.has_more_occ
+    }
+}
+
+test "user_db persists workspace prefs, bookmarks, range notes, notes_fts, and highlight browser" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("graphe-p2-")?
+        defer { let _ = try tmp.close() }
+        let db = tmp.join("notes.db")?
+
+        // Workspace prefs round-trip
+        let p = WorkspacePrefs {
+            book_id: 19u32,
+            chapter: 119u32,
+            active_verse: 105u32,
+            theme: "linen",
+            layout: "workbench",
+            prose_size: 21u32,
+            show_vnums: false,
+            use_alt_serif: true,
+            primary_pack: "kjv",
+            secondary_pack: "bsb",
+            unmounted_packs: "jfb",
+        }
+        save_workspace_prefs(db, p)?
+        let loaded_p = load_workspace_prefs(db)
+        assert loaded_p == p
+
+        // Bookmarks toggle + list
+        let ps119_105 = encode_verse_id(19u32, 119u32, 105u32)
+        assert toggle_verse_bookmark(db, ps119_105, "Lamp to my feet")?
+        let bms = list_bookmarks(db, 10i64)?
+        assert bms.len() == 1u64 && bms[0u64].verse_id == ps119_105
+        let ch_bms = load_chapter_bookmarks(db, 19u32, 119u32)
+        assert ch_bms.lookup(ps119_105) == .Some(true)
+
+        // Multi-line verse-range note + notes_fts search
+        let ps119_106 = encode_verse_id(19u32, 119u32, 106u32)
+        save_verse_note_range(db, ps119_105, ps119_106, "Word as Light", "Line one: lamp.\nLine two: pathway.")?
+        let found_notes = search_notes(db, "pathway", 5i64)
+        assert found_notes.len() == 1u64
+        assert found_notes[0u64].end_verse_id == ps119_106
+        assert found_notes[0u64].body.contains("\n")
+
+        // Highlights filter
+        set_verse_highlight(db, "bsb", ps119_105, "sage")?
+        let h_sage = list_highlights(HighlightQuery {
+            user_db_path: db.clone(),
+            pack_id: "bsb",
+            color_filter: "sage",
+            bible_db_path: "resources/bsb/pack.db",
+            limit: 10i64,
+        })?
+        assert h_sage.len() == 1u64 && h_sage[0u64].color == "sage"
+        let h_crim = list_highlights(HighlightQuery {
+            user_db_path: db,
+            pack_id: "bsb",
+            color_filter: "crimson",
+            bible_db_path: "resources/bsb/pack.db",
+            limit: 10i64,
+        })?
+        assert h_crim.is_empty()
     }
 }

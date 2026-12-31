@@ -24,6 +24,7 @@ pub enum ActiveOverlay {
     BookPicker
     PackLibrary
     AaPopover
+    TransPopover
 }
 
 pub enum Msg {
@@ -34,6 +35,7 @@ pub enum Msg {
     SetInspectorTab(InspectorTab)
     PrevChapter
     NextChapter
+    ScrollReader { dy: f32, precise: bool }
     // AA Typography & Themes
     StepFontSize(f32)
     ResetFontSize
@@ -48,23 +50,34 @@ pub enum Msg {
     OpenBookPicker
     OpenPackLibrary
     ToggleAaPopover
+    ToggleTransPopover
     CloseOverlay
     // Verse selection, inline word click, gutter rail, word study
     SelectVerse(u32)
     ClickInlineWord { verse: u32, strongs: str }
     SetHighlight(str)
+    ToggleBookmarkActive
     CopyActiveVerse
     FocusNoteEditor
     SelectStrongs(str)
     OpenStrongsStudy(str)
     FilterWordGloss(str)
-    // Notes persistence (user/notes.db)
+    LoadMoreOccurrences
+    // Notes persistence, multi-line editor, & Bookmarks/Highlights hub
+    SetNotesSubTab(NotesSubTab)
+    StepNoteEndVerse(i32)
     NoteTitleInput(str)
-    NoteBodyInput(str)
+    FocusNoteBody
+    NoteBodyFocusChanged(bool)
+    NoteBodyInsertText(str)
+    NoteBodyKey { key: ui.KeyIn, cmd: bool }
     SaveNote
     OpenNote { verse_id: i64 }
+    SetHighlightFilter(str)
     // Ctrl+K Palette
     PaletteInput(str)
+    PaletteMoveSel(i32)
+    PaletteRunRow(u64)
     PaletteSubmit
     PaletteJump(str)
     PaletteQuickSearch(str)
@@ -72,11 +85,20 @@ pub enum Msg {
     // 66-Book Picker
     PickerFilterInput(str)
     PickerSelectBook(u32)
+    PickerMoveBook(i32)
+    PickerMoveChapter(i32)
+    PickerSubmit
     PickerJumpChapter { book_id: u32, chapter: u32 }
-    // BYOR Pack Library
+    // BYOR Pack Library & Translation Switching
     SetPackFilter(str)
     SelectPackPreview(str)
     TogglePackMount(str)
+    SetPrimaryPack(str)
+    SetSecondaryPack(str)
+    RescanPacks
+    TogglePackImportBox
+    PackImportInput(str)
+    ImportPackFolder
     // Layered Esc & Quit
     Escape
     Quit
@@ -84,30 +106,38 @@ pub enum Msg {
 
 pub struct AppState {
     resources_dir: str
+    primary_pack_id: str
+    secondary_pack_id: str
     db_path: str
-    kjv_db_path: str
+    secondary_db_path: str
+    secondary_name: str
+    secondary_short: str
     tsk_db_path: str
     int_db_path: str
     lex_db_path: str
-    jfb_db_path: str
     user_db_path: str
     pack_id: str
     pack_short: str
     pack_name: str
     packs: Vec<graphe_core.PackEntry>
-    // Active chapter & anchored verse (Link Set A)
+    // Active chapter, anchored verse, and Link Set A scroll position
     book_id: u32
     chapter: u32
     active_verse: Option<u32>
     range_end_verse: Option<u32>
+    scroll_anchor_row: u64
+    scroll_top_pt: f32
     verses: Vec<graphe_core.Verse>
     chapter_tokens: Map<i64, Vec<graphe_core.InlineToken>>
-    kjv_verses: Vec<graphe_core.Verse>
+    secondary_verses: Vec<graphe_core.Verse>
     highlights: Map<i64, str>
+    chapter_bookmarks: Map<i64, bool>
+    chapter_note_ids: Map<i64, bool>
     // Study Inspector live data (anchored to active_verse)
     interlinear: Vec<graphe_core.InterlinearWord>
     active_strongs: str
     word_gloss_filter: str
+    word_occ_limit: i64
     word_study: Option<graphe_core.WordStudy>
     xrefs: Vec<graphe_core.CrossRefCard>
     parallel_rows: Vec<graphe_core.ParallelRow>
@@ -115,6 +145,7 @@ pub struct AppState {
     // Layout, typography, overlays
     layout: LayoutState
     inspector_tab: InspectorTab
+    notes_sub_tab: NotesSubTab
     overlay: ActiveOverlay
     theme: ThemeMode
     prose_size: f32
@@ -123,19 +154,31 @@ pub struct AppState {
     lexicon_expanded: bool
     // Command Palette
     palette_query: str
+    palette_sel: u64
     palette_hits: Vec<graphe_core.SearchHit>
+    palette_lex_hits: Vec<graphe_core.LexiconHit>
+    palette_note_hits: Vec<graphe_core.UserNote>
     // Book Picker
     picker_filter: str
     picker_book_id: u32
+    picker_chapter_sel: u32
     // Pack Library
     pack_filter: str
     selected_pack_id: str
-    // Search & Notes
+    pack_import_open: bool
+    pack_import_path: str
+    // Search, Notes, Bookmarks & Highlights Hub
     last_search: str
     search_hits: Vec<graphe_core.SearchHit>
     note_title: str
     note_body: str
+    note_caret: u64
+    note_body_focused: bool
+    note_end_verse: u32
     recent_notes: Vec<graphe_core.UserNote>
+    bookmarks: Vec<graphe_core.UserBookmark>
+    highlight_filter: str
+    all_highlights: Vec<graphe_core.HighlightEntry>
     toast: str
 }
 
@@ -178,6 +221,121 @@ priv fn pack_is_mounted(s: AppState, id: str) -> bool {
     false
 }
 
+priv fn find_pack_entry(packs: Vec<graphe_core.PackEntry>, id: str) -> Option<graphe_core.PackEntry> {
+    for pk in packs {
+        if pk.id == id {
+            return .Some(pk.clone())
+        }
+    }
+    .None
+}
+
+priv fn sync_pack_paths(mut s: AppState) {
+    // Primary Bible pack (fallback to first mounted Bible if requested pack isn't found)
+    let pri_opt = find_pack_entry(s.packs, s.primary_pack_id)
+    let pri_valid: Option<graphe_core.PackEntry> = match pri_opt {
+        .Some(pk) if pk.kind == "bible" && pk.mounted => .Some(move pk),
+        _ => {
+            let fallback: Option<graphe_core.PackEntry> = .None
+            for pk in s.packs {
+                if pk.kind == "bible" && pk.mounted {
+                    fallback = .Some(pk.clone())
+                    break
+                }
+            }
+            move fallback
+        },
+    }
+    if pri_valid is .Some(pk) {
+        s.primary_pack_id = pk.id.clone()
+        s.pack_id = pk.id.clone()
+        s.pack_short = pk.short_name.clone()
+        s.pack_name = pk.name.clone()
+        s.db_path = pk.db_path.clone()
+    }
+
+    // Secondary Bible pack for Workbench Pane 2
+    let sec_opt = find_pack_entry(s.packs, s.secondary_pack_id)
+    let sec_valid: Option<graphe_core.PackEntry> = match sec_opt {
+        .Some(pk) if pk.kind == "bible" && pk.mounted => .Some(move pk),
+        _ => {
+            let fallback: Option<graphe_core.PackEntry> = .None
+            for pk in s.packs {
+                if pk.kind == "bible" && pk.mounted && pk.id != s.primary_pack_id {
+                    fallback = .Some(pk.clone())
+                    break
+                }
+            }
+            move fallback
+        },
+    }
+    match sec_valid {
+        .Some(pk) => {
+            s.secondary_pack_id = pk.id.clone()
+            s.secondary_db_path = pk.db_path.clone()
+            s.secondary_name = pk.name.clone()
+            s.secondary_short = pk.short_name.clone()
+        },
+        .None => {
+            s.secondary_db_path = ""
+            s.secondary_name = "Parallel Bible"
+            s.secondary_short = ""
+        },
+    }
+
+    s.tsk_db_path = find_pack_db(s.packs, "tsk", "")
+    s.int_db_path = find_pack_db(s.packs, "berean-interlinear", "")
+    s.lex_db_path = find_pack_db(s.packs, "stepbible-lexicon", "")
+}
+
+priv fn persist_workspace(mut s: AppState) needs { std.sys.Fs } {
+    let unmounted: Vec<str> = []
+    for pk in s.packs {
+        if !pk.mounted {
+            unmounted.push(pk.id.clone())
+        }
+    }
+    let theme_str = match s.theme {
+        .Obsidian => "obsidian",
+        .Linen => "linen",
+        .Blood => "blood",
+    }
+    let layout_str = match s.layout {
+        .Focus => "focus",
+        .Inspector => "inspector",
+        .Workbench => "workbench",
+    }
+    let prefs = graphe_core.WorkspacePrefs {
+        book_id: s.book_id,
+        chapter: s.chapter,
+        active_verse: s.active_verse ?? 0u32,
+        theme: theme_str,
+        layout: layout_str,
+        prose_size: s.prose_size.to_u32(),
+        show_vnums: s.show_vnums,
+        use_alt_serif: s.use_alt_serif,
+        primary_pack: s.primary_pack_id.clone(),
+        secondary_pack: s.secondary_pack_id.clone(),
+        unmounted_packs: std.text.join(unmounted, ","),
+    }
+    try {
+        graphe_core.save_workspace_prefs(s.user_db_path, prefs)?
+    } catch {
+        e => s.toast = "Prefs error: ${e}",
+    }
+}
+
+priv fn refresh_saved_hub(mut s: AppState) needs { std.sys.Fs } {
+    s.bookmarks = graphe_core.list_bookmarks(s.user_db_path, 40i64) ?? []
+    s.all_highlights = graphe_core.list_highlights(graphe_core.HighlightQuery {
+        user_db_path: s.user_db_path.clone(),
+        pack_id: s.pack_id.clone(),
+        color_filter: s.highlight_filter.clone(),
+        bible_db_path: s.db_path.clone(),
+        limit: 40i64,
+    }) ?? []
+}
+
 priv fn refresh_word_study(mut s: AppState, strongs: str, gloss_filter: str) needs { std.sys.Fs } {
     s.active_strongs = strongs.clone()
     s.word_gloss_filter = gloss_filter.clone()
@@ -193,28 +351,40 @@ priv fn refresh_word_study(mut s: AppState, strongs: str, gloss_filter: str) nee
         bible_db_path: s.db_path.clone(),
         strongs: strongs.clone(),
         gloss_filter: gloss_filter.clone(),
-        occ_limit: 14i64,
+        occ_limit: s.word_occ_limit,
     }) ?? .None
 }
 
 priv fn refresh_anchored_study(mut s: AppState) needs { std.sys.Fs } {
     let vid = active_verse_id(s)
+    let cur_v = s.active_verse ?? 1u32
 
-    // 1. Notes
+    // 1. Notes & Saved Hub
     let loaded = graphe_core.load_verse_note(s.user_db_path, vid) ?? .None
     match loaded {
         .Some(n) => {
             s.note_title = n.title
             s.note_body = n.body
+            s.note_caret = s.note_body.len()
+            let dec_end = graphe_core.decode_verse_id(n.end_verse_id)
+            s.note_end_verse = if dec_end.book_id == s.book_id && dec_end.chapter == s.chapter && dec_end.verse >= cur_v {
+                dec_end.verse
+            } else {
+                cur_v
+            }
         },
         .None => {
             s.note_title = ""
             s.note_body = ""
+            s.note_caret = 0u64
+            s.note_end_verse = cur_v
         },
     }
     s.recent_notes = graphe_core.list_recent_notes(s.user_db_path, 15i64) ?? []
+    refresh_saved_hub(mut s)
 
-    // 2. Interlinear + default word study (pick first content word with Strong's)
+    // 2. Interlinear + default word study
+    s.word_occ_limit = 16i64
     if pack_is_mounted(s, "berean-interlinear") {
         s.interlinear = graphe_core.load_verse_interlinear(s.int_db_path, vid) ?? []
         let pick = ""
@@ -245,15 +415,39 @@ priv fn refresh_anchored_study(mut s: AppState) needs { std.sys.Fs } {
         s.xrefs = []
     }
 
-    // 4. Stacked Parallel Comparison (BSB + KJV + Original Greek/Hebrew)
+    // 4. Stacked Parallel Comparison
     let int_p = if pack_is_mounted(s, "berean-interlinear") { s.int_db_path.clone() } else { "" }
     s.parallel_rows = graphe_core.load_parallel_verses(s.packs, int_p, vid)
 
-    // 5. JFB Commentary
-    if pack_is_mounted(s, "jfb") {
-        s.commentaries = graphe_core.load_verse_commentary(s.jfb_db_path, vid) ?? []
-    } else {
-        s.commentaries = []
+    // 5. All Mounted Commentaries
+    s.commentaries = graphe_core.load_all_commentaries(s.packs, vid)
+}
+
+priv fn scroll_to_verse(mut s: AppState, anchor_verse: Option<u32>) {
+    match anchor_verse {
+        .Some(v) if v > 1u32 => {
+            // Find exact 1-based row index inside s.verses (header is row 0, verses start at row 1)
+            let found_row: u64 = 0u64
+            let idx: u64 = 1u64
+            for row in s.verses {
+                if row.verse >= v {
+                    found_row = idx
+                    break
+                }
+                idx = idx + 1u64
+            }
+            if found_row > 0u64 {
+                s.scroll_anchor_row = found_row
+                s.scroll_top_pt = 40.0
+            } else {
+                s.scroll_anchor_row = 0u64
+                s.scroll_top_pt = 0.0
+            }
+        },
+        _ => {
+            s.scroll_anchor_row = 0u64
+            s.scroll_top_pt = 0.0
+        },
     }
 }
 
@@ -269,17 +463,22 @@ priv fn load_chapter_into(
         s.book_id = book_id
         s.chapter = chapter
         s.picker_book_id = book_id
+        s.picker_chapter_sel = chapter
         s.active_verse = anchor_verse
         s.range_end_verse = range_end
         s.verses = move vs
+        scroll_to_verse(mut s, anchor_verse)
+
         let int_p = if pack_is_mounted(s, "berean-interlinear") { s.int_db_path.clone() } else { "" }
         s.chapter_tokens = graphe_core.load_chapter_tokens(int_p, s.verses)
-        if !s.kjv_db_path.is_empty() && pack_is_mounted(s, "kjv") {
-            s.kjv_verses = graphe_core.load_chapter(s.kjv_db_path, book_id, chapter) ?? []
+        if !s.secondary_db_path.is_empty() {
+            s.secondary_verses = graphe_core.load_chapter(s.secondary_db_path, book_id, chapter) ?? []
         } else {
-            s.kjv_verses = []
+            s.secondary_verses = []
         }
         s.highlights = graphe_core.load_chapter_highlights(s.user_db_path, s.pack_id, book_id, chapter) ?? Map.new<i64, str>()
+        s.chapter_bookmarks = graphe_core.load_chapter_bookmarks(s.user_db_path, book_id, chapter)
+        s.chapter_note_ids = graphe_core.load_chapter_note_ids(s.user_db_path, book_id, chapter)
         refresh_anchored_study(mut s)
         s.toast = ""
     } catch {
@@ -305,6 +504,7 @@ priv fn step_chapter(mut s: AppState, delta: i32) needs { std.sys.Fs } {
             load_chapter_into(mut s, s.book_id + 1u32, 1u32, .None, .None)
         }
     }
+    persist_workspace(mut s)
 }
 
 priv fn execute_jump_or_search(mut s: AppState, raw: str) needs { std.sys.Fs } {
@@ -313,12 +513,16 @@ priv fn execute_jump_or_search(mut s: AppState, raw: str) needs { std.sys.Fs } {
         return
     }
     if graphe_core.parse_strongs_query(q) is .Some(sid) {
+        s.word_occ_limit = 16i64
         refresh_word_study(mut s, sid, "")
         if s.layout is .Focus { s.layout = .Inspector }
         s.inspector_tab = .Greek
         s.overlay = .None
         s.palette_query = ""
         s.palette_hits = []
+        s.palette_lex_hits = []
+        s.palette_note_hits = []
+        persist_workspace(mut s)
         return
     }
     match try graphe_core.parse_ref(q) {
@@ -332,6 +536,9 @@ priv fn execute_jump_or_search(mut s: AppState, raw: str) needs { std.sys.Fs } {
             s.overlay = .None
             s.palette_query = ""
             s.palette_hits = []
+            s.palette_lex_hits = []
+            s.palette_note_hits = []
+            persist_workspace(mut s)
         },
         .Err(_) => {
             let hits = graphe_core.search_pack(s.db_path, q, 80i64) ?? []
@@ -342,6 +549,87 @@ priv fn execute_jump_or_search(mut s: AppState, raw: str) needs { std.sys.Fs } {
             s.overlay = .None
             s.palette_query = ""
             s.palette_hits = []
+            s.palette_lex_hits = []
+            s.palette_note_hits = []
+            persist_workspace(mut s)
+        },
+    }
+}
+
+priv fn run_palette_action(mut s: AppState, move act: PaletteAction, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs } {
+    s.overlay = .None
+    s.palette_query = ""
+    s.palette_sel = 0u64
+    s.palette_hits = []
+    s.palette_lex_hits = []
+    s.palette_note_hits = []
+    match move act {
+        .Jump(ref_s) => execute_jump_or_search(mut s, ref_s),
+        .OpenHit { book_id, chapter, verse } => {
+            load_chapter_into(mut s, book_id, chapter, .Some(verse), .Some(verse))
+            if s.layout is .Focus { s.layout = .Inspector }
+            persist_workspace(mut s)
+        },
+        .OpenStrongs(sid) => {
+            s.word_occ_limit = 16i64
+            refresh_word_study(mut s, sid, "")
+            if s.layout is .Focus { s.layout = .Inspector }
+            s.inspector_tab = .Greek
+            persist_workspace(mut s)
+        },
+        .OpenNote { verse_id } => {
+            let dec = graphe_core.decode_verse_id(verse_id)
+            load_chapter_into(mut s, dec.book_id, dec.chapter, .Some(dec.verse), .Some(dec.verse))
+            if s.layout is .Focus { s.layout = .Inspector }
+            s.inspector_tab = .Notes
+            s.notes_sub_tab = .Editor
+            persist_workspace(mut s)
+        },
+        .SearchText(q) => {
+            let hits = graphe_core.search_pack(s.db_path, q, 80i64) ?? []
+            s.search_hits = move hits
+            s.last_search = q.clone()
+            if s.layout is .Focus { s.layout = .Inspector }
+            s.inspector_tab = .Search
+            persist_workspace(mut s)
+        },
+        .SetTheme(th) => {
+            s.theme = th
+            s.toast = th.label()
+            persist_workspace(mut s)
+        },
+        .SetLayout(lay) => {
+            s.layout = lay
+            if !(lay is .Focus) && s.active_verse is .None {
+                s.active_verse = .Some(1u32)
+                s.range_end_verse = .Some(1u32)
+                refresh_anchored_study(mut s)
+            }
+            persist_workspace(mut s)
+        },
+        .OpenPicker => {
+            s.overlay = .BookPicker
+            s.picker_book_id = s.book_id
+            s.picker_chapter_sel = s.chapter
+            s.picker_filter = ""
+            cmds.focus(ui.key("pick_scrim").child("pick_modal").child("pick_hdr").child("picker_filter"))
+        },
+        .OpenLibrary => {
+            s.overlay = .PackLibrary
+        },
+        .OpenSavedHub => {
+            if s.layout is .Focus { s.layout = .Inspector }
+            s.inspector_tab = .Notes
+            s.notes_sub_tab = .Saved
+            refresh_saved_hub(mut s)
+            persist_workspace(mut s)
+        },
+        .ToggleBookmark => {
+            let vid = active_verse_id(s)
+            let added = graphe_core.toggle_verse_bookmark(s.user_db_path, vid, active_verse_ref(s)) ?? false
+            s.chapter_bookmarks = graphe_core.load_chapter_bookmarks(s.user_db_path, s.book_id, s.chapter)
+            refresh_saved_hub(mut s)
+            s.toast = if added { "Bookmarked ${active_verse_ref(s)}" } else { "Bookmark removed" }
         },
     }
 }
@@ -370,6 +658,31 @@ priv fn copy_to_clipboard(text: str) -> bool needs { std.sys.Process } {
     }
     let out: Option<std.sys.Output> = try std.sys.Process.run(cmd)
     out.is_some()
+}
+
+priv fn copy_pack_folder(src_dir: str, resources_dir: str) -> Result<str, str> needs { std.sys.Fs, std.sys.Process } {
+    let src = src_dir.trim()
+    if src.is_empty() { return .Err("Enter a pack folder path") }
+    let manifest = std.path.join(src, "manifest.toml")
+    let db = std.path.join(src, "pack.db")
+    if !(std.sys.Fs.exists(manifest) ?? false) || !(std.sys.Fs.exists(db) ?? false) {
+        return .Err("Folder must contain manifest.toml and pack.db")
+    }
+    let base = std.path.file_name(src) ?? "custom-pack"
+    let dst = std.path.join(resources_dir, base)
+    if src == dst {
+        return .Ok(base)
+    }
+    let cmd = std.sys.Command {
+        program: "cp",
+        args: ["-r", src.clone(), dst.clone()],
+        cwd: "",
+        stdout: std.sys.Stream.Null,
+        stderr: std.sys.Stream.Null,
+        timeout_ns: 15000000000u64,
+    }
+    let out: Option<std.sys.Output> = try std.sys.Process.run(cmd)
+    if out.is_some() { .Ok(base) } else { .Err("Copy failed") }
 }
 
 // ============================================================================
@@ -401,16 +714,16 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         font: ui_font(12.5, ui.FACE_MEDIUM),
     })
     let pack_btn_st = v.style(ui.Style {
-        bg: .Some(p.elevated),
+        bg: .Some(if s.overlay is .TransPopover { p.rubric_soft } else { p.elevated }),
         hover_bg: .Some(p.hover),
-        border: .Some(p.hairline),
+        border: .Some(if s.overlay is .TransPopover { p.rubric_border } else { p.hairline }),
         hover_border: .Some(p.border_strong),
         border_w: 1.0,
         radius: 4.0,
         pad: ui.Insets.xy(6.0, 2.0),
     })
     let pack_lbl_st = v.style(ui.Style {
-        color: .Some(p.muted),
+        color: .Some(if s.overlay is .TransPopover { p.rubric } else { p.muted }),
         hover_color: .Some(p.text),
         inherit_hover: true,
         font: mono_font(10.5),
@@ -442,12 +755,7 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         font: ui_font(12.0, ui.FACE_REGULAR),
     })
     let kbd_st = v.style(ui.Style {
-        bg: .Some(p.surface),
-        border: .Some(p.hairline),
-        border_w: 1.0,
-        radius: 4.0,
         color: .Some(p.muted),
-        pad: ui.Insets.xy(5.0, 1.0),
         font: mono_font(10.0),
     })
     let seg_wrap_st = v.style(ui.Style {
@@ -476,9 +784,9 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                 draw_icon_chevron_down(mut v, "crumb_chev", p.muted)
             }
 
-            // Clickable pack badge opens BYOR Pack Library
+            // Clickable translation badge switches primary/secondary Bibles or opens Pack Library
             v.row("pack_btn", ui.Box { w: .Hug, h: .Hug, align: .Center, style: pack_btn_st }) { mut v =>
-                v.on_click(Msg.OpenPackLibrary)
+                v.on_click(Msg.ToggleTransPopover)
                 v.text("pack_badge", s.pack_short, pack_lbl_st)
             }
 
@@ -516,7 +824,7 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn compute_prose_avail_w(v: ui.View<Msg>, s: AppState, is_first_verse: bool) -> f32 {
+priv fn compute_prose_avail_w(v: ui.View<Msg>, s: AppState, is_first_verse: bool, poetry_indent: f32) -> f32 {
     let vw = if v.vw > 100.0 { v.vw } else { 1240.0 }
     let pane_w = match s.layout {
         .Focus => {
@@ -531,7 +839,7 @@ priv fn compute_prose_avail_w(v: ui.View<Msg>, s: AppState, is_first_verse: bool
         },
         .Workbench => {
             let col_w = (vw - 36.0) / 3.0
-            col_w - 40.0
+            col_w - 58.0
         },
     }
     let gutter_w: f32 = if is_first_verse {
@@ -547,7 +855,7 @@ priv fn compute_prose_avail_w(v: ui.View<Msg>, s: AppState, is_first_verse: bool
     } else {
         0.0
     }
-    let avail = pane_w - gutter_w - 8.0
+    let avail = pane_w - gutter_w - poetry_indent - 10.0
     if avail < 120.0 { 120.0 } else { avail }
 }
 
@@ -568,15 +876,13 @@ priv fn draw_inline_verse_words(
         return
     }
     let gap_w: f32 = 2.0
-    let chip_pad_w: f32 = 6.0
+    let chip_pad_w: f32 = 5.0
 
-    // Measure each token width via cached zero-alloc host metrics
     let widths = Vec.with_capacity<f32>(n)
     for tk in tokens {
         widths.push(v.measure_text(tk.text, prose_f) + chip_pad_w)
     }
 
-    // Greedily pack into visual lines matching exact column measure
     v.col("vw_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
         let idx: u64 = 0u64
         let line_no: u64 = 0u64
@@ -610,10 +916,11 @@ priv fn draw_inline_verse_words(
 }
 
 // ============================================================================
-// PANE 1: PRIMARY SCRIPTURE READER SHEET (BSB)
+// PANE 1: PRIMARY SCRIPTURE READER SHEET (SCROLL-TO-VERSE VIA v.list + USFM)
 // ============================================================================
 priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     v.reads_viewport = true
+    let wide_marginalia = (s.layout is .Focus) && v.vw >= 1320.0
     let sheet_st = v.style(ui.Style {
         bg: .Some(p.surface),
         border: .Some(p.hairline),
@@ -621,9 +928,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         radius: 9.0,
         clip_children: true,
     })
-    let subhead_st = v.style(ui.Style {
-        pad: ui.Insets.xy(16.0, 9.0),
-    })
+    let subhead_st = v.style(ui.Style { pad: ui.Insets.xy(16.0, 9.0) })
     let subhead_lbl_st = v.style(ui.Style {
         color: .Some(p.muted),
         font: ui_font(10.5, ui.FACE_SEMIBOLD),
@@ -655,6 +960,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     let line_h = s.prose_size * 1.66
     let prose_f = prose_font(if s.theme is .Blood { s.prose_size + 1.0 } else { s.prose_size }, line_h, s.use_alt_serif, s.theme)
     let prose_st = v.style(ui.Style {
+        direction: ui.Direction.LeftToRight,
         color: .Some(p.text),
         font: prose_f,
     })
@@ -679,11 +985,22 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         color: .Some(p.brass),
         font: ui_font(10.0, ui.FACE_SEMIBOLD),
     })
+    let fn_mark_st = v.style(ui.Style {
+        color: .Some(p.brass),
+        font: ui_font(10.0, ui.FACE_SEMIBOLD),
+    })
+    let fn_body_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: serif_italic_font(12.5, 19.0),
+    })
+    let marg_lbl_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: mono_font(10.0),
+    })
     let omitted_st = v.style(ui.Style {
         color: .Some(p.muted),
         font: serif_italic_font(s.prose_size - 2.0, line_h),
     })
-    // Book-first typography: no outer hover card boxes or 4-sided borders on verses
     let base_vrow_st = v.style(ui.Style {
         radius: 4.0,
         pad: ui.Insets.xy(4.0, 2.5),
@@ -701,7 +1018,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         .Inspector => 26.0,
         .Workbench => 20.0,
     }
-    let pad_top = if s.layout is .Focus { 44.0 } else { 22.0 }
+    let pad_top = if s.layout is .Focus { 36.0 } else { 20.0 }
     let measure = if s.layout is .Focus { 635.0 } else { 600.0 }
 
     let book_name = match graphe_core.book_by_id(s.book_id) {
@@ -713,115 +1030,182 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         .None => s.pack_short.clone(),
     }
 
+    // Total list rows = 1 (header) + verses.len() + 1 (footer)
+    let total_rows = s.verses.len() + 2u64
+    let anchor_row = if s.scroll_anchor_row < total_rows { s.scroll_anchor_row } else { 0u64 }
+
     v.col("reader_pane", ui.Box { w: .Fill, h: .Fill, style: sheet_st }) { mut v =>
         if s.layout is .Workbench {
             v.row("bsb_sub", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, style: subhead_st }) { mut v =>
-                v.text("bsb_sub_l", "BEREAN STANDARD BIBLE", subhead_lbl_st)
+                v.text("bsb_sub_l", s.pack_name, subhead_lbl_st)
                 v.text("bsb_sub_r", chapter_crumb(s.book_id, s.chapter), subhead_lbl_st)
             }
             hairline_h(mut v, "bsb_sub_rule", p.hairline)
         }
 
-        v.scroll("reader_sheet", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: pad_x, top: pad_top, right: pad_x, bottom: 72.0 } }) { mut v =>
-            v.col("reader_center", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
-                v.col("reader_col", ui.Box { w: .Fill, max_w: measure, h: .Hug, gap: 2.0 }) { mut v =>
-                    if !(s.layout is .Workbench) {
-                        v.text("eyebrow", test_eyebrow, eyebrow_st)
-                        v.text("book_title", book_name, book_title_st)
-                    }
+        // Intercept wheel events for deterministic programmatic + mouse scrolling (passes clicks through!)
+        v.col("reader_wheel_wrap", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            v.on_input({ move ev =>
+                match ev.kind {
+                    .Wheel { dx: _, dy, precise } => .Send(Msg.ScrollReader { dy, precise }),
+                    _ => .Pass,
+                }
+            })
 
-                    // Show pericope heading of verse 1 if present, else CHAPTER N
-                    let first_hdg = if !s.verses.is_empty() {
-                        match s.verses[0u64].heading {
-                            .Some(h) => h.clone(),
-                            .None => "CHAPTER ${s.chapter}",
+            let list_at = ui.ListAt {
+                first: 0u64,
+                end: total_rows,
+                anchor: anchor_row,
+                top: s.scroll_top_pt,
+                sticky: .None,
+                count: total_rows,
+            }
+            v.list("reader_list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: pad_x, top: pad_top, right: pad_x, bottom: 24.0 } }, list_at) { mut v =>
+                // Row 0: Chapter Header
+                v.col("r_hdr_row", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                    v.col("r_hdr_col", ui.Box { w: .Fill, max_w: measure, h: .Hug, gap: 4.0 }) { mut v =>
+                        if !(s.layout is .Workbench) {
+                            v.text("eyebrow", test_eyebrow, eyebrow_st)
+                            v.text("book_title", book_name, book_title_st)
                         }
-                    } else { "CHAPTER ${s.chapter}" }
-                    v.col("pericope_wrap", ui.Box { w: .Fill, h: .Hug, gap: 6.0, pad: ui.Insets { left: 4.0, top: 14.0, right: 0.0, bottom: 8.0 } }) { mut v =>
-                        v.text("ch_eyebrow", first_hdg, pericope_st)
-                        if s.theme is .Blood {
-                            draw_scriptorium_rule(mut v, "blood_rule_${s.chapter}", p)
-                        }
-                    }
-
-                    for verse in s.verses {
-                        let anchored = is_verse_anchored(s, verse.verse)
-                        let hl_name = s.highlights.lookup(verse.verse_id) ?? ""
-                        let row_st = match highlight_wash(p, hl_name) {
-                            .Some(wash) => v.style(ui.Style {
-                                bg: .Some(wash),
-                                radius: 4.0,
-                                pad: ui.Insets.xy(4.0, 2.5),
-                            }),
-                            .None => if anchored { anchored_vrow_st } else { base_vrow_st },
-                        }
-
-                        // Mid-chapter pericope headings
-                        if verse.verse > 1u32 {
-                            if verse.heading is .Some(hdg) {
-                                v.col("hdg_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 4.0, top: 18.0, right: 0.0, bottom: 6.0 } }) { mut v =>
-                                    v.text("hdgt_${verse.verse_id}", hdg, pericope_st)
-                                }
+                        let first_hdg = if !s.verses.is_empty() {
+                            match s.verses[0u64].heading {
+                                .Some(h) => h.clone(),
+                                .None => "CHAPTER ${s.chapter}",
+                            }
+                        } else { "CHAPTER ${s.chapter}" }
+                        v.col("pericope_wrap", ui.Box { w: .Fill, h: .Hug, gap: 6.0, pad: ui.Insets { left: 4.0, top: 12.0, right: 0.0, bottom: 8.0 } }) { mut v =>
+                            v.text("ch_eyebrow", first_hdg, pericope_st)
+                            if s.theme is .Blood {
+                                draw_scriptorium_rule(mut v, "blood_rule_${s.chapter}", p)
                             }
                         }
+                    }
+                }
 
-                        v.col("vwrap_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 0.0, style: row_st }) { mut v =>
-                            v.on_click(Msg.SelectVerse(verse.verse))
-                            v.row("v_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: if verse.verse == 1u32 { 10.0 } else { 6.0 }, align: .Start }) { mut v =>
-                                if anchored && s.theme is .Blood {
-                                    v.rect("vbar_${verse.verse_id}", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fixed { pt: 22.0 }, style: blood_bar_st })
+                // Rows 1..=N: Verses with USFM paragraphs, poetry indentation, footnotes & wide marginalia
+                for verse in s.verses {
+                    let anchored = is_verse_anchored(s, verse.verse)
+                    let hl_name = s.highlights.lookup(verse.verse_id) ?? ""
+                    let has_bm = s.chapter_bookmarks.lookup(verse.verse_id) ?? false
+                    let has_note = s.chapter_note_ids.lookup(verse.verse_id) ?? false
+                    let poetry_indent: f32 = if verse.poetry_level >= 2u32 { 38.0 } else if verse.poetry_level == 1u32 { 20.0 } else { 0.0 }
+                    let top_space: f32 = if verse.verse > 1u32 && verse.para_start && verse.heading is .None { 12.0 } else { 2.0 }
+
+                    let row_st = match highlight_wash(p, hl_name) {
+                        .Some(wash) => v.style(ui.Style {
+                            bg: .Some(wash),
+                            radius: 4.0,
+                            pad: ui.Insets.xy(4.0, 2.5),
+                        }),
+                        .None => if anchored { anchored_vrow_st } else { base_vrow_st },
+                    }
+
+                    v.row("r_vrow_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, justify: .Center, align: .Start, pad: ui.Insets { left: 0.0, top: top_space, right: 0.0, bottom: 0.0 } }) { mut v =>
+                        if wide_marginalia {
+                            v.rect("lmarg_${verse.verse_id}", ui.Box { w: .Fixed { pt: 112.0 }, h: .Fixed { pt: 1.0 } })
+                        }
+
+                        v.col("r_vcol_${verse.verse_id}", ui.Box { w: .Fill, max_w: measure, h: .Hug, gap: 0.0 }) { mut v =>
+                            // Mid-chapter pericope heading
+                            if verse.verse > 1u32 {
+                                if verse.heading is .Some(hdg) {
+                                    v.col("hdg_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 4.0, top: 18.0, right: 0.0, bottom: 6.0 } }) { mut v =>
+                                        v.text("hdgt_${verse.verse_id}", hdg, pericope_st)
+                                    }
                                 }
-                                if verse.verse == 1u32 {
-                                    if s.theme is .Blood {
-                                        draw_blood_initial(mut v, s.chapter, p)
-                                    } else {
-                                        v.col("dcw_${s.chapter}", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: 0.0, top: 2.0, right: 2.0, bottom: 0.0 } }) { mut v =>
-                                            v.text_box("dropcap_${s.chapter}", "${s.chapter}", ui.Sizing.Hug, ui.Sizing.Hug, dropcap_st)
+                            }
+
+                            v.col("vwrap_${verse.verse_id}", ui.Box {
+                                w: .Fill,
+                                h: .Hug,
+                                gap: 0.0,
+                                pad: ui.Insets { left: poetry_indent, top: 0.0, right: 0.0, bottom: 0.0 },
+                                style: row_st,
+                            }) { mut v =>
+                                v.on_click(Msg.SelectVerse(verse.verse))
+                                v.row("v_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: if verse.verse == 1u32 { 10.0 } else { 6.0 }, align: .Start }) { mut v =>
+                                    if anchored && s.theme is .Blood {
+                                        v.rect("vbar_${verse.verse_id}", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fixed { pt: 22.0 }, style: blood_bar_st })
+                                    }
+                                    if verse.verse == 1u32 {
+                                        if s.theme is .Blood {
+                                            draw_blood_initial(mut v, s.chapter, p)
+                                        } else {
+                                            v.col("dcw_${s.chapter}", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: 0.0, top: 2.0, right: 2.0, bottom: 0.0 } }) { mut v =>
+                                                v.text_box("dropcap_${s.chapter}", "${s.chapter}", ui.Sizing.Hug, ui.Sizing.Hug, dropcap_st)
+                                            }
+                                        }
+                                    } else if s.show_vnums {
+                                        v.col("vnw_${verse.verse_id}", ui.Box { w: .Fixed { pt: 20.0 }, h: .Hug, align: .End, pad: ui.Insets { left: 0.0, top: 4.5, right: 0.0, bottom: 0.0 } }) { mut v =>
+                                            let v_lbl = if verse.footnotes is .Some(_) { "${verse.verse}†" } else { "${verse.verse}" }
+                                            v.text("vn_${verse.verse_id}", v_lbl, if anchored { vnum_active_st } else { vnum_st })
                                         }
                                     }
-                                } else if s.show_vnums {
-                                    v.col("vnw_${verse.verse_id}", ui.Box { w: .Fixed { pt: 18.0 }, h: .Hug, align: .End, pad: ui.Insets { left: 0.0, top: 4.5, right: 0.0, bottom: 0.0 } }) { mut v =>
-                                        v.text("vn_${verse.verse_id}", "${verse.verse}", if anchored { vnum_active_st } else { vnum_st })
+                                    if verse.text.is_empty() {
+                                        v.text_box("vt_${verse.verse_id}", "[Omitted in critical text]", ui.Sizing.Fill, ui.Sizing.Hug, omitted_st)
+                                    } else {
+                                        let use_inline = s.verses.len() <= 70u64 || anchored
+                                        if use_inline {
+                                            match s.chapter_tokens.lookup(verse.verse_id) {
+                                                .Some(toks) if !toks.is_empty() => {
+                                                    let avail_w = compute_prose_avail_w(v, s, verse.verse == 1u32, poetry_indent)
+                                                    draw_inline_verse_words(
+                                                        mut v,
+                                                        verse,
+                                                        toks,
+                                                        avail_w,
+                                                        prose_f,
+                                                        word_box_plain,
+                                                        word_box_sel,
+                                                        prose_st,
+                                                        anchored,
+                                                        s.active_strongs,
+                                                    )
+                                                },
+                                                _ => v.text_box("vt_${verse.verse_id}", verse.text, ui.Sizing.Fill, ui.Sizing.Hug, prose_st),
+                                            }
+                                        } else {
+                                            v.text_box("vt_${verse.verse_id}", verse.text, ui.Sizing.Fill, ui.Sizing.Hug, prose_st)
+                                        }
                                     }
                                 }
-                                if verse.text.is_empty() {
-                                    v.text_box("vt_${verse.verse_id}", "[Omitted in critical text]", ui.Sizing.Fill, ui.Sizing.Hug, omitted_st)
-                                } else {
-                                    let use_inline = s.verses.len() <= 70u64 || anchored
-                                    if use_inline {
-                                        match s.chapter_tokens.lookup(verse.verse_id) {
-                                            .Some(toks) if !toks.is_empty() => {
-                                                let avail_w = compute_prose_avail_w(v, s, verse.verse == 1u32)
-                                                draw_inline_verse_words(
-                                                    mut v,
-                                                    verse,
-                                                    toks,
-                                                    avail_w,
-                                                    prose_f,
-                                                    word_box_plain,
-                                                    word_box_sel,
-                                                    prose_st,
-                                                    anchored,
-                                                    s.active_strongs,
-                                                )
-                                            },
-                                            _ => v.text_box("vt_${verse.verse_id}", verse.text, ui.Sizing.Fill, ui.Sizing.Hug, prose_st),
+
+                                // Quiet translation footnote shown inline beneath anchored verse
+                                if anchored {
+                                    if verse.footnotes is .Some(fn_txt) {
+                                        v.row("vfn_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 6.0, pad: ui.Insets { left: 26.0, top: 4.0, right: 0.0, bottom: 2.0 } }) { mut v =>
+                                            v.text("vfnm_${verse.verse_id}", "†", fn_mark_st)
+                                            v.text_box("vfnt_${verse.verse_id}", fn_txt, ui.Sizing.Fill, ui.Sizing.Hug, fn_body_st)
                                         }
-                                    } else {
-                                        v.text_box("vt_${verse.verse_id}", verse.text, ui.Sizing.Fill, ui.Sizing.Hug, prose_st)
+                                    }
+                                }
+
+                                if anchored && !(s.theme is .Blood) {
+                                    v.row("vul_pad_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 26.0, top: 3.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                                        v.rect("vul_${verse.verse_id}", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: anchor_ul_st })
                                     }
                                 }
                             }
-                            if anchored && !(s.theme is .Blood) {
-                                v.row("vul_pad_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 24.0, top: 3.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                                    v.rect("vul_${verse.verse_id}", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: anchor_ul_st })
+                        }
+
+                        // Wide-window Focus-mode outer marginalia (>= 1320pt)
+                        if wide_marginalia {
+                            v.col("rmarg_${verse.verse_id}", ui.Box { w: .Fixed { pt: 112.0 }, h: .Hug, gap: 4.0, pad: ui.Insets { left: 20.0, top: 6.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                                if has_bm {
+                                    draw_icon_bookmark(mut v, "mbm_${verse.verse_id}", p.rubric, true)
+                                }
+                                if has_note {
+                                    v.text("mnt_${verse.verse_id}", "Note · v${verse.verse}", marg_lbl_st)
                                 }
                             }
                         }
                     }
+                }
 
-                    // Quiet bottom chapter navigation
-                    v.col("footer_wrap", ui.Box { w: .Fill, h: .Hug, gap: 14.0, pad: ui.Insets { left: 0.0, top: 28.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                // Final Row: Quiet bottom chapter navigation
+                v.col("r_foot_row", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                    v.col("footer_wrap", ui.Box { w: .Fill, max_w: measure, h: .Hug, gap: 14.0, pad: ui.Insets { left: 0.0, top: 28.0, right: 0.0, bottom: 64.0 } }) { mut v =>
                         hairline_h(mut v, "footer_rule", p.hairline)
                         v.row("footer_nav", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
                             ghost_btn(mut v, "prev_ch", "← Previous Chapter", p, false, Msg.PrevChapter)
@@ -835,9 +1219,9 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
 }
 
 // ============================================================================
-// PANE 2: PARALLEL KJV SHEET (STATE 3 WORKBENCH · LINK SET A)
+// PANE 2: SWITCHABLE PARALLEL BIBLE SHEET (WORKBENCH · LINK SET A SCROLL SYNC)
 // ============================================================================
-priv fn draw_parallel_kjv_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
+priv fn draw_parallel_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     let sheet_st = v.style(ui.Style {
         bg: .Some(p.surface),
         border: .Some(p.hairline),
@@ -857,16 +1241,18 @@ priv fn draw_parallel_kjv_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     let kjv_size = s.prose_size - 1.5
     let kjv_line = kjv_size * 1.65
     let kjv_st = v.style(ui.Style {
+        direction: ui.Direction.LeftToRight,
         color: .Some(p.secondary),
         font: prose_font(kjv_size, kjv_line, s.use_alt_serif, s.theme),
     })
     let kjv_sync_st = v.style(ui.Style {
+        direction: ui.Direction.LeftToRight,
         color: .Some(p.text),
         font: prose_font(kjv_size, kjv_line, s.use_alt_serif, s.theme),
     })
     let vnum_st = v.style(ui.Style {
         color: .Some(p.muted),
-        font: ui_font(10.5, ui.FACE_MEDIUM),
+        font: ui_font(10.0, ui.FACE_MEDIUM),
     })
     let row_st = v.style(ui.Style {
         radius: 4.0,
@@ -879,19 +1265,48 @@ priv fn draw_parallel_kjv_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     })
     let sync_bar_st = v.style(ui.Style { bg: .Some(p.brass_underline) })
 
+    let par_count = s.secondary_verses.len()
+    // Link Set A: align Pane 2's row index directly to Pane 1's scroll_anchor_row (offset by Pane 1's header row)
+    let par_anchor: u64 = if s.scroll_anchor_row > 0u64 {
+        let want = s.scroll_anchor_row - 1u64
+        if want < par_count { want } else if par_count > 0u64 { par_count - 1u64 } else { 0u64 }
+    } else {
+        0u64
+    }
+
     v.col("kjv_pane", ui.Box { w: .Fill, h: .Fill, style: sheet_st }) { mut v =>
         v.row("kjv_sub", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, style: subhead_st }) { mut v =>
-            v.text("kjv_sub_l", "KING JAMES VERSION", sub_lbl_st)
+            v.row("kjv_sub_btn", ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                v.on_click(Msg.ToggleTransPopover)
+                v.text("kjv_sub_l", s.secondary_name, sub_lbl_st)
+                draw_icon_chevron_down(mut v, "kjv_chev", p.muted)
+            }
             v.text("kjv_sub_r", "SYNCED · A", sub_sync_st)
         }
         hairline_h(mut v, "kjv_sub_rule", p.hairline)
 
-        v.scroll("kjv_scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 16.0, top: 18.0, right: 16.0, bottom: 64.0 } }) { mut v =>
-            v.col("kjv_col", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
-                if s.kjv_verses.is_empty() {
-                    v.text_box("kjv_empty", "Mount the KJV pack in Pack Library (Ctrl+L) to compare side-by-side.", ui.Sizing.Fill, ui.Sizing.Hug, kjv_st)
-                } else {
-                    for kv in s.kjv_verses {
+        if s.secondary_verses.is_empty() {
+            v.col("kjv_empty_wrap", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(18.0) }) { mut v =>
+                v.text_box("kjv_empty", "Mount a second Bible pack in Pack Library (Ctrl+L) to compare side-by-side.", ui.Sizing.Fill, ui.Sizing.Hug, kjv_st)
+            }
+        } else {
+            v.col("kjv_wheel_wrap", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.on_input({ move ev =>
+                    match ev.kind {
+                        .Wheel { dx: _, dy, precise } => .Send(Msg.ScrollReader { dy, precise }),
+                        _ => .Pass,
+                    }
+                })
+                let par_at = ui.ListAt {
+                    first: 0u64,
+                    end: par_count,
+                    anchor: par_anchor,
+                    top: s.scroll_top_pt,
+                    sticky: .None,
+                    count: par_count,
+                }
+                v.list("kjv_list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 16.0, top: 18.0, right: 16.0, bottom: 48.0 } }, par_at) { mut v =>
+                    for kv in s.secondary_verses {
                         let synced = is_verse_anchored(s, kv.verse)
                         v.row("kv_${kv.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Start, style: if synced { row_sync_st } else { row_st } }) { mut v =>
                             v.on_click(Msg.SelectVerse(kv.verse))
@@ -933,6 +1348,7 @@ priv fn draw_swatch_dot(mut v: ui.View<Msg>, key: str, color_name: str, fill: ui
 
 priv fn draw_gutter_rail(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     let active_hl = active_highlight_color(s)
+    let is_bm = s.chapter_bookmarks.lookup(active_verse_id(s)) ?? false
     let pill_st = v.style(ui.Style {
         bg: .Some(p.surface),
         border: .Some(p.hairline),
@@ -958,7 +1374,7 @@ priv fn draw_gutter_rail(s: AppState, p: Palette, mut v: ui.View<Msg>) {
             draw_swatch_dot(mut v, "dot_lavender", "lavender", p.dot_lavender, active_hl, p)
         }
 
-        // Lower group: Note + Copy + Promote to 3-Pane Workbench (crisp 1.5px vector icons)
+        // Lower group: Note + Copy + Bookmark + Promote to 3-Pane Workbench
         v.col("gutter_act_pill", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center, style: pill_st }) { mut v =>
             v.row("act_note", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center, style: icon_btn_st }) { mut v =>
                 v.on_click(Msg.FocusNoteEditor)
@@ -967,6 +1383,10 @@ priv fn draw_gutter_rail(s: AppState, p: Palette, mut v: ui.View<Msg>) {
             v.row("act_copy", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center, style: icon_btn_st }) { mut v =>
                 v.on_click(Msg.CopyActiveVerse)
                 draw_icon_copy(mut v, "act_copy_ic", p.secondary)
+            }
+            v.row("act_bm", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center, style: icon_btn_st }) { mut v =>
+                v.on_click(Msg.ToggleBookmarkActive)
+                draw_icon_bookmark(mut v, "act_bm_ic", if is_bm { p.rubric } else { p.secondary }, is_bm)
             }
             v.row("act_wb", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center, style: icon_btn_st }) { mut v =>
                 v.on_click(Msg.SetLayout(.Workbench))
@@ -994,6 +1414,7 @@ priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Char { ch: 108u32 }, ui.Mods { cmd: true }, Msg.OpenPackLibrary)         // Ctrl+L
         v.key(ui.KeyIn.Char { ch: 105u32 }, ui.Mods { cmd: true }, Msg.ToggleInspector)         // Ctrl+I
         v.key(ui.KeyIn.Char { ch: 92u32 }, ui.Mods { cmd: true }, Msg.ToggleWorkbench)          // Ctrl+\
+        v.key(ui.KeyIn.Char { ch: 98u32 }, ui.Mods { cmd: true }, Msg.ToggleBookmarkActive)     // Ctrl+B
         v.key(ui.KeyIn.Char { ch: 116u32 }, ui.Mods { cmd: true, shift: true }, Msg.CycleTheme) // Ctrl+Shift+T
         v.key(ui.KeyIn.Char { ch: 91u32 }, ui.Mods {}, Msg.PrevChapter)                         // [
         v.key(ui.KeyIn.Char { ch: 93u32 }, ui.Mods {}, Msg.NextChapter)                         // ]
@@ -1016,7 +1437,7 @@ priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
                         draw_inspector_sheet(s, p, mut v)
                     },
                     .Workbench => {
-                        draw_parallel_kjv_sheet(s, p, mut v)
+                        draw_parallel_sheet(s, p, mut v)
                         draw_inspector_sheet(s, p, mut v)
                     },
                 }
@@ -1030,8 +1451,17 @@ priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
             .BookPicker => draw_book_picker(s, p, mut v),
             .PackLibrary => draw_pack_library(s, p, mut v),
             .AaPopover => draw_aa_popover(s, p, mut v),
+            .TransPopover => draw_translation_popover(s, p, mut v),
         }
     }
+}
+
+priv fn apply_note_insert(mut s: AppState, txt: str) {
+    let pos = s.note_body.floor_char_boundary(std.num.min(s.note_caret, s.note_body.len()))
+    let left: view str = s.note_body[0u64..pos]
+    let right: view str = s.note_body[pos..s.note_body.len()]
+    s.note_body = "${left}${txt}${right}"
+    s.note_caret = pos + txt.len()
 }
 
 priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sys.Process } {
@@ -1044,6 +1474,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                 s.range_end_verse = .Some(1u32)
                 refresh_anchored_study(mut s)
             }
+            persist_workspace(mut s)
         },
         .ToggleInspector => {
             s.overlay = .None
@@ -1057,6 +1488,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             } else {
                 s.layout = .Focus
             }
+            persist_workspace(mut s)
         },
         .ToggleWorkbench => {
             s.overlay = .None
@@ -1070,6 +1502,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                     refresh_anchored_study(mut s)
                 }
             }
+            persist_workspace(mut s)
         },
         .SetInspectorTab(tab) => {
             if s.layout is .Focus { s.layout = .Inspector }
@@ -1077,31 +1510,58 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         },
         .PrevChapter => step_chapter(mut s, -1i32),
         .NextChapter => step_chapter(mut s, 1i32),
+        .ScrollReader { dy, precise } => {
+            let step = if precise { dy } else { dy * 42.0 }
+            let next_top = s.scroll_top_pt - step
+            let max_top = if s.scroll_anchor_row == 0u64 { 0.0 } else { s.scroll_anchor_row.to_f32() * 96.0 }
+            let remaining = if s.verses.len() + 2u64 > s.scroll_anchor_row {
+                (s.verses.len() + 2u64 - s.scroll_anchor_row).to_f32()
+            } else { 1.0 }
+            let min_top = -(remaining * 110.0)
+            s.scroll_top_pt = if next_top > max_top { max_top } else if next_top < min_top { min_top } else { next_top }
+        },
         .StepFontSize(delta) => {
             let next = s.prose_size + delta
             s.prose_size = if next < 15.0 { 15.0 } else if next > 24.0 { 24.0 } else { next }
+            persist_workspace(mut s)
         },
-        .ResetFontSize => s.prose_size = 19.0,
-        .ToggleVerseNums => s.show_vnums = !s.show_vnums,
-        .ToggleProseFace => s.use_alt_serif = !s.use_alt_serif,
-        .SetProseFace(alt) => s.use_alt_serif = alt,
+        .ResetFontSize => {
+            s.prose_size = 19.0
+            persist_workspace(mut s)
+        },
+        .ToggleVerseNums => {
+            s.show_vnums = !s.show_vnums
+            persist_workspace(mut s)
+        },
+        .ToggleProseFace => {
+            s.use_alt_serif = !s.use_alt_serif
+            persist_workspace(mut s)
+        },
+        .SetProseFace(alt) => {
+            s.use_alt_serif = alt
+            persist_workspace(mut s)
+        },
         .ToggleLexiconExpand => s.lexicon_expanded = !s.lexicon_expanded,
         .SetTheme(th) => {
             s.theme = th
             s.toast = th.label()
+            persist_workspace(mut s)
         },
         .CycleTheme => {
             s.theme = s.theme.next()
             s.toast = s.theme.label()
             s.overlay = .None
+            persist_workspace(mut s)
         },
         .OpenPalette => {
             s.overlay = .CommandPalette
+            s.palette_sel = 0u64
             cmds.focus(ui.key("cmd_scrim").child("cmd_modal").child("palette_input"))
         },
         .OpenBookPicker => {
             s.overlay = .BookPicker
             s.picker_book_id = s.book_id
+            s.picker_chapter_sel = s.chapter
             s.picker_filter = ""
             cmds.focus(ui.key("pick_scrim").child("pick_modal").child("pick_hdr").child("picker_filter"))
         },
@@ -1111,16 +1571,23 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         .ToggleAaPopover => {
             s.overlay = if s.overlay is .AaPopover { .None } else { .AaPopover }
         },
+        .ToggleTransPopover => {
+            s.overlay = if s.overlay is .TransPopover { .None } else { .TransPopover }
+        },
         .CloseOverlay => {
             s.overlay = .None
             s.palette_query = ""
+            s.palette_sel = 0u64
             s.palette_hits = []
+            s.palette_lex_hits = []
+            s.palette_note_hits = []
         },
         .SelectVerse(vnum) => {
             s.active_verse = .Some(vnum)
             s.range_end_verse = .Some(vnum)
             if s.layout is .Focus { s.layout = .Inspector }
             refresh_anchored_study(mut s)
+            persist_workspace(mut s)
             s.toast = ""
         },
         .ClickInlineWord { verse, strongs } => {
@@ -1135,9 +1602,11 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                 refresh_anchored_study(mut s)
             }
             if !strongs.is_empty() {
+                s.word_occ_limit = 16i64
                 refresh_word_study(mut s, strongs, "")
                 s.inspector_tab = .Greek
             }
+            persist_workspace(mut s)
             s.toast = ""
         },
         .SetHighlight(color) => {
@@ -1145,9 +1614,21 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             try {
                 graphe_core.set_verse_highlight(s.user_db_path, s.pack_id, vid, color)?
                 s.highlights = graphe_core.load_chapter_highlights(s.user_db_path, s.pack_id, s.book_id, s.chapter) ?? Map.new<i64, str>()
+                refresh_saved_hub(mut s)
                 s.toast = if color.is_empty() { "Highlight cleared" } else { "Highlighted (${color})" }
             } catch {
                 e => s.toast = "Highlight error: ${e}",
+            }
+        },
+        .ToggleBookmarkActive => {
+            let vid = active_verse_id(s)
+            try {
+                let added = graphe_core.toggle_verse_bookmark(s.user_db_path, vid, active_verse_ref(s))?
+                s.chapter_bookmarks = graphe_core.load_chapter_bookmarks(s.user_db_path, s.book_id, s.chapter)
+                refresh_saved_hub(mut s)
+                s.toast = if added { "Bookmarked ${active_verse_ref(s)}" } else { "Bookmark removed" }
+            } catch {
+                e => s.toast = "Bookmark error: ${e}",
             }
         },
         .CopyActiveVerse => {
@@ -1160,14 +1641,17 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         .FocusNoteEditor => {
             if s.layout is .Focus { s.layout = .Inspector }
             s.inspector_tab = .Notes
+            s.notes_sub_tab = .Editor
             refresh_anchored_study(mut s)
         },
         .SelectStrongs(sid) => {
+            s.word_occ_limit = 16i64
             refresh_word_study(mut s, sid, "")
             if s.layout is .Focus { s.layout = .Inspector }
             s.inspector_tab = .Greek
         },
         .OpenStrongsStudy(sid) => {
+            s.word_occ_limit = 16i64
             refresh_word_study(mut s, sid, "")
             if s.layout is .Focus { s.layout = .Inspector }
             s.inspector_tab = .Greek
@@ -1176,16 +1660,94 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             s.palette_hits = []
         },
         .FilterWordGloss(g) => {
+            s.word_occ_limit = 16i64
             let cur_sid = s.active_strongs.clone()
             refresh_word_study(mut s, cur_sid, g)
         },
+        .LoadMoreOccurrences => {
+            s.word_occ_limit = s.word_occ_limit + 20i64
+            let cur_sid = s.active_strongs.clone()
+            let cur_g = s.word_gloss_filter.clone()
+            refresh_word_study(mut s, cur_sid, cur_g)
+        },
+        .SetNotesSubTab(sub) => {
+            s.notes_sub_tab = sub
+            if sub is .Saved { refresh_saved_hub(mut s) }
+        },
+        .StepNoteEndVerse(delta) => {
+            let start_v = s.active_verse ?? 1u32
+            let max_v = if s.verses.is_empty() { start_v } else { s.verses[s.verses.len() - 1u64].verse }
+            let cur = std.num.max(start_v, s.note_end_verse).to_i64() + delta.to_i64()
+            s.note_end_verse = std.num.clamp(cur, start_v.to_i64(), max_v.to_i64()).to_u32()
+        },
         .NoteTitleInput(t) => s.note_title = move t,
-        .NoteBodyInput(b) => s.note_body = move b,
+        .FocusNoteBody => {
+            s.note_body_focused = true
+            s.note_caret = s.note_body.len()
+            cmds.focus(ui.key("stage").child("workspace").child("inspector_sheet").child("insp_scroll").child("insp_body").child("note_form").child("note_body_editor"))
+        },
+        .NoteBodyFocusChanged(f) => s.note_body_focused = f,
+        .NoteBodyInsertText(txt) => apply_note_insert(mut s, txt),
+        .NoteBodyKey { key, cmd } => {
+            match key {
+                .Enter => {
+                    if cmd {
+                        cmds.send(Msg.SaveNote)
+                    } else {
+                        apply_note_insert(mut s, "\n")
+                    }
+                },
+                .Space => apply_note_insert(mut s, " "),
+                .Tab => apply_note_insert(mut s, "  "),
+                .Backspace => {
+                    let pos = s.note_body.floor_char_boundary(std.num.min(s.note_caret, s.note_body.len()))
+                    if pos > 0u64 {
+                        let prev = s.note_body.floor_char_boundary(pos - 1u64)
+                        let left: view str = s.note_body[0u64..prev]
+                        let right: view str = s.note_body[pos..s.note_body.len()]
+                        s.note_body = "${left}${right}"
+                        s.note_caret = prev
+                    }
+                },
+                .Delete => {
+                    let pos = s.note_body.floor_char_boundary(std.num.min(s.note_caret, s.note_body.len()))
+                    if pos < s.note_body.len() {
+                        let nxt = pos + 1u64
+                        while nxt < s.note_body.len() && !s.note_body.is_char_boundary(nxt) {
+                            nxt = nxt + 1u64
+                        }
+                        let left: view str = s.note_body[0u64..pos]
+                        let right: view str = s.note_body[nxt..s.note_body.len()]
+                        s.note_body = "${left}${right}"
+                    }
+                },
+                .Left => {
+                    let pos = s.note_body.floor_char_boundary(std.num.min(s.note_caret, s.note_body.len()))
+                    if pos > 0u64 { s.note_caret = s.note_body.floor_char_boundary(pos - 1u64) }
+                },
+                .Right => {
+                    let pos = s.note_body.floor_char_boundary(std.num.min(s.note_caret, s.note_body.len()))
+                    if pos < s.note_body.len() {
+                        let nxt = pos + 1u64
+                        while nxt < s.note_body.len() && !s.note_body.is_char_boundary(nxt) {
+                            nxt = nxt + 1u64
+                        }
+                        s.note_caret = nxt
+                    }
+                },
+                .Home => s.note_caret = 0u64,
+                .End => s.note_caret = s.note_body.len(),
+                _ => {},
+            }
+        },
         .SaveNote => {
             let vid = active_verse_id(s)
+            let end_v = std.num.max(s.active_verse ?? 1u32, s.note_end_verse)
+            let end_vid = graphe_core.encode_verse_id(s.book_id, s.chapter, end_v)
             try {
-                graphe_core.save_verse_note(s.user_db_path, vid, s.note_title, s.note_body)?
+                graphe_core.save_verse_note_range(s.user_db_path, vid, end_vid, s.note_title, s.note_body)?
                 s.recent_notes = graphe_core.list_recent_notes(s.user_db_path, 15i64) ?? []
+                s.chapter_note_ids = graphe_core.load_chapter_note_ids(s.user_db_path, s.book_id, s.chapter)
                 s.toast = "Note saved"
             } catch {
                 e => s.toast = "Save error: ${e}",
@@ -1196,19 +1758,59 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             load_chapter_into(mut s, dec.book_id, dec.chapter, .Some(dec.verse), .Some(dec.verse))
             if s.layout is .Focus { s.layout = .Inspector }
             s.inspector_tab = .Notes
+            s.notes_sub_tab = .Editor
+            persist_workspace(mut s)
+        },
+        .SetHighlightFilter(f) => {
+            s.highlight_filter = move f
+            refresh_saved_hub(mut s)
         },
         .PaletteInput(txt) => {
             s.palette_query = move txt
+            s.palette_sel = 0u64
             let q = s.palette_query.trim()
             if q.len() >= 2u64 {
                 s.palette_hits = graphe_core.search_pack(s.db_path, q, 6i64) ?? []
+                s.palette_note_hits = graphe_core.search_notes(s.user_db_path, q, 4i64)
             } else {
                 s.palette_hits = []
+                s.palette_note_hits = []
+            }
+            if q.len() >= 3u64 && pack_is_mounted(s, "stepbible-lexicon") {
+                s.palette_lex_hits = graphe_core.search_lexicon_translit(s.lex_db_path, q, 4i64)
+            } else {
+                s.palette_lex_hits = []
+            }
+        },
+        .PaletteMoveSel(delta) => {
+            let rows = build_palette_rows(s)
+            if !rows.is_empty() {
+                let n = rows.len().to_i64()
+                let next = (s.palette_sel.to_i64() + delta.to_i64() + n) % n
+                s.palette_sel = next.to_u64()
+            }
+        },
+        .PaletteRunRow(idx) => {
+            let rows = build_palette_rows(s)
+            if idx < rows.len() {
+                let res = try rows.remove(idx)
+                if res is .Ok(row) {
+                    run_palette_action(mut s, move row.action, mut cmds)
+                }
             }
         },
         .PaletteSubmit => {
-            let q = s.palette_query.clone()
-            execute_jump_or_search(mut s, q)
+            let rows = build_palette_rows(s)
+            if !rows.is_empty() {
+                let idx = if s.palette_sel < rows.len() { s.palette_sel } else { 0u64 }
+                let res = try rows.remove(idx)
+                if res is .Ok(row) {
+                    run_palette_action(mut s, move row.action, mut cmds)
+                }
+            } else {
+                let q = s.palette_query.clone()
+                execute_jump_or_search(mut s, q)
+            }
         },
         .PaletteJump(ref_str) => execute_jump_or_search(mut s, ref_str),
         .PaletteQuickSearch(q) => execute_jump_or_search(mut s, q),
@@ -1218,40 +1820,162 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             s.palette_query = ""
             s.palette_hits = []
             if s.layout is .Focus { s.layout = .Inspector }
+            persist_workspace(mut s)
         },
-        .PickerFilterInput(f) => s.picker_filter = move f,
-        .PickerSelectBook(bid) => s.picker_book_id = bid,
+        .PickerFilterInput(f) => {
+            s.picker_filter = move f
+            let matched = filtered_picker_books(s.picker_filter)
+            if !matched.is_empty() {
+                s.picker_book_id = matched[0u64].book_id
+                s.picker_chapter_sel = 1u32
+            }
+        },
+        .PickerSelectBook(bid) => {
+            s.picker_book_id = bid
+            s.picker_chapter_sel = 1u32
+        },
+        .PickerMoveBook(delta) => {
+            let matched = filtered_picker_books(s.picker_filter)
+            if !matched.is_empty() {
+                let cur_i: i64 = 0i64
+                let k: i64 = 0i64
+                for b in matched {
+                    if b.book_id == s.picker_book_id {
+                        cur_i = k
+                        break
+                    }
+                    k = k + 1i64
+                }
+                let n = matched.len().to_i64()
+                let next_i = (cur_i + delta.to_i64() + n) % n
+                s.picker_book_id = matched[next_i.to_u64()].book_id
+                s.picker_chapter_sel = 1u32
+            }
+        },
+        .PickerMoveChapter(delta) => {
+            let max_ch = match graphe_core.book_by_id(s.picker_book_id) {
+                .Some(b) => b.chapters,
+                .None => 1u32,
+            }
+            let next = std.num.clamp(s.picker_chapter_sel.to_i64() + delta.to_i64(), 1i64, max_ch.to_i64())
+            s.picker_chapter_sel = next.to_u32()
+        },
+        .PickerSubmit => {
+            let max_ch = match graphe_core.book_by_id(s.picker_book_id) {
+                .Some(b) => b.chapters,
+                .None => 1u32,
+            }
+            let ch = std.num.clamp(s.picker_chapter_sel.to_i64(), 1i64, max_ch.to_i64()).to_u32()
+            load_chapter_into(mut s, s.picker_book_id, ch, .Some(1u32), .Some(1u32))
+            s.overlay = .None
+            s.picker_filter = ""
+            persist_workspace(mut s)
+        },
         .PickerJumpChapter { book_id, chapter } => {
             load_chapter_into(mut s, book_id, chapter, .Some(1u32), .Some(1u32))
             s.overlay = .None
             s.picker_filter = ""
+            persist_workspace(mut s)
         },
         .SetPackFilter(f) => s.pack_filter = move f,
         .SelectPackPreview(pid) => s.selected_pack_id = move pid,
         .TogglePackMount(pid) => {
+            // Ensure at least one Bible pack stays mounted
+            let mounted_bibles: u64 = 0u64
+            for pk in s.packs {
+                if pk.kind == "bible" && pk.mounted { mounted_bibles = mounted_bibles + 1u64 }
+            }
             for pk in mut s.packs {
-                if pk.id == pid && pk.id != "bsb" {
-                    pk.mounted = !pk.mounted
+                if pk.id == pid {
+                    if pk.kind == "bible" && pk.mounted && mounted_bibles <= 1u64 {
+                        s.toast = "Keep at least one Bible mounted"
+                    } else {
+                        pk.mounted = !pk.mounted
+                    }
                 }
             }
-            if pid == "kjv" {
-                if pack_is_mounted(s, "kjv") && !s.kjv_db_path.is_empty() {
-                    s.kjv_verses = graphe_core.load_chapter(s.kjv_db_path, s.book_id, s.chapter) ?? []
-                } else {
-                    s.kjv_verses = []
+            sync_pack_paths(mut s)
+            let av = s.active_verse
+            let re = s.range_end_verse
+            load_chapter_into(mut s, s.book_id, s.chapter, av, re)
+            persist_workspace(mut s)
+        },
+        .SetPrimaryPack(pid) => {
+            s.primary_pack_id = move pid
+            sync_pack_paths(mut s)
+            let av = s.active_verse
+            let re = s.range_end_verse
+            load_chapter_into(mut s, s.book_id, s.chapter, av, re)
+            s.overlay = .None
+            s.toast = "Primary: ${s.pack_short}"
+            persist_workspace(mut s)
+        },
+        .SetSecondaryPack(pid) => {
+            s.secondary_pack_id = move pid
+            sync_pack_paths(mut s)
+            if !s.secondary_db_path.is_empty() {
+                s.secondary_verses = graphe_core.load_chapter(s.secondary_db_path, s.book_id, s.chapter) ?? []
+            }
+            s.overlay = .None
+            s.toast = "Pane 2: ${s.secondary_short}"
+            persist_workspace(mut s)
+        },
+        .RescanPacks => {
+            let fresh = graphe_core.discover_packs(s.resources_dir)
+            // Preserve current mount states by id
+            for fpk in mut fresh {
+                for old in s.packs {
+                    if old.id == fpk.id {
+                        fpk.mounted = old.mounted
+                        break
+                    }
                 }
             }
-            refresh_anchored_study(mut s)
+            s.packs = move fresh
+            sync_pack_paths(mut s)
+            let av = s.active_verse
+            let re = s.range_end_verse
+            load_chapter_into(mut s, s.book_id, s.chapter, av, re)
+            s.toast = "Found ${s.packs.len()} packs"
+        },
+        .TogglePackImportBox => {
+            s.pack_import_open = !s.pack_import_open
+            if s.pack_import_open {
+                cmds.focus(ui.key("lib_scrim").child("lib_modal").child("lib_imp_bar").child("pack_import_input"))
+            }
+        },
+        .PackImportInput(txt) => s.pack_import_path = move txt,
+        .ImportPackFolder => {
+            match copy_pack_folder(s.pack_import_path, s.resources_dir) {
+                .Ok(folder) => {
+                    s.pack_import_open = false
+                    s.pack_import_path = ""
+                    let fresh = graphe_core.discover_packs(s.resources_dir)
+                    s.packs = move fresh
+                    sync_pack_paths(mut s)
+                    refresh_anchored_study(mut s)
+                    s.toast = "Imported ${folder}"
+                },
+                .Err(err_msg) => s.toast = err_msg,
+            }
         },
         .Escape => {
             if !(s.overlay is .None) {
                 s.overlay = .None
                 s.palette_query = ""
+                s.palette_sel = 0u64
                 s.palette_hits = []
+                s.palette_lex_hits = []
+                s.palette_note_hits = []
+            } else if s.note_body_focused {
+                s.note_body_focused = false
+                cmds.focus(ui.Id.none())
             } else if s.layout is .Workbench {
                 s.layout = .Inspector
+                persist_workspace(mut s)
             } else if s.layout is .Inspector {
                 s.layout = .Focus
+                persist_workspace(mut s)
             }
         },
         .Quit => cmds.quit(),
@@ -1290,91 +2014,123 @@ priv fn find_pack_db(packs: Vec<graphe_core.PackEntry>, id: str, fallback: str) 
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost } {
         let res_dir = resolve_resources_dir()
-        let packs = graphe_core.discover_packs(res_dir)
-        let db_path = find_pack_db(packs, "bsb", std.path.join(res_dir, "bsb/pack.db"))
-        let kjv_db_path = find_pack_db(packs, "kjv", "")
-        let tsk_db_path = find_pack_db(packs, "tsk", "")
-        let int_db_path = find_pack_db(packs, "berean-interlinear", "")
-        let lex_db_path = find_pack_db(packs, "stepbible-lexicon", "")
-        let jfb_db_path = find_pack_db(packs, "jfb", "")
         let user_db_path = resolve_user_db_path()
+        let prefs = graphe_core.load_workspace_prefs(user_db_path)
 
-        let info = graphe_core.load_pack_info(db_path) ?? graphe_core.PackInfo {
-            pack_id: "bsb",
-            name: "Berean Standard Bible",
-            short_name: "BSB",
-            language: "en",
-            direction: "ltr",
-            license: "Public Domain",
-            book_count: 0u64,
-            chapter_count: 0u64,
-            verse_count: 0u64,
+        let packs = graphe_core.discover_packs(res_dir)
+        // Restore persisted unmount toggles
+        if !prefs.unmounted_packs.is_empty() {
+            for uid in prefs.unmounted_packs.split(",") {
+                let t = uid.trim()
+                if t.is_empty() { continue }
+                for pk in mut packs {
+                    if pk.id == t { pk.mounted = false }
+                }
+            }
         }
+
+        let init_theme: ThemeMode = match prefs.theme {
+            "linen" => .Linen,
+            "blood" => .Blood,
+            _ => .Obsidian,
+        }
+        let init_layout: LayoutState = match prefs.layout {
+            "workbench" => .Workbench,
+            "inspector" => .Inspector,
+            _ => .Focus,
+        }
+        let init_active_v: Option<u32> = if prefs.active_verse > 0u32 { .Some(prefs.active_verse) } else { .None }
 
         let state = AppState {
             resources_dir: res_dir,
-            db_path,
-            kjv_db_path,
-            tsk_db_path,
-            int_db_path,
-            lex_db_path,
-            jfb_db_path,
+            primary_pack_id: prefs.primary_pack,
+            secondary_pack_id: prefs.secondary_pack,
+            db_path: "",
+            secondary_db_path: "",
+            secondary_name: "King James Version",
+            secondary_short: "KJV",
+            tsk_db_path: "",
+            int_db_path: "",
+            lex_db_path: "",
             user_db_path,
-            pack_id: info.pack_id,
-            pack_short: info.short_name,
-            pack_name: info.name,
+            pack_id: "bsb",
+            pack_short: "BSB",
+            pack_name: "Berean Standard Bible",
             packs: move packs,
-            book_id: 43u32,
-            chapter: 1u32,
-            active_verse: .None,
-            range_end_verse: .None,
+            book_id: prefs.book_id,
+            chapter: prefs.chapter,
+            active_verse: init_active_v,
+            range_end_verse: init_active_v,
+            scroll_anchor_row: 0u64,
+            scroll_top_pt: 0.0,
             verses: [],
             chapter_tokens: Map.new<i64, Vec<graphe_core.InlineToken>>(),
-            kjv_verses: [],
+            secondary_verses: [],
             highlights: Map.new<i64, str>(),
+            chapter_bookmarks: Map.new<i64, bool>(),
+            chapter_note_ids: Map.new<i64, bool>(),
             interlinear: [],
             active_strongs: "",
             word_gloss_filter: "",
+            word_occ_limit: 16i64,
             word_study: .None,
             xrefs: [],
             parallel_rows: [],
             commentaries: [],
-            layout: .Focus,
+            layout: init_layout,
             inspector_tab: .Greek,
+            notes_sub_tab: .Editor,
             overlay: .None,
-            theme: .Obsidian,
-            prose_size: 19.0,
-            show_vnums: true,
-            use_alt_serif: false,
+            theme: init_theme,
+            prose_size: prefs.prose_size.to_f32(),
+            show_vnums: prefs.show_vnums,
+            use_alt_serif: prefs.use_alt_serif,
             lexicon_expanded: false,
             palette_query: "",
+            palette_sel: 0u64,
             palette_hits: [],
+            palette_lex_hits: [],
+            palette_note_hits: [],
             picker_filter: "",
-            picker_book_id: 43u32,
+            picker_book_id: prefs.book_id,
+            picker_chapter_sel: prefs.chapter,
             pack_filter: "all",
             selected_pack_id: "bsb",
+            pack_import_open: false,
+            pack_import_path: "",
             last_search: "",
             search_hits: [],
             note_title: "",
             note_body: "",
+            note_caret: 0u64,
+            note_body_focused: false,
+            note_end_verse: prefs.active_verse,
             recent_notes: [],
+            bookmarks: [],
+            highlight_filter: "all",
+            all_highlights: [],
             toast: "",
         }
+        sync_pack_paths(mut state)
 
         let args = std.os.args()
-        let start_jump = "John 1"
+        let cli_jump = ""
         let start_search = ""
         let start_strongs = ""
         let i: u64 = 0u64
         while i < args.len() {
             if args[i] == "--jump" && i + 1u64 < args.len() {
-                start_jump = args[i + 1u64].clone()
+                cli_jump = args[i + 1u64].clone()
                 i = i + 2u64
             } else if args[i] == "--search" && i + 1u64 < args.len() {
                 start_search = args[i + 1u64].clone()
                 i = i + 2u64
             } else if args[i] == "--strongs" && i + 1u64 < args.len() {
                 start_strongs = args[i + 1u64].clone()
+                i = i + 2u64
+            } else if args[i] == "--primary" && i + 1u64 < args.len() {
+                state.primary_pack_id = args[i + 1u64].clone()
+                sync_pack_paths(mut state)
                 i = i + 2u64
             } else if args[i] == "--theme" && i + 1u64 < args.len() {
                 let th = args[i + 1u64]
@@ -1390,7 +2146,8 @@ pub fn main() -> u8 {
                 i = i + 2u64
             } else if args[i] == "--tab" && i + 1u64 < args.len() {
                 let tb = args[i + 1u64]
-                if tb == "notes" { state.inspector_tab = .Notes }
+                if tb == "notes" { state.inspector_tab = .Notes; state.notes_sub_tab = .Editor }
+                else if tb == "saved" { state.inspector_tab = .Notes; state.notes_sub_tab = .Saved }
                 else if tb == "xrefs" || tb == "refs" { state.inspector_tab = .CrossRefs }
                 else if tb == "parallel" { state.inspector_tab = .Parallel }
                 else if tb == "comm" || tb == "commentary" { state.inspector_tab = .Commentary }
@@ -1414,16 +2171,26 @@ pub fn main() -> u8 {
             }
         }
 
-        match try graphe_core.parse_ref(start_jump) {
-            .Ok(parsed) => {
-                let end_v: Option<u32> = if parsed.start_chapter == parsed.end_chapter {
-                    parsed.end_verse
-                } else {
-                    .Some(999u32)
-                }
-                load_chapter_into(mut state, parsed.book_id, parsed.start_chapter, parsed.start_verse, end_v)
-            },
-            .Err(_) => load_chapter_into(mut state, 43u32, 1u32, .None, .None),
+        if !cli_jump.is_empty() {
+            match try graphe_core.parse_ref(cli_jump) {
+                .Ok(parsed) => {
+                    let end_v: Option<u32> = if parsed.start_chapter == parsed.end_chapter {
+                        parsed.end_verse
+                    } else {
+                        .Some(999u32)
+                    }
+                    load_chapter_into(mut state, parsed.book_id, parsed.start_chapter, parsed.start_verse, end_v)
+                },
+                .Err(_) => {
+                    let av = state.active_verse
+                    let re = state.range_end_verse
+                    load_chapter_into(mut state, state.book_id, state.chapter, av, re)
+                },
+            }
+        } else {
+            let av = state.active_verse
+            let re = state.range_end_verse
+            load_chapter_into(mut state, state.book_id, state.chapter, av, re)
         }
 
         if !start_search.is_empty() {

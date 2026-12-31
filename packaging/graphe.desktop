@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=Graphe
+GenericName=Scripture Study Workbench
+Comment=Offline-first native Bible study app written in Blood
+Exec=/home/joshy/Projects/occupy/graphe/graphe
+Path=/home/joshy/Projects/occupy/graphe
+Icon=graphe
+Terminal=false
+Categories=Education;Literature;Office;
+Keywords=bible;scripture;greek;hebrew;interlinear;study;graphe;
+StartupNotify=true

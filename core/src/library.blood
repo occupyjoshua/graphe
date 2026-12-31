@@ -11,7 +11,18 @@ pub struct PackEntry {
     pub version: str
     pub db_path: str
     pub manifest_path: str
+    pub size_bytes: u64
+    pub size_label: str
     pub mounted: bool
+}
+
+@derive(Eq, Show)
+pub struct LexiconHit {
+    pub strongs: str
+    pub lang: str
+    pub lemma: str
+    pub translit: str
+    pub short_gloss: str
 }
 
 @derive(Eq, Show)
@@ -70,6 +81,7 @@ pub struct WordStudy {
     pub total_count: i64
     pub freq_bars: Vec<FreqBar>
     pub occurrences: Vec<WordOccurrence>
+    pub has_more_occ: bool
 }
 
 @derive(Eq, Show)
@@ -98,6 +110,20 @@ priv fn cell_str(v: bsqlite.OwnedVal) -> str {
     }
 }
 
+pub fn format_size_bytes(bytes: u64) -> str {
+    if bytes >= 1048576u64 {
+        let tenths = (bytes * 10u64) / 1048576u64
+        let whole = tenths / 10u64
+        let frac = tenths % 10u64
+        "${whole}.${frac} MB"
+    } else if bytes >= 1024u64 {
+        let kb = bytes / 1024u64
+        "${kb} KB"
+    } else {
+        "${bytes} B"
+    }
+}
+
 pub fn format_verse_id_ref(verse_id: i64) -> str {
     let dec = decode_verse_id(verse_id)
     match book_by_id(dec.book_id) {
@@ -107,7 +133,7 @@ pub fn format_verse_id_ref(verse_id: i64) -> str {
 }
 
 pub fn format_verse_range_ref(start_id: i64, end_id: i64) -> str {
-    if start_id == end_id {
+    if start_id == end_id || end_id <= start_id {
         return format_verse_id_ref(start_id)
     }
     let a = decode_verse_id(start_id)
@@ -209,6 +235,11 @@ pub fn discover_packs(resources_dir: str) -> Vec<PackEntry> needs { std.sys.Fs }
                 _ => {},
             }
         }
+        let size_bytes = match try std.sys.Fs.stat(db_path) {
+            .Ok(st) => st.len,
+            .Err(_) => 0u64,
+        }
+        let size_label = format_size_bytes(size_bytes)
         out.push(PackEntry {
             id,
             kind,
@@ -219,6 +250,8 @@ pub fn discover_packs(resources_dir: str) -> Vec<PackEntry> needs { std.sys.Fs }
             version,
             db_path,
             manifest_path,
+            size_bytes,
+            size_label,
             mounted: true,
         })
     }
@@ -237,6 +270,66 @@ pub fn discover_packs(resources_dir: str) -> Vec<PackEntry> needs { std.sys.Fs }
         }
     }
     sorted
+}
+
+priv fn ascii_lower_alnum(raw: str) -> str {
+    let buf = std.bytes.Bytes.with_capacity(raw.len())
+    for i in 0u64..raw.len() {
+        let b = raw.byte(i)
+        if b >= 65u8 && b <= 90u8 {
+            buf.push_byte(b + 32u8)
+        } else if (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) {
+            buf.push_byte(b)
+        }
+    }
+    buf.to_str() ?? ""
+}
+
+// Search STEPBible lexicon by Greek/Hebrew transliteration (e.g. "logos", "agape", "chesed", "elohim").
+// Strips diacritics/dots/hyphens in SQLite REPLACE chains or matches cleanly on prefix + substring.
+pub fn search_lexicon_translit(lex_db_path: str, query: str, limit: i64) -> Vec<LexiconHit> needs { std.sys.Fs } {
+    let out: Vec<LexiconHit> = []
+    let q = ascii_lower_alnum(query)
+    if q.len() < 3u64 || lex_db_path.is_empty() || !(std.sys.Fs.exists(lex_db_path) ?? false) {
+        return out
+    }
+    let open_res = try bsqlite.Database.open(lex_db_path)
+    let db = match move open_res {
+        .Ok(d) => move d,
+        .Err(_) => return out,
+    }
+    defer db.close()
+
+    let lim = if limit <= 0i64 { 4i64 } else { limit }
+    // Normalize common STEPBible transliteration punctuation (dots, apostrophes, hyphens, long vowels)
+    // and also match short_gloss exact/prefix so queries like "chesed" (che.sed) or "agape" (agapē) hit cleanly.
+    let pat_exact = q.clone()
+    let pat_pre = "${q}%"
+    // Also build a dotted/fuzzy pattern like "c%h%e%s%e%d%"? Better: build "%q%" and normalized translit in SQL!
+    let norm_expr = "lower(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(translit, '.', ''), '''', ''), '-', ''), 'ē', 'e'), 'ō', 'o'), 'ā', 'a'), 'ī', 'i'), 'ū', 'u'), 'é', 'e'), 'á', 'a'))"
+    let sql = "SELECT strongs, lang, lemma, translit, short_gloss FROM entries WHERE ${norm_expr} = ? OR ${norm_expr} LIKE ? ORDER BY CASE WHEN ${norm_expr} = ? THEN 0 ELSE 1 END, length(strongs) ASC, strongs ASC LIMIT ?"
+    let qres = try db.query_params(
+        sql,
+        [
+            bsqlite.OwnedVal.Text(std.bytes.of_str(pat_exact)),
+            bsqlite.OwnedVal.Text(std.bytes.of_str(pat_pre)),
+            bsqlite.OwnedVal.Text(std.bytes.of_str(pat_exact)),
+            bsqlite.OwnedVal.Int(lim),
+        ],
+    )
+    if qres is .Ok(rs) {
+        for row in rs.rows {
+            if row.vals.len() < 5u64 { continue }
+            out.push(LexiconHit {
+                strongs: cell_str(row.vals[0u64]),
+                lang: cell_str(row.vals[1u64]),
+                lemma: cell_str(row.vals[2u64]),
+                translit: cell_str(row.vals[3u64]),
+                short_gloss: cell_str(row.vals[4u64]),
+            })
+        }
+    }
+    out
 }
 
 pub fn load_verse_xrefs(tsk_db_path: str, bible_db_path: str, verse_id: i64, limit: i64) -> Vec<CrossRefCard> needs { std.sys.Fs } fails { PackError } {
@@ -362,7 +455,6 @@ pub fn load_chapter_tokens(int_db_path: str, verses: Vec<Verse>) -> Map<i64, Vec
             let matched_sid = ""
 
             if !norm.is_empty() && n_pairs > 0u64 {
-                // First try current + short forward lookahead (keeps repeated words like "Word"/"God" aligned in order)
                 let hi_scan = std.num.min(cursor + 6u64, n_pairs)
                 let found_at: Option<u64> = .None
                 for j in cursor..hi_scan {
@@ -375,7 +467,6 @@ pub fn load_chapter_tokens(int_db_path: str, verses: Vec<Verse>) -> Map<i64, Vec
                     matched_sid = pairs[idx].strongs.clone()
                     cursor = idx
                 } else {
-                    // Fallback: scan entire verse so reordered Hebrew/Greek phrases still resolve accurately
                     for j in 0u64..n_pairs {
                         if phrase_contains_word(pairs[j].english, norm) {
                             matched_sid = pairs[j].strongs.clone()
@@ -426,7 +517,7 @@ pub struct WordStudyQuery {
     pub bible_db_path: str
     pub strongs: str
     pub gloss_filter: str = ""
-    pub occ_limit: i64 = 14i64
+    pub occ_limit: i64 = 16i64
 }
 
 pub fn load_word_study(q: WordStudyQuery) -> Option<WordStudy> needs { std.sys.Fs } fails { PackError } {
@@ -463,6 +554,7 @@ pub fn load_word_study(q: WordStudyQuery) -> Option<WordStudy> needs { std.sys.F
     let total_count: i64 = 0i64
     let freq_bars: Vec<FreqBar> = []
     let occurrences: Vec<WordOccurrence> = []
+    let has_more_occ = false
 
     if std.sys.Fs.exists(q.int_db_path) ?? false {
         let idb = try { bsqlite.Database.open(q.int_db_path)? } catch { e => fail .Sql(e) }
@@ -494,14 +586,15 @@ pub fn load_word_study(q: WordStudyQuery) -> Option<WordStudy> needs { std.sys.F
             freq_bars.push(FreqBar { gloss: g, count: cnt, pct })
         }
 
-        // Pull clickable verse occurrences (optionally filtered by clicked frequency bar gloss)
-        let lim = if q.occ_limit <= 0i64 { 20i64 } else { q.occ_limit }
+        // Pull clickable verse occurrences (probe lim + 1 for accurate Load more pagination)
+        let lim = if q.occ_limit <= 0i64 { 16i64 } else { q.occ_limit }
+        let probe_lim = lim + 1i64
         let filt = q.gloss_filter.trim()
         let ors = if filt.is_empty() {
             try {
                 idb.query_params(
                     "SELECT DISTINCT verse_id FROM words WHERE strongs = ? ORDER BY verse_id ASC LIMIT ?",
-                    [bsqlite.OwnedVal.Text(std.bytes.of_str(sid)), bsqlite.OwnedVal.Int(lim)],
+                    [bsqlite.OwnedVal.Text(std.bytes.of_str(sid)), bsqlite.OwnedVal.Int(probe_lim)],
                 )?
             } catch { e => fail .Sql(e) }
         } else {
@@ -512,16 +605,23 @@ pub fn load_word_study(q: WordStudyQuery) -> Option<WordStudy> needs { std.sys.F
                     [
                         bsqlite.OwnedVal.Text(std.bytes.of_str(sid)),
                         bsqlite.OwnedVal.Text(std.bytes.of_str(pat)),
-                        bsqlite.OwnedVal.Int(lim),
+                        bsqlite.OwnedVal.Int(probe_lim),
                     ],
                 )?
             } catch { e => fail .Sql(e) }
         }
 
+        let max_take = lim.to_u64()
+        if ors.rows.len() > max_take {
+            has_more_occ = true
+        }
+
         if std.sys.Fs.exists(q.bible_db_path) ?? false {
             let bdb = try { bsqlite.Database.open(q.bible_db_path)? } catch { e => fail .Sql(e) }
             defer bdb.close()
+            let taken: u64 = 0u64
             for orow in ors.rows {
+                if taken >= max_take { break }
                 if orow.vals.len() < 1u64 { continue }
                 let vid = cell_i64(orow.vals[0u64])
                 let dec = decode_verse_id(vid)
@@ -542,6 +642,7 @@ pub fn load_word_study(q: WordStudyQuery) -> Option<WordStudy> needs { std.sys.F
                         ref_label: rlbl,
                         text: txt,
                     })
+                    taken = taken + 1u64
                 }
             }
         }
@@ -561,6 +662,7 @@ pub fn load_word_study(q: WordStudyQuery) -> Option<WordStudy> needs { std.sys.F
         total_count,
         freq_bars,
         occurrences,
+        has_more_occ,
     })
 }
 
@@ -621,12 +723,12 @@ pub fn load_parallel_verses(
     out
 }
 
-pub fn load_verse_commentary(jfb_db_path: str, verse_id: i64) -> Vec<CommentaryEntry> needs { std.sys.Fs } fails { PackError } {
-    if !(std.sys.Fs.exists(jfb_db_path) ?? false) {
+pub fn load_verse_commentary(db_path: str, verse_id: i64) -> Vec<CommentaryEntry> needs { std.sys.Fs } fails { PackError } {
+    if !(std.sys.Fs.exists(db_path) ?? false) {
         return []
     }
     let dec = decode_verse_id(verse_id)
-    let db = try { bsqlite.Database.open(jfb_db_path)? } catch { e => fail .Sql(e) }
+    let db = try { bsqlite.Database.open(db_path)? } catch { e => fail .Sql(e) }
     defer db.close()
     let rs = try {
         db.query_params(
@@ -647,6 +749,18 @@ pub fn load_verse_commentary(jfb_db_path: str, verse_id: i64) -> Vec<CommentaryE
             ref_label: cell_str(row.vals[1u64]),
             body: cell_str(row.vals[2u64]),
         })
+    }
+    out
+}
+
+pub fn load_all_commentaries(packs: Vec<PackEntry>, verse_id: i64) -> Vec<CommentaryEntry> needs { std.sys.Fs } {
+    let out: Vec<CommentaryEntry> = []
+    for p in packs {
+        if !p.mounted || p.kind != "commentary" { continue }
+        let items = load_verse_commentary(p.db_path, verse_id) ?? []
+        for item in items {
+            out.push(item.clone())
+        }
     }
     out
 }

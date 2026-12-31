@@ -127,7 +127,7 @@ def _extract_bsb_headings(tsv_path: Path) -> Dict[int, str]:
             hdg_raw = cols[13].strip()
             if not vref or not hdg_raw:
                 continue
-            hdg = re.sub(r"<[^>]+>", "", hdg_raw).strip()
+            hdg = html.unescape(re.sub(r"<[^>]+>", "", hdg_raw)).strip()
             if not hdg:
                 continue
             try:
@@ -142,6 +142,133 @@ def _extract_bsb_headings(tsv_path: Path) -> Dict[int, str]:
     return headings
 
 
+_USFM_REF_RE = re.compile(r"\\ref\s+([^|\\]+)(?:\|[^\\]*)?\\ref\*")
+_USFM_FN_RE = re.compile(r"\\f\s+\S+\s*(.*?)\\f\*", re.DOTALL)
+_USFM_TAG_RE = re.compile(r"\\[+a-zA-Z0-9]+\*?\s*")
+
+
+def _clean_footnote_body(raw: str) -> str:
+    s = _USFM_REF_RE.sub(r"\1", raw)
+    # Remove \fr 1:14 prefix cleanly while keeping text and quoted alternatives
+    s = re.sub(r"\\fr\s+[\d:\-–a-zA-Z]+\s*", "", s)
+    s = _USFM_TAG_RE.sub(" ", s)
+    s = re.sub(r"\s+([,.;:?!])", r"\1", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def _extract_bsb_usfm_formatting(
+    usfm_zip_path: Path,
+) -> Dict[int, Tuple[int, int, Optional[str]]]:
+    """Extract (para_start, poetry_level, footnotes) per verse_id from bsb_usfm.zip.
+
+    Handles multiple inline \\v N markers on a single USFM paragraph line.
+    """
+    out: Dict[int, Tuple[int, int, Optional[str]]] = {}
+    if not usfm_zip_path.is_file():
+        return out
+
+    with zipfile.ZipFile(usfm_zip_path, "r") as zf:
+        names = sorted(
+            n for n in zf.namelist() if Path(n).suffix.lower() in (".usfm", ".sfm")
+        )
+        for name in names:
+            content = zf.read(name).decode("utf-8-sig", errors="replace")
+            book_id: Optional[int] = None
+            chapter: Optional[int] = None
+            pending_para = False
+            cur_poetry = 0
+            cur_vid: Optional[int] = None
+            fn_map: Dict[int, List[str]] = defaultdict(list)
+
+            for raw_line in content.splitlines():
+                line = raw_line.strip()
+                if not line:
+                    continue
+                if line.startswith("\\id "):
+                    code = line.split()[1].upper()
+                    book = build_bsb.BOOKS_BY_USFM.get(code)
+                    if book is None:
+                        book_id = None
+                        break
+                    book_id = book.book_id
+                    chapter = None
+                    pending_para = False
+                    cur_poetry = 0
+                    cur_vid = None
+                    continue
+                if book_id is None:
+                    continue
+                if line.startswith("\\c "):
+                    parts = line.split()
+                    if len(parts) >= 2 and parts[1].isdigit():
+                        chapter = int(parts[1])
+                        pending_para = True
+                        cur_poetry = 0
+                        cur_vid = None
+                    continue
+                if chapter is None:
+                    continue
+
+                # Blank stanza line or section heading starts a new paragraph/stanza
+                if line == "\\b" or re.match(r"^\\(?:s\d?|ms\d?|d)\b", line):
+                    pending_para = True
+                    continue
+
+                # Detect leading paragraph/poetry tag
+                m_tag = re.match(r"^\\(p|m|mi|pi\d?|nb|pc|q\d?|li\d?)\b\s*(.*)$", line)
+                line_para = False
+                line_poetry = cur_poetry
+                body = line
+                if m_tag:
+                    tag = m_tag.group(1)
+                    body = m_tag.group(2)
+                    if tag in ("p", "pi", "pi1", "pi2", "pc", "mi"):
+                        line_para = True
+                        line_poetry = 0
+                    elif tag in ("m", "nb"):
+                        line_poetry = 0
+                    elif tag in ("q", "q1", "li", "li1"):
+                        line_poetry = 1
+                    elif tag.startswith("q") or tag.startswith("li"):
+                        line_poetry = 2
+                    cur_poetry = line_poetry
+
+                # Split inline \v N segments on this line
+                segs = re.split(r"(?=\\v\s+\d+)", body)
+                for seg_idx, seg in enumerate(segs):
+                    seg = seg.strip()
+                    if not seg:
+                        continue
+                    mv = re.match(r"^\\v\s+(\d+)(?:-\d+)?\s*(.*)$", seg)
+                    if mv:
+                        vnum = int(mv.group(1))
+                        rest = mv.group(2)
+                        vid = encode_verse_id(book_id, chapter, vnum)
+                        cur_vid = vid
+                        is_para = 1 if (pending_para or (seg_idx == 0 and line_para)) else 0
+                        pending_para = False
+                        prev = out.get(vid)
+                        if prev is None:
+                            out[vid] = (is_para, line_poetry, None)
+                        else:
+                            out[vid] = (max(prev[0], is_para), prev[1] or line_poetry, prev[2])
+                        for fm in _USFM_FN_RE.finditer(rest):
+                            cleaned = _clean_footnote_body(fm.group(1))
+                            if cleaned:
+                                fn_map[vid].append(cleaned)
+                    elif cur_vid is not None:
+                        for fm in _USFM_FN_RE.finditer(seg):
+                            cleaned = _clean_footnote_body(fm.group(1))
+                            if cleaned:
+                                fn_map[cur_vid].append(cleaned)
+
+            for vid, notes in fn_map.items():
+                if vid in out:
+                    p_flag, p_lvl, _ = out[vid]
+                    out[vid] = (p_flag, p_lvl, " | ".join(notes))
+    return out
+
+
 def build_bsb_with_headings(download: bool) -> None:
     bsb_txt = CACHE_DIR / "bsb.txt"
     if not bsb_txt.is_file():
@@ -149,7 +276,9 @@ def build_bsb_with_headings(download: bool) -> None:
             raise FileNotFoundError(f"Missing {bsb_txt}; run build_bsb.py first")
         build_bsb.download_bsb(build_bsb.BSB_DEFAULT_URL, bsb_txt)
     tsv_path = ensure_file("bsb_tables.tsv", download=download)
+    usfm_path = ensure_file("bsb_usfm.zip", download=download)
     headings = _extract_bsb_headings(tsv_path)
+    usfm_fmt = _extract_bsb_usfm_formatting(usfm_path)
     base_records = build_bsb.parse_bsb_tsv(bsb_txt)
     records = [
         build_bsb.VerseRecord(
@@ -160,6 +289,9 @@ def build_bsb_with_headings(download: bool) -> None:
             ref_label=r.ref_label,
             heading=headings.get(r.verse_id),
             text=r.text,
+            para_start=usfm_fmt.get(r.verse_id, (0, 0, None))[0],
+            poetry_level=usfm_fmt.get(r.verse_id, (0, 0, None))[1],
+            footnotes=usfm_fmt.get(r.verse_id, (0, 0, None))[2],
         )
         for r in base_records
     ]
@@ -173,7 +305,13 @@ def build_bsb_with_headings(download: bool) -> None:
         require_complete=True,
     )
     hdg_count = sum(1 for r in records if r.heading)
-    print(f"[bsb] {stats['books']} books, {stats['chapters']} chapters, {stats['verses']} verses ({hdg_count} pericope headings)")
+    para_count = sum(1 for r in records if r.para_start)
+    poet_count = sum(1 for r in records if r.poetry_level > 0)
+    fn_count = sum(1 for r in records if r.footnotes)
+    print(
+        f"[bsb] {stats['books']} books, {stats['chapters']} chapters, {stats['verses']} verses "
+        f"({hdg_count} headings, {para_count} para starts, {poet_count} poetry verses, {fn_count} footnotes)"
+    )
 
 
 # ---------------------------------------------------------------------------
@@ -197,6 +335,9 @@ def build_kjv(download: bool) -> None:
             ch = int(row["Chapter"])
             vs = int(row["Verse"])
             text = re.sub(r"\s+", " ", (row.get("Text") or "")).strip()
+            # Keep Latin acrostic stanza labels (e.g. "NUN. Thy word...") without leading raw Hebrew glyph
+            # which causes mixed-BiDi shapers to reverse the entire English verse.
+            text = re.sub(r"^[\u0590-\u05ff]+\s+(?=[A-Z]{2,}\.)", "", text)
             vid = encode_verse_id(book.book_id, ch, vs)
             if vid in seen:
                 continue

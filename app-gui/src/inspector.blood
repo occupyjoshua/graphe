@@ -1,5 +1,11 @@
 namespace graphe_gui
 
+@derive(Copy, Eq, Show)
+pub enum NotesSubTab {
+    Editor
+    Saved
+}
+
 // Cleanly format STEPBible lexicon entries without mid-sentence byte slicing
 priv fn clean_lexicon_text(raw: str) -> str {
     let cleaned = raw.replace("\r\n", "\n").replace("__", "").trim()
@@ -22,7 +28,6 @@ priv fn lexicon_excerpt(clean: str, target_bytes: u64) -> (str, bool) {
     }
     let hi = clean.floor_char_boundary(std.num.min(clean.len(), target_bytes + 120u64))
     let lo = clean.floor_char_boundary(std.num.min(clean.len(), target_bytes / 2u64))
-    // Prefer a newline boundary between lo and hi
     let best_cut: u64 = 0u64
     let i = lo
     while i < hi {
@@ -40,7 +45,6 @@ priv fn lexicon_excerpt(clean: str, target_bytes: u64) -> (str, bool) {
         let head = clean[0u64..best_cut].trim()
         return (head, true)
     }
-    // Fallback: walk back to last ASCII space before target_bytes
     let cut = clean.floor_char_boundary(target_bytes)
     while cut > 0u64 && clean.byte(cut - 1u64) != 32u8 {
         cut = cut - 1u64
@@ -192,7 +196,7 @@ priv fn draw_greek_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                 }
             }
 
-            // Clickable BSB Translation Frequency Bars (fluid width via Fr grid!)
+            // Clickable BSB Translation Frequency Bars (fluid width via Fr grid)
             if !ws.freq_bars.is_empty() {
                 v.row("freq_hdr", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
                     v.text("freq_lbl", "BSB Translations", sec_lbl_st)
@@ -243,7 +247,7 @@ priv fn draw_greek_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         },
     }
 
-    // 2. Interlinear Word Cards for the Anchored Verse (2-up grid rows)
+    // 2. Interlinear Word Cards for the Anchored Verse
     v.text("int_hdr", "Interlinear Words · ${active_verse_ref(s)}", sec_lbl_st)
     if s.interlinear.is_empty() {
         v.text_box("int_empty", "No interlinear alignment available for this verse.", ui.Sizing.Fill, ui.Sizing.Hug, meta_st)
@@ -285,14 +289,14 @@ priv fn draw_greek_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         }
     }
 
-    // 3. Clickable Verse Occurrences for Selected Strong's Lemma
+    // 3. Clickable Verse Occurrences with Load More pagination
     if s.word_study is .Some(ws) {
         if !ws.occurrences.is_empty() {
             hairline_h(mut v, "ws_div2", p.hairline)
             let occ_hdr = if s.word_gloss_filter.is_empty() {
-                "Occurrences · ${ws.strongs}"
+                "Occurrences · ${ws.strongs} (${ws.occurrences.len()} of ${ws.total_count})"
             } else {
-                "Occurrences · \"${s.word_gloss_filter}\""
+                "Occurrences · \"${s.word_gloss_filter}\" (${ws.occurrences.len()})"
             }
             v.text("occ_hdr", occ_hdr, sec_lbl_st)
             for occ in ws.occurrences {
@@ -306,7 +310,274 @@ priv fn draw_greek_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                     v.text_box("ot_${occ.verse_id}", occ.text, ui.Sizing.Fill, ui.Sizing.Hug, occ_txt_st)
                 }
             }
+            if ws.has_more_occ {
+                v.row("occ_more_row", ui.Box { w: .Fill, h: .Hug, justify: .Center, pad: ui.Insets.xy(0.0, 4.0) }) { mut v =>
+                    ghost_btn(mut v, "occ_load_more", "Load more occurrences", p, false, Msg.LoadMoreOccurrences)
+                }
+            }
         }
+    }
+}
+
+// ============================================================================
+// REAL MULTI-LINE NOTE EDITOR & BOOKMARKS/HIGHLIGHTS STUDY HUB
+// ============================================================================
+priv fn render_body_with_caret(body: str, caret_raw: u64, focused: bool) -> str {
+    if !focused {
+        return body.clone()
+    }
+    let pos = body.floor_char_boundary(std.num.min(caret_raw, body.len()))
+    let left: view str = body[0u64..pos]
+    let right: view str = body[pos..body.len()]
+    "${left}│${right}"
+}
+
+priv fn draw_hl_filter_dot(mut v: ui.View<Msg>, key: str, color_name: str, dot_color: ui.Color, active_filter: str, p: Palette) {
+    let is_act = active_filter == color_name
+    let st = v.style(ui.Style {
+        bg: .Some(dot_color),
+        border: .Some(if is_act { p.text } else { p.hairline }),
+        border_w: if is_act { 2.0 } else { 1.0 },
+        corners: .Circle,
+    })
+    v.row(key, ui.Box { w: .Fixed { pt: 15.0 }, h: .Fixed { pt: 15.0 }, style: st }) { mut v =>
+        v.on_click(Msg.SetHighlightFilter(if is_act { "all" } else { color_name.clone() }))
+    }
+}
+
+priv fn draw_notes_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
+    let sec_lbl_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: ui_font(10.5, ui.FACE_SEMIBOLD),
+    })
+    let hero_ref_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: serif_display_font(21.0, 27.0),
+    })
+    let body_st = v.style(ui.Style {
+        color: .Some(p.secondary),
+        font: ui_font(13.0, ui.FACE_REGULAR),
+    })
+    let verse_quote_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: serif_italic_font(14.0, 22.0),
+    })
+    let card_st = v.style(ui.Style {
+        bg: .Some(p.elevated),
+        hover_bg: .Some(p.hover),
+        border: .Some(p.hairline),
+        hover_border: .Some(p.border_strong),
+        border_w: 1.0,
+        radius: 7.0,
+        pad: ui.Insets.xy(12.0, 9.0),
+    })
+    let hit_ref_st = v.style(ui.Style {
+        color: .Some(p.brass),
+        font: mono_font(11.5),
+    })
+    let hit_txt_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: serif_font(13.5, 21.0),
+    })
+    let field_st = v.style(ui.Style {
+        bg: .Some(p.elevated),
+        border: .Some(p.hairline),
+        hover_border: .Some(p.border_strong),
+        border_w: 1.0,
+        radius: 6.0,
+        color: .Some(p.text),
+        caret_ink: .Some(p.rubric),
+        pad: ui.Insets.xy(10.0, 7.0),
+        font: ui_font(13.0, ui.FACE_REGULAR),
+    })
+    let seg_wrap_st = v.style(ui.Style {
+        bg: .Some(p.well),
+        border: .Some(p.hairline),
+        border_w: 1.0,
+        radius: 6.0,
+        pad: ui.Insets.all(2.0),
+    })
+
+    // Sub-tab switcher: Verse Note | Bookmarks & Highlights
+    v.row("notes_sub_row", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+        v.row("notes_sub_seg", ui.Box { w: .Hug, h: .Hug, gap: 2.0, style: seg_wrap_st }) { mut v =>
+            seg_btn(mut v, "nsub_ed", "Verse Note", p, s.notes_sub_tab is .Editor, Msg.SetNotesSubTab(.Editor))
+            seg_btn(mut v, "nsub_sv", "Saved (${s.bookmarks.len() + s.all_highlights.len()})", p, s.notes_sub_tab is .Saved, Msg.SetNotesSubTab(.Saved))
+        }
+        let is_bm = s.chapter_bookmarks.lookup(active_verse_id(s)) ?? false
+        v.row("bm_quick_btn", ui.Box { w: .Hug, h: .Fixed { pt: 24.0 }, gap: 5.0, align: .Center, pad: ui.Insets.xy(6.0, 0.0) }) { mut v =>
+            v.on_click(Msg.ToggleBookmarkActive)
+            draw_icon_bookmark(mut v, "bm_q_ic", if is_bm { p.rubric } else { p.muted }, is_bm)
+            v.text("bm_q_lbl", if is_bm { "Bookmarked" } else { "Bookmark" }, sec_lbl_st)
+        }
+    }
+
+    match s.notes_sub_tab {
+        .Editor => {
+            let start_vid = active_verse_id(s)
+            let end_v = std.num.max(s.active_verse ?? 1u32, s.note_end_verse)
+            let end_vid = graphe_core.encode_verse_id(s.book_id, s.chapter, end_v)
+            let range_lbl = graphe_core.format_verse_range_ref(start_vid, end_vid)
+
+            v.row("note_ref_row", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("note_ref", range_lbl, hero_ref_st)
+                // Optional verse-range expander (- / + end verse)
+                v.row("note_rng_ctl", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .Center, style: seg_wrap_st }) { mut v =>
+                    seg_btn(mut v, "nr_dec", "−", p, false, Msg.StepNoteEndVerse(-1i32))
+                    seg_btn(mut v, "nr_lbl", "v${s.active_verse ?? 1u32}–${end_v}", p, false, Msg.StepNoteEndVerse(0i32))
+                    seg_btn(mut v, "nr_inc", "+", p, false, Msg.StepNoteEndVerse(1i32))
+                }
+            }
+
+            let quote = active_verse_text(s)
+            if !quote.is_empty() {
+                v.text_box("note_quote", quote, ui.Sizing.Fill, ui.Sizing.Hug, verse_quote_st)
+            }
+            hairline_h(mut v, "note_div", p.hairline)
+
+            // Title (single-line field) + True multi-line body editor (Enter inserts newline, Ctrl+Enter saves)
+            v.col("note_form", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                v.field(
+                    "note_title_field",
+                    "Note title",
+                    s.note_title,
+                    ui.FieldSpec { w: .Fill, h: .Fixed { pt: 34.0 }, style: field_st },
+                    { move txt => Msg.NoteTitleInput(move txt) },
+                )
+
+                let ed_box_st = v.style(ui.Style {
+                    bg: .Some(p.elevated),
+                    border: .Some(if s.note_body_focused { p.rubric_border } else { p.hairline }),
+                    hover_border: .Some(p.border_strong),
+                    border_w: 1.0,
+                    radius: 6.0,
+                    pad: ui.Insets.xy(10.0, 9.0),
+                })
+                let ed_txt_st = v.style(ui.Style {
+                    color: .Some(p.text),
+                    font: ui_font(13.0, ui.FACE_REGULAR),
+                })
+                let ed_ph_st = v.style(ui.Style {
+                    color: .Some(p.muted),
+                    font: ui_font(13.0, ui.FACE_REGULAR),
+                })
+
+                v.col("note_body_editor", ui.Box { w: .Fill, h: .Hug, min_h: 120.0, gap: 3.0, style: ed_box_st }) { mut v =>
+                    v.on_input({ move ev =>
+                        match ev.kind {
+                            .Down { button: _, clicks: _ } => .Send(Msg.FocusNoteBody),
+                            .Focus => .Send(Msg.NoteBodyFocusChanged(true)),
+                            .Blur => .Send(Msg.NoteBodyFocusChanged(false)),
+                            .Text { text } => .Send(Msg.NoteBodyInsertText(text.clone())),
+                            .Key { key, repeat: _ } => {
+                                match key {
+                                    .Escape => .Pass,
+                                    _ => .Send(Msg.NoteBodyKey { key, cmd: ev.mods.cmd }),
+                                }
+                            },
+                            _ => .Pass,
+                        }
+                    })
+                    if s.note_body.is_empty() && !s.note_body_focused {
+                        v.text_box("note_body_ph", "Click to write a multi-line study note… (Enter for new line, Ctrl+Enter to save)", ui.Sizing.Fill, ui.Sizing.Hug, ed_ph_st)
+                    } else {
+                        let shown = render_body_with_caret(s.note_body, s.note_caret, s.note_body_focused)
+                        let line_i: u64 = 0u64
+                        for ln in shown.split("\n") {
+                            let disp = if ln.is_empty() { " " } else { ln.clone() }
+                            v.text_box("nbl_${line_i}", disp, ui.Sizing.Fill, ui.Sizing.Hug, ed_txt_st)
+                            line_i = line_i + 1u64
+                        }
+                    }
+                }
+
+                v.row("note_actions", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                    ghost_btn(mut v, "save_note_btn", "Save Note", p, true, Msg.SaveNote)
+                    v.text("note_hint", "Enter: newline · Ctrl+Enter: save", sec_lbl_st)
+                }
+            }
+
+            if !s.recent_notes.is_empty() {
+                hairline_h(mut v, "recent_div", p.hairline)
+                v.text("recent_sec", "Saved Notes (${s.recent_notes.len()})", sec_lbl_st)
+                for note in s.recent_notes {
+                    let nref = graphe_core.format_verse_range_ref(note.verse_id, note.end_verse_id)
+                    v.col("rn_${note.id}", ui.Box { w: .Fill, h: .Hug, gap: 3.0, style: card_st }) { mut v =>
+                        v.on_click(Msg.OpenNote { verse_id: note.verse_id })
+                        v.text("rnr_${note.id}", nref, hit_ref_st)
+                        if !note.title.is_empty() {
+                            v.text("rnt_${note.id}", note.title, hit_txt_st)
+                        }
+                        if !note.body.is_empty() {
+                            v.text_box("rnb_${note.id}", note.body, ui.Sizing.Fill, ui.Sizing.Hug, body_st)
+                        }
+                    }
+                }
+            }
+        },
+        .Saved => {
+            // 1. Bookmarks list
+            v.text("bm_sec", "Bookmarks (${s.bookmarks.len()})", sec_lbl_st)
+            if s.bookmarks.is_empty() {
+                v.text_box("bm_empty", "Click the bookmark ribbon in the gutter rail (or press Ctrl+B) to save passages here.", ui.Sizing.Fill, ui.Sizing.Hug, body_st)
+            } else {
+                for bm in s.bookmarks {
+                    let dec = graphe_core.decode_verse_id(bm.verse_id)
+                    let bref = graphe_core.format_verse_id_ref(bm.verse_id)
+                    v.row("bm_${bm.id}", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, style: card_st }) { mut v =>
+                        v.on_click(Msg.OpenHit { book_id: dec.book_id, chapter: dec.chapter, verse: dec.verse })
+                        v.col("bml_${bm.id}", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                            v.text("bmr_${bm.id}", bref, hit_ref_st)
+                            if !bm.label.is_empty() {
+                                v.text_box("bmt_${bm.id}", bm.label, ui.Sizing.Fill, ui.Sizing.Hug, body_st)
+                            }
+                        }
+                        draw_icon_bookmark(mut v, "bmi_${bm.id}", p.rubric, true)
+                    }
+                }
+            }
+
+            hairline_h(mut v, "sv_div", p.hairline)
+
+            // 2. Highlights browser filterable by highlight color
+            v.row("hl_hdr_row", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("hl_sec", "Highlights (${s.all_highlights.len()})", sec_lbl_st)
+                v.row("hl_filter_dots", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                    ghost_btn(mut v, "hlf_all", "All", p, s.highlight_filter == "all", Msg.SetHighlightFilter("all"))
+                    draw_hl_filter_dot(mut v, "hlf_brass", "brass", p.dot_brass, s.highlight_filter, p)
+                    draw_hl_filter_dot(mut v, "hlf_sage", "sage", p.dot_sage, s.highlight_filter, p)
+                    draw_hl_filter_dot(mut v, "hlf_slate", "slate", p.dot_slate, s.highlight_filter, p)
+                    draw_hl_filter_dot(mut v, "hlf_crimson", "crimson", p.dot_crimson, s.highlight_filter, p)
+                    draw_hl_filter_dot(mut v, "hlf_lavender", "lavender", p.dot_lavender, s.highlight_filter, p)
+                }
+            }
+
+            if s.all_highlights.is_empty() {
+                v.text_box("hl_empty", "No highlights match this filter yet.", ui.Sizing.Fill, ui.Sizing.Hug, body_st)
+            } else {
+                for hl in s.all_highlights {
+                    let dec = graphe_core.decode_verse_id(hl.verse_id)
+                    let dot_c = match hl.color {
+                        "sage" => p.dot_sage,
+                        "slate" => p.dot_slate,
+                        "crimson" => p.dot_crimson,
+                        "lavender" => p.dot_lavender,
+                        _ => p.dot_brass,
+                    }
+                    let dot_st = v.style(ui.Style { bg: .Some(dot_c), corners: .Circle })
+                    v.col("hlc_${hl.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: card_st }) { mut v =>
+                        v.on_click(Msg.OpenHit { book_id: dec.book_id, chapter: dec.chapter, verse: dec.verse })
+                        v.row("hlch_${hl.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 7.0, align: .Center }) { mut v =>
+                            v.rect("hlcd_${hl.verse_id}", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: dot_st })
+                            v.text("hlcr_${hl.verse_id}", hl.ref_label, hit_ref_st)
+                        }
+                        if !hl.text.is_empty() {
+                            v.text_box("hlct_${hl.verse_id}", hl.text, ui.Sizing.Fill, ui.Sizing.Hug, hit_txt_st)
+                        }
+                    }
+                }
+            }
+        },
     }
 }
 
@@ -325,17 +596,9 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         color: .Some(p.muted),
         font: ui_font(10.5, ui.FACE_SEMIBOLD),
     })
-    let hero_ref_st = v.style(ui.Style {
-        color: .Some(p.text),
-        font: serif_display_font(22.0, 28.0),
-    })
     let body_st = v.style(ui.Style {
         color: .Some(p.secondary),
         font: ui_font(13.0, ui.FACE_REGULAR),
-    })
-    let verse_quote_st = v.style(ui.Style {
-        color: .Some(p.text),
-        font: serif_italic_font(14.5, 23.0),
     })
     let card_st = v.style(ui.Style {
         bg: .Some(p.elevated),
@@ -362,25 +625,14 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         color: .Some(p.secondary),
         font: serif_font(14.0, 23.0),
     })
-    let field_st = v.style(ui.Style {
-        bg: .Some(p.elevated),
-        border: .Some(p.hairline),
-        hover_border: .Some(p.border_strong),
-        border_w: 1.0,
-        radius: 6.0,
-        color: .Some(p.text),
-        caret_ink: .Some(p.rubric),
-        pad: ui.Insets.xy(10.0, 7.0),
-        font: ui_font(13.0, ui.FACE_REGULAR),
-    })
 
     let max_insp_w = if s.layout is .Workbench { 430.0 } else { 490.0 }
     let lang_tab_lbl = if s.book_id <= 39u32 { "Hebrew" } else { "Greek" }
 
     v.col("inspector_sheet", ui.Box { w: .Fill, max_w: max_insp_w, h: .Fill, style: sheet_st }) { mut v =>
-        // Single 40px hairline tab strip (zero pane toolbar!)
+        // Single 40px hairline tab strip (zero pane toolbar)
         v.row("insp_tabs", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, justify: .SpaceBetween, align: .Center, style: tab_bar_st }) { mut v =>
-            v.row("tab_strip", ui.Box { w: .Hug, h: .Fill, gap: 12.0, align: .Center }) { mut v =>
+            v.row("tab_strip", ui.Box { w: .Hug, h: .Fill, gap: 11.0, align: .Center }) { mut v =>
                 draw_inspector_tab(mut v, "tab_greek", lang_tab_lbl, .Greek, s.inspector_tab, p)
                 draw_inspector_tab(mut v, "tab_xrefs", "Refs", .CrossRefs, s.inspector_tab, p)
                 draw_inspector_tab(mut v, "tab_parallel", "Parallel", .Parallel, s.inspector_tab, p)
@@ -454,55 +706,7 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                             }
                         }
                     },
-                    .Notes => {
-                        v.text("note_sec", "Verse Note", sec_lbl_st)
-                        v.text("note_ref", active_verse_ref(s), hero_ref_st)
-                        let quote = active_verse_text(s)
-                        if !quote.is_empty() {
-                            v.text_box("note_quote", quote, ui.Sizing.Fill, ui.Sizing.Hug, verse_quote_st)
-                        }
-                        hairline_h(mut v, "note_div", p.hairline)
-
-                        v.col("note_form", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-                            v.key(ui.KeyIn.Enter, ui.Mods {}, Msg.SaveNote)
-                            v.field(
-                                "note_title_field",
-                                "Note title",
-                                s.note_title,
-                                ui.FieldSpec { w: .Fill, h: .Fixed { pt: 34.0 }, style: field_st },
-                                { move txt => Msg.NoteTitleInput(move txt) },
-                            )
-                            v.field(
-                                "note_body_field",
-                                "Write a study note for this verse…",
-                                s.note_body,
-                                ui.FieldSpec { w: .Fill, h: .Fixed { pt: 36.0 }, style: field_st },
-                                { move txt => Msg.NoteBodyInput(move txt) },
-                            )
-                            v.row("note_actions", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                                ghost_btn(mut v, "save_note_btn", "Save Note", p, true, Msg.SaveNote)
-                                v.text("note_hint", "Saved locally", sec_lbl_st)
-                            }
-                        }
-
-                        if !s.recent_notes.is_empty() {
-                            hairline_h(mut v, "recent_div", p.hairline)
-                            v.text("recent_sec", "Saved Notes (${s.recent_notes.len()})", sec_lbl_st)
-                            for note in s.recent_notes {
-                                let nref = graphe_core.format_verse_id_ref(note.verse_id)
-                                v.col("rn_${note.id}", ui.Box { w: .Fill, h: .Hug, gap: 3.0, style: card_st }) { mut v =>
-                                    v.on_click(Msg.OpenNote { verse_id: note.verse_id })
-                                    v.text("rnr_${note.id}", nref, hit_ref_st)
-                                    if !note.title.is_empty() {
-                                        v.text("rnt_${note.id}", note.title, hit_txt_st)
-                                    }
-                                    if !note.body.is_empty() {
-                                        v.text_box("rnb_${note.id}", note.body, ui.Sizing.Fill, ui.Sizing.Hug, body_st)
-                                    }
-                                }
-                            }
-                        }
-                    },
+                    .Notes => draw_notes_tab(s, p, mut v),
                     .Search => {
                         let hdr = if s.last_search.is_empty() {
                             "Search"
@@ -514,7 +718,7 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                         if s.search_hits.is_empty() {
                             v.text_box(
                                 "search_empty",
-                                "Press Ctrl+K to jump to a passage, look up Strong's numbers, or search the text.",
+                                "Press Ctrl+K to jump to a passage, look up Strong's or transliterated words (logos, agape, chesed), search personal notes, or search Scripture.",
                                 ui.Sizing.Fill,
                                 ui.Sizing.Hug,
                                 body_st,

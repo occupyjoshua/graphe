@@ -70,6 +70,9 @@ class VerseRecord:
     ref_label: str
     heading: Optional[str]
     text: str
+    para_start: int = 0
+    poetry_level: int = 0
+    footnotes: Optional[str] = None
 
 
 def sha256_file(path: Path) -> str:
@@ -395,8 +398,8 @@ def build_bible_pack(
 
             conn.executemany(
                 """
-                INSERT INTO verses(verse_id, book_id, chapter, verse, ref_label, heading, text)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                INSERT INTO verses(verse_id, book_id, chapter, verse, ref_label, heading, text, para_start, poetry_level, footnotes)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 [
                     (
@@ -407,6 +410,9 @@ def build_bible_pack(
                         r.ref_label,
                         r.heading,
                         r.text,
+                        r.para_start,
+                        r.poetry_level,
+                        r.footnotes,
                     )
                     for r in verse_list
                 ],

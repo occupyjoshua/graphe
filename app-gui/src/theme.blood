@@ -371,6 +371,24 @@ pub fn draw_icon_workbench<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
     }
 }
 
+pub fn draw_icon_bookmark<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color, filled: bool) {
+    v.canvas(key, ui.Size { w: 14.0, h: 14.0 }) { mut c, _t =>
+        let st = ui.canvas.StrokeStyle { width: 1.4, ink }
+        if filled {
+            c.tri_solid(ui.canvas.Pt.new(3.5, 2.0), ui.canvas.Pt.new(10.5, 2.0), ui.canvas.Pt.new(3.5, 12.0), ink, 0u32)
+            c.tri_solid(ui.canvas.Pt.new(10.5, 2.0), ui.canvas.Pt.new(10.5, 12.0), ui.canvas.Pt.new(7.0, 9.2), ink, 0u32)
+            c.tri_solid(ui.canvas.Pt.new(3.5, 2.0), ui.canvas.Pt.new(7.0, 9.2), ui.canvas.Pt.new(10.5, 2.0), ink, 0u32)
+            c.tri_solid(ui.canvas.Pt.new(3.5, 12.0), ui.canvas.Pt.new(7.0, 9.2), ui.canvas.Pt.new(3.5, 2.0), ink, 0u32)
+        } else {
+            c.line(ui.canvas.Pt.new(3.5, 2.0), ui.canvas.Pt.new(10.5, 2.0), st)
+            c.line(ui.canvas.Pt.new(10.5, 2.0), ui.canvas.Pt.new(10.5, 12.0), st)
+            c.line(ui.canvas.Pt.new(10.5, 12.0), ui.canvas.Pt.new(7.0, 9.2), st)
+            c.line(ui.canvas.Pt.new(7.0, 9.2), ui.canvas.Pt.new(3.5, 12.0), st)
+            c.line(ui.canvas.Pt.new(3.5, 12.0), ui.canvas.Pt.new(3.5, 2.0), st)
+        }
+    }
+}
+
 pub fn draw_icon_close_btn<Msg>(mut v: ui.View<Msg>, key: str, p: Palette, move msg: Msg) {
     let transparent = ui.Color.srgb(0u8, 0u8, 0u8, 0.0)
     let st = v.style(ui.Style {

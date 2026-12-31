@@ -27,13 +27,16 @@ CREATE TABLE chapters (
 );
 
 CREATE TABLE verses (
-    verse_id  INTEGER PRIMARY KEY,
-    book_id   INTEGER NOT NULL REFERENCES books(book_id),
-    chapter   INTEGER NOT NULL CHECK(chapter > 0),
-    verse     INTEGER NOT NULL CHECK(verse > 0),
-    ref_label TEXT NOT NULL,
-    heading   TEXT,
-    text      TEXT NOT NULL
+    verse_id     INTEGER PRIMARY KEY,
+    book_id      INTEGER NOT NULL REFERENCES books(book_id),
+    chapter      INTEGER NOT NULL CHECK(chapter > 0),
+    verse        INTEGER NOT NULL CHECK(verse > 0),
+    ref_label    TEXT NOT NULL,
+    heading      TEXT,
+    text         TEXT NOT NULL,
+    para_start   INTEGER NOT NULL DEFAULT 0,
+    poetry_level INTEGER NOT NULL DEFAULT 0,
+    footnotes    TEXT
 );
 
 CREATE INDEX idx_verses_book_chapter ON verses(book_id, chapter, verse);
