@@ -34,6 +34,39 @@ priv fn ascii_contains_ci(haystack: str, needle: str) -> bool {
 // ============================================================================
 // OVERLAY 1: UNIVERSAL CTRL+K COMMAND PALETTE
 // ============================================================================
+priv fn draw_palette_active_row(
+    mut v: ui.View<Msg>,
+    key: str,
+    title: str,
+    hint: str,
+    p: Palette,
+    move msg: Msg,
+) {
+    let row_st = v.style(ui.Style {
+        bg: .Some(p.rubric_soft),
+        hover_bg: .Some(p.rubric_soft),
+        radius: 6.0,
+        clip_children: true,
+    })
+    let bar_st = v.style(ui.Style { bg: .Some(p.rubric_bar) })
+    let ref_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: ui_font(13.0, ui.FACE_MEDIUM),
+    })
+    let hint_st = v.style(ui.Style {
+        color: .Some(p.brass),
+        font: mono_font(11.0),
+    })
+    v.row(key, ui.Box { w: .Fill, h: .Hug, align: .Center, style: row_st }) { mut v =>
+        v.on_click(move msg)
+        v.rect("${key}_bar", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fixed { pt: 34.0 }, style: bar_st })
+        v.row("${key}_in", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, pad: ui.Insets.xy(11.0, 8.0) }) { mut v =>
+            v.text("${key}_l", title, ref_st)
+            v.text("${key}_k", hint, hint_st)
+        }
+    }
+}
+
 pub fn draw_command_palette(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     let scrim_st = v.style(ui.Style {
         bg: .Some(p.scrim),
@@ -65,14 +98,6 @@ pub fn draw_command_palette(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         radius: 6.0,
         pad: ui.Insets.xy(12.0, 8.0),
     })
-    let active_row_st = v.style(ui.Style {
-        bg: .Some(p.rubric_soft),
-        hover_bg: .Some(p.rubric_soft),
-        border: .Some(p.rubric),
-        border_w: 1.0,
-        radius: 6.0,
-        pad: ui.Insets.xy(12.0, 8.0),
-    })
     let ref_st = v.style(ui.Style {
         color: .Some(p.text),
         font: ui_font(13.0, ui.FACE_MEDIUM),
@@ -100,7 +125,7 @@ pub fn draw_command_palette(s: AppState, p: Palette, mut v: ui.View<Msg>) {
 
             v.field(
                 "palette_input",
-                "Passage (Rom 8:1), Strong's (G3056, H7225), or FTS5 search…",
+                "Jump to passage (Rom 8:1), Strong's (G3056), or search…",
                 s.palette_query,
                 ui.FieldSpec { w: .Fill, h: .Fixed { pt: 46.0 }, style: input_st },
                 { move txt => Msg.PaletteInput(move txt) },
@@ -111,7 +136,7 @@ pub fn draw_command_palette(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                 v.col("pal_results", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
                     let q = s.palette_query.trim()
                     if q.is_empty() {
-                        v.text("pal_g1", "PASSAGES & WORD STUDY", sub_st)
+                        v.text("pal_g1", "Passages & Word Study", sub_st)
                         let presets: Vec<str> = ["John 1:1", "Genesis 1:1", "Romans 8:1", "Psalms 23", "1 Corinthians 13:4-7"]
                         for preset in presets {
                             v.row("pre_${preset}", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, style: row_st }) { mut v =>
@@ -131,20 +156,20 @@ pub fn draw_command_palette(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                             v.text("pre_rk", "Strong's", accent_ref_st)
                         }
 
-                        v.text("pal_g2", "WORKSPACE & TOOLS", sub_st)
+                        v.text("pal_g2", "Workspace", sub_st)
                         v.row("pre_wb", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, style: row_st }) { mut v =>
                             v.on_click(Msg.SetLayout(.Workbench))
-                            v.text("pre_wbl", "3-Pane Workbench (BSB + KJV + Inspector)", ref_st)
+                            v.text("pre_wbl", "3-Pane Workbench", ref_st)
                             v.text("pre_wbk", "Ctrl+\\", sub_st)
                         }
                         v.row("pre_pick", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, style: row_st }) { mut v =>
                             v.on_click(Msg.OpenBookPicker)
-                            v.text("pre_pkl", "66-Book Canonical Picker & Chapter Matrix", ref_st)
+                            v.text("pre_pkl", "Book & Chapter Picker", ref_st)
                             v.text("pre_pkk", "Ctrl+G", sub_st)
                         }
                         v.row("pre_lib", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, style: row_st }) { mut v =>
                             v.on_click(Msg.OpenPackLibrary)
-                            v.text("pre_lbl", "Offline BYOR Pack Library (6 Packs)", ref_st)
+                            v.text("pre_lbl", "Pack Library", ref_st)
                             v.text("pre_lbk", "Ctrl+L", sub_st)
                         }
                         v.row("pre_theme", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, style: row_st }) { mut v =>
@@ -154,27 +179,15 @@ pub fn draw_command_palette(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                         }
                     } else {
                         if graphe_core.parse_strongs_query(q) is .Some(sid) {
-                            v.row("pal_str_hit", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, style: active_row_st }) { mut v =>
-                                v.on_click(Msg.PaletteSubmit)
-                                v.text("pal_sl", "Open Word Study for ${sid}", ref_st)
-                                v.text("pal_sk", "Strong's · Enter ↵", accent_ref_st)
-                            }
+                            draw_palette_active_row(mut v, "pal_str_hit", "Word Study: ${sid}", "Strong's · Enter", p, Msg.PaletteSubmit)
                         } else {
                             match try graphe_core.parse_ref(q) {
                                 .Ok(parsed) => {
                                     let formatted = parsed.format()
-                                    v.row("pal_jump_hit", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, style: active_row_st }) { mut v =>
-                                        v.on_click(Msg.PaletteSubmit)
-                                        v.text("pal_jl", "Jump to ${formatted}", ref_st)
-                                        v.text("pal_jk", "Enter ↵", accent_ref_st)
-                                    }
+                                    draw_palette_active_row(mut v, "pal_jump_hit", "Jump to ${formatted}", "Enter", p, Msg.PaletteSubmit)
                                 },
                                 .Err(_) => {
-                                    v.row("pal_fts_action", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, style: active_row_st }) { mut v =>
-                                        v.on_click(Msg.PaletteSubmit)
-                                        v.text("pal_fl", "Search BSB for \"${q}\"", ref_st)
-                                        v.text("pal_fk", "FTS5 · Enter ↵", accent_ref_st)
-                                    }
+                                    draw_palette_active_row(mut v, "pal_fts_action", "Search for \"${q}\"", "Enter", p, Msg.PaletteSubmit)
                                 },
                             }
                         }
@@ -241,7 +254,7 @@ priv fn draw_book_group(
     })
     let chip_act_st = v.style(ui.Style {
         bg: .Some(p.rubric_soft),
-        border: .Some(p.rubric),
+        border: .Some(p.rubric_border),
         border_w: 1.0,
         radius: 5.0,
         pad: ui.Insets.xy(8.0, 5.0),
@@ -310,6 +323,8 @@ pub fn draw_book_picker(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     })
     let badge_st = v.style(ui.Style {
         bg: .Some(p.brass_soft),
+        border: .Some(p.brass_border),
+        border_w: 1.0,
         color: .Some(p.brass),
         radius: 5.0,
         pad: ui.Insets.xy(8.0, 3.0),
@@ -333,7 +348,7 @@ pub fn draw_book_picker(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     })
     let ch_act_st = v.style(ui.Style {
         bg: .Some(p.brass_soft),
-        border: .Some(p.brass),
+        border: .Some(p.brass_border),
         border_w: 1.0,
         radius: 6.0,
     })
@@ -363,13 +378,13 @@ pub fn draw_book_picker(s: AppState, p: Palette, mut v: ui.View<Msg>) {
             v.row("pick_hdr", ui.Box { w: .Fill, h: .Fixed { pt: 46.0 }, gap: 10.0, align: .Center, pad: ui.Insets.xy(14.0, 0.0) }) { mut v =>
                 v.field(
                     "picker_filter",
-                    "Filter 66 books (e.g. '1 Cor', 'Psalms', 'John')…",
+                    "Filter books…",
                     s.picker_filter,
                     ui.FieldSpec { w: .Fill, h: .Fixed { pt: 34.0 }, style: input_st },
                     { move txt => Msg.PickerFilterInput(move txt) },
                 )
                 v.text("pick_cur", "${chapter_crumb(s.book_id, s.chapter)} · ${s.pack_short}", badge_st)
-                ghost_btn(mut v, "pick_close", "×", p, false, Msg.CloseOverlay)
+                draw_icon_close_btn(mut v, "pick_close", p, Msg.CloseOverlay)
             }
             hairline_h(mut v, "pick_rule", p.hairline)
 
@@ -377,7 +392,7 @@ pub fn draw_book_picker(s: AppState, p: Palette, mut v: ui.View<Msg>) {
             v.row("pick_body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                 v.scroll("pick_books_scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(14.0) }) { mut v =>
                     v.col("pick_books_col", ui.Box { w: .Fill, h: .Hug, gap: 14.0 }) { mut v =>
-                        draw_book_group(mut v, "bg_law", "LAW (PENTATEUCH)", 1u32, 5u32, s.picker_filter, s.picker_book_id, p)
+                        draw_book_group(mut v, "bg_law", "LAW", 1u32, 5u32, s.picker_filter, s.picker_book_id, p)
                         draw_book_group(mut v, "bg_hist", "HISTORY", 6u32, 17u32, s.picker_filter, s.picker_book_id, p)
                         draw_book_group(mut v, "bg_wis", "WISDOM & POETRY", 18u32, 22u32, s.picker_filter, s.picker_book_id, p)
                         draw_book_group(mut v, "bg_pro", "PROPHETS", 23u32, 39u32, s.picker_filter, s.picker_book_id, p)
@@ -427,7 +442,7 @@ pub fn draw_book_picker(s: AppState, p: Palette, mut v: ui.View<Msg>) {
 }
 
 // ============================================================================
-// OVERLAY 3: OFFLINE BYOR PACK LIBRARY
+// OVERLAY 3: OFFLINE PACK LIBRARY
 // ============================================================================
 priv fn pack_matches_filter(kind: str, filter: str) -> bool {
     match filter {
@@ -437,6 +452,31 @@ priv fn pack_matches_filter(kind: str, filter: str) -> bool {
         "xref" => kind == "xref",
         "commentary" => kind == "commentary",
         _ => true,
+    }
+}
+
+priv fn draw_lib_nav_item(mut v: ui.View<Msg>, key: str, label: str, active: bool, p: Palette, move msg: Msg) {
+    let row_st = v.style(ui.Style {
+        bg: if active { .Some(p.elevated) } else { .None },
+        hover_bg: .Some(p.hover),
+        radius: 5.0,
+        clip_children: true,
+    })
+    let bar_st = v.style(ui.Style {
+        bg: if active { .Some(p.rubric) } else { .None },
+    })
+    let lbl_st = v.style(ui.Style {
+        color: .Some(if active { p.text } else { p.secondary }),
+        hover_color: .Some(p.text),
+        inherit_hover: true,
+        font: ui_font(12.0, if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }),
+    })
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 30.0 }, align: .Center, style: row_st }) { mut v =>
+        v.on_click(move msg)
+        v.rect("${key}_bar", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fill, style: bar_st })
+        v.row("${key}_in", ui.Box { w: .Fill, h: .Fill, align: .Center, pad: ui.Insets.xy(10.0, 0.0) }) { mut v =>
+            v.text("${key}_lbl", label, lbl_st)
+        }
     }
 }
 
@@ -467,14 +507,27 @@ pub fn draw_pack_library(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         color: .Some(p.muted),
         font: ui_font(11.5, ui.FACE_REGULAR),
     })
-    let badge_st = v.style(ui.Style {
+    let badge_box_st = v.style(ui.Style {
         bg: .Some(p.elevated),
         border: .Some(p.hairline),
         border_w: 1.0,
         radius: 5.0,
-        color: .Some(p.brass),
         pad: ui.Insets.xy(7.0, 3.0),
-        font: mono_font(11.0),
+    })
+    let badge_lbl_st = v.style(ui.Style {
+        color: .Some(p.brass),
+        font: mono_font(10.5),
+    })
+    let lic_box_st = v.style(ui.Style {
+        bg: .Some(p.elevated),
+        border: .Some(p.hairline),
+        border_w: 1.0,
+        corners: .Capsule,
+        pad: ui.Insets.xy(8.0, 2.0),
+    })
+    let lic_lbl_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: ui_font(10.5, ui.FACE_REGULAR),
     })
     let row_st = v.style(ui.Style {
         hover_bg: .Some(p.hover),
@@ -487,15 +540,15 @@ pub fn draw_pack_library(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     })
     let pname_st = v.style(ui.Style {
         color: .Some(p.text),
-        font: ui_font(13.5, ui.FACE_MEDIUM),
+        font: ui_font(13.0, ui.FACE_MEDIUM),
     })
     let foot_st = v.style(ui.Style {
         bg: .Some(p.elevated),
-        pad: ui.Insets.xy(16.0, 12.0),
+        pad: ui.Insets.xy(16.0, 11.0),
     })
     let foot_txt_st = v.style(ui.Style {
-        color: .Some(p.secondary),
-        font: mono_font(11.0),
+        color: .Some(p.muted),
+        font: mono_font(10.5),
     })
     let vrule_st = v.style(ui.Style { bg: .Some(p.hairline) })
 
@@ -507,22 +560,22 @@ pub fn draw_pack_library(s: AppState, p: Palette, mut v: ui.View<Msg>) {
 
             // Header
             v.row("lib_hdr", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, pad: ui.Insets.xy(18.0, 14.0) }) { mut v =>
-                v.col("lib_ht", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { mut v =>
-                    v.text("lib_t", "Offline Resource Packs (./resources/)", hdr_title_st)
-                    v.text("lib_s", "Zero cloud accounts · Zero store upsells · Personal notes isolated in ./user/notes.db", sub_st)
+                v.row("lib_ht", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                    v.text("lib_t", "Pack Library", hdr_title_st)
+                    v.text("lib_s", "${s.packs.len()} local packs", sub_st)
                 }
-                ghost_btn(mut v, "lib_close", "×", p, false, Msg.CloseOverlay)
+                draw_icon_close_btn(mut v, "lib_close", p, Msg.CloseOverlay)
             }
             hairline_h(mut v, "lib_rule1", p.hairline)
 
             // Body: Kind filter sidebar | Discovered packs list
             v.row("lib_body", ui.Box { w: .Fill, h: .Fill, min_h: 320.0 }) { mut v =>
-                v.col("lib_side", ui.Box { w: .Fixed { pt: 170.0 }, h: .Fill, gap: 4.0, pad: ui.Insets.all(10.0) }) { mut v =>
-                    ghost_btn(mut v, "lf_all", "All Packs (${s.packs.len()})", p, s.pack_filter == "all", Msg.SetPackFilter("all"))
-                    ghost_btn(mut v, "lf_bib", "Bibles", p, s.pack_filter == "bible", Msg.SetPackFilter("bible"))
-                    ghost_btn(mut v, "lf_lang", "Languages", p, s.pack_filter == "language", Msg.SetPackFilter("language"))
-                    ghost_btn(mut v, "lf_xref", "Cross-Refs", p, s.pack_filter == "xref", Msg.SetPackFilter("xref"))
-                    ghost_btn(mut v, "lf_comm", "Commentaries", p, s.pack_filter == "commentary", Msg.SetPackFilter("commentary"))
+                v.col("lib_side", ui.Box { w: .Fixed { pt: 164.0 }, h: .Fill, gap: 3.0, pad: ui.Insets.all(10.0) }) { mut v =>
+                    draw_lib_nav_item(mut v, "lf_all", "All Packs", s.pack_filter == "all", p, Msg.SetPackFilter("all"))
+                    draw_lib_nav_item(mut v, "lf_bib", "Bibles", s.pack_filter == "bible", p, Msg.SetPackFilter("bible"))
+                    draw_lib_nav_item(mut v, "lf_lang", "Languages", s.pack_filter == "language", p, Msg.SetPackFilter("language"))
+                    draw_lib_nav_item(mut v, "lf_xref", "Cross-Refs", s.pack_filter == "xref", p, Msg.SetPackFilter("xref"))
+                    draw_lib_nav_item(mut v, "lf_comm", "Commentaries", s.pack_filter == "commentary", p, Msg.SetPackFilter("commentary"))
                 }
                 v.rect("lib_vrule", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: vrule_st })
 
@@ -534,14 +587,22 @@ pub fn draw_pack_library(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                             v.row("pk_${pk.id}", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, gap: 12.0, style: if is_sel { row_sel_st } else { row_st } }) { mut v =>
                                 v.on_click(Msg.SelectPackPreview(pk.id.clone()))
                                 v.row("pkl_${pk.id}", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
-                                    v.text("pkb_${pk.id}", pk.short_name, badge_st)
+                                    v.row("pkb_box_${pk.id}", ui.Box { w: .Fixed { pt: 44.0 }, h: .Hug, align: .Center, justify: .Center, style: badge_box_st }) { mut v =>
+                                        v.text("pkb_${pk.id}", pk.short_name, badge_lbl_st)
+                                    }
                                     v.col("pki_${pk.id}", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
                                         v.text("pkn_${pk.id}", pk.name, pname_st)
-                                        v.text("pkm_${pk.id}", "${pk.license} · ${pk.kind} · offline", sub_st)
+                                        v.text("pkm_${pk.id}", "${pk.kind} · offline", sub_st)
                                     }
                                 }
-                                let tog_lbl = if pk.mounted { "Mounted" } else { "Off" }
-                                ghost_btn(mut v, "pkt_${pk.id}", tog_lbl, p, pk.mounted, Msg.TogglePackMount(pk.id.clone()))
+                                v.row("pkr_${pk.id}", ui.Box { w: .Hug, h: .Hug, gap: 12.0, align: .Center }) { mut v =>
+                                    if !pk.license.is_empty() {
+                                        v.row("pklic_box_${pk.id}", ui.Box { w: .Hug, h: .Hug, align: .Center, style: lic_box_st }) { mut v =>
+                                            v.text("pklic_${pk.id}", pk.license, lic_lbl_st)
+                                        }
+                                    }
+                                    draw_toggle_switch(mut v, "pkt_${pk.id}", pk.mounted, p, Msg.TogglePackMount(pk.id.clone()))
+                                }
                             }
                             hairline_h(mut v, "pkd_${pk.id}", p.hairline)
                         }
@@ -549,13 +610,13 @@ pub fn draw_pack_library(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                 }
             }
 
-            // Bottom manifest.toml provenance bar
+            // Quiet footer bar with folder provenance
             hairline_h(mut v, "lib_rule2", p.hairline)
             let prov = {
-                let found = "Click any pack row to inspect its manifest.toml attribution and license provenance."
+                let found = "Packs folder: ./resources/ · Personal notes isolated in ./user/notes.db"
                 for pk in s.packs {
-                    if pk.id == s.selected_pack_id {
-                        found = "${pk.manifest_path} — ${pk.license} — ${pk.attribution}"
+                    if pk.id == s.selected_pack_id && !pk.attribution.is_empty() {
+                        found = "${pk.manifest_path} · ${pk.attribution}"
                         break
                     }
                 }
@@ -603,7 +664,7 @@ pub fn draw_aa_popover(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     v.col("aa_scrim", ui.Box { w: .Fill, h: .Fill, align: .End, style: scrim_st }) { mut v =>
         v.on_click(Msg.CloseOverlay)
 
-        v.col("aa_card", ui.Box { w: .Fixed { pt: 264.0 }, h: .Hug, gap: 10.0, style: card_st }) { mut v =>
+        v.col("aa_card", ui.Box { w: .Fixed { pt: 268.0 }, h: .Hug, gap: 10.0, style: card_st }) { mut v =>
             v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.CloseOverlay)
 
             // Row 1: Text size
@@ -620,14 +681,17 @@ pub fn draw_aa_popover(s: AppState, p: Palette, mut v: ui.View<Msg>) {
             // Row 2: Verse Numbers
             v.row("aa_r2", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
                 v.text("aa_vn_l", "Verse Numbers", lbl_st)
-                ghost_btn(mut v, "aa_vn_b", if s.show_vnums { "On" } else { "Off" }, p, s.show_vnums, Msg.ToggleVerseNums)
+                draw_toggle_switch(mut v, "aa_vn_b", s.show_vnums, p, Msg.ToggleVerseNums)
             }
             hairline_h(mut v, "aa_d2", p.hairline)
 
-            // Row 3: Prose Face
+            // Row 3: Prose Face (Literata / EB Garamond)
             v.row("aa_r3", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
                 v.text("aa_fc_l", "Prose Face", lbl_st)
-                ghost_btn(mut v, "aa_fc_b", if s.use_alt_serif { "Liberation" } else { "Noto Serif" }, p, false, Msg.ToggleProseFace)
+                v.row("aa_fc_g", ui.Box { w: .Hug, h: .Hug, gap: 2.0, style: seg_wrap_st }) { mut v =>
+                    seg_btn(mut v, "fc_lit", "Literata", p, !s.use_alt_serif, Msg.SetProseFace(false))
+                    seg_btn(mut v, "fc_gar", "Garamond", p, s.use_alt_serif, Msg.SetProseFace(true))
+                }
             }
             hairline_h(mut v, "aa_d3", p.hairline)
 

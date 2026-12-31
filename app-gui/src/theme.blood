@@ -1,14 +1,19 @@
 namespace graphe_gui
 
-// Registered custom serif & illuminated face slots (via ui.app.Runner.font -> FreeType/HarfBuzz)
+// Bundled open-licensed typography slots (registered via ui.app.Runner.font -> FreeType/HarfBuzz)
 pub const FACE_SERIF: u8 = 16u8
 pub const FACE_SERIF_MED: u8 = 17u8
 pub const FACE_SERIF_DISPLAY: u8 = 18u8
 pub const FACE_SERIF_ITALIC: u8 = 19u8
-pub const FACE_SERIF_ALT: u8 = 20u8
-pub const FACE_BLOOD_INITIAL: u8 = 21u8
-pub const FACE_BLOOD_TITLE: u8 = 22u8
-pub const FACE_BLOOD_PROSE: u8 = 23u8
+pub const FACE_GARAMOND: u8 = 20u8
+pub const FACE_GARAMOND_MED: u8 = 21u8
+pub const FACE_GARAMOND_DISPLAY: u8 = 22u8
+pub const FACE_GARAMOND_ITALIC: u8 = 23u8
+pub const FACE_UI_REG: u8 = 24u8
+pub const FACE_UI_MED: u8 = 25u8
+pub const FACE_UI_SEMI: u8 = 26u8
+pub const FACE_MONO_REG: u8 = 27u8
+pub const FACE_MONO_MED: u8 = 28u8
 
 @derive(Copy, Eq, Show)
 pub enum ThemeMode {
@@ -45,9 +50,16 @@ pub struct Palette {
     pub muted: ui.Color
     pub rubric: ui.Color
     pub rubric_soft: ui.Color
+    pub rubric_border: ui.Color
+    pub rubric_bar: ui.Color
     pub brass: ui.Color
     pub brass_soft: ui.Color
+    pub brass_wash: ui.Color
+    pub brass_border: ui.Color
+    pub brass_underline: ui.Color
     pub scrim: ui.Color
+    pub thumb_on: ui.Color
+    pub thumb_off: ui.Color
     // 5 restrained highlight washes (for verses) + solid gutter dots
     pub hl_brass: ui.Color
     pub hl_sage: ui.Color
@@ -75,21 +87,28 @@ pub fn palette_for(mode: ThemeMode) -> Palette {
             secondary: ui.Color.srgb(171u8, 161u8, 148u8, 1.0),     // #aba194
             muted: ui.Color.srgb(117u8, 109u8, 99u8, 1.0),          // #756d63
             rubric: ui.Color.srgb(196u8, 81u8, 71u8, 1.0),          // #c45147
-            rubric_soft: ui.Color.srgb(196u8, 81u8, 71u8, 0.18),
+            rubric_soft: ui.Color.srgb(196u8, 81u8, 71u8, 0.16),
+            rubric_border: ui.Color.srgb(196u8, 81u8, 71u8, 0.28),
+            rubric_bar: ui.Color.srgb(196u8, 81u8, 71u8, 0.80),
             brass: ui.Color.srgb(207u8, 169u8, 110u8, 1.0),         // #cfa96e
-            brass_soft: ui.Color.srgb(207u8, 169u8, 110u8, 0.14),
-            scrim: ui.Color.srgb(6u8, 5u8, 4u8, 0.58),
-            hl_brass: ui.Color.srgb(207u8, 169u8, 110u8, 0.22),
-            hl_sage: ui.Color.srgb(120u8, 166u8, 128u8, 0.22),
-            hl_slate: ui.Color.srgb(114u8, 152u8, 196u8, 0.22),
-            hl_crimson: ui.Color.srgb(196u8, 81u8, 71u8, 0.24),
-            hl_lavender: ui.Color.srgb(164u8, 136u8, 196u8, 0.22),
+            brass_soft: ui.Color.srgb(207u8, 169u8, 110u8, 0.12),
+            brass_wash: ui.Color.srgb(207u8, 169u8, 110u8, 0.06),
+            brass_border: ui.Color.srgb(207u8, 169u8, 110u8, 0.26),
+            brass_underline: ui.Color.srgb(207u8, 169u8, 110u8, 0.56),
+            scrim: ui.Color.srgb(6u8, 5u8, 4u8, 0.56),
+            thumb_on: ui.Color.srgb(245u8, 240u8, 232u8, 1.0),
+            thumb_off: ui.Color.srgb(117u8, 109u8, 99u8, 1.0),
+            hl_brass: ui.Color.srgb(207u8, 169u8, 110u8, 0.20),
+            hl_sage: ui.Color.srgb(120u8, 166u8, 128u8, 0.20),
+            hl_slate: ui.Color.srgb(114u8, 152u8, 196u8, 0.20),
+            hl_crimson: ui.Color.srgb(196u8, 81u8, 71u8, 0.22),
+            hl_lavender: ui.Color.srgb(164u8, 136u8, 196u8, 0.20),
             dot_brass: ui.Color.srgb(207u8, 169u8, 110u8, 1.0),
             dot_sage: ui.Color.srgb(126u8, 168u8, 132u8, 1.0),
             dot_slate: ui.Color.srgb(118u8, 152u8, 192u8, 1.0),
             dot_crimson: ui.Color.srgb(196u8, 81u8, 71u8, 1.0),
             dot_lavender: ui.Color.srgb(164u8, 136u8, 196u8, 1.0),
-            shadow_alpha: 0.52,
+            shadow_alpha: 0.48,
         },
         .Linen => Palette {
             well: ui.Color.srgb(233u8, 226u8, 212u8, 1.0),          // #e9e2d4
@@ -102,21 +121,28 @@ pub fn palette_for(mode: ThemeMode) -> Palette {
             secondary: ui.Color.srgb(92u8, 84u8, 74u8, 1.0),        // #5c544a
             muted: ui.Color.srgb(138u8, 129u8, 117u8, 1.0),         // #8a8175
             rubric: ui.Color.srgb(158u8, 45u8, 41u8, 1.0),          // #9e2d29
-            rubric_soft: ui.Color.srgb(158u8, 45u8, 41u8, 0.11),
+            rubric_soft: ui.Color.srgb(158u8, 45u8, 41u8, 0.10),
+            rubric_border: ui.Color.srgb(158u8, 45u8, 41u8, 0.24),
+            rubric_bar: ui.Color.srgb(158u8, 45u8, 41u8, 0.78),
             brass: ui.Color.srgb(159u8, 115u8, 40u8, 1.0),          // #9f7328
-            brass_soft: ui.Color.srgb(159u8, 115u8, 40u8, 0.12),
-            scrim: ui.Color.srgb(26u8, 22u8, 18u8, 0.28),
-            hl_brass: ui.Color.srgb(207u8, 160u8, 74u8, 0.26),
-            hl_sage: ui.Color.srgb(102u8, 155u8, 112u8, 0.22),
-            hl_slate: ui.Color.srgb(92u8, 136u8, 186u8, 0.20),
-            hl_crimson: ui.Color.srgb(178u8, 66u8, 58u8, 0.18),
-            hl_lavender: ui.Color.srgb(142u8, 112u8, 180u8, 0.20),
+            brass_soft: ui.Color.srgb(159u8, 115u8, 40u8, 0.11),
+            brass_wash: ui.Color.srgb(159u8, 115u8, 40u8, 0.06),
+            brass_border: ui.Color.srgb(159u8, 115u8, 40u8, 0.24),
+            brass_underline: ui.Color.srgb(159u8, 115u8, 40u8, 0.50),
+            scrim: ui.Color.srgb(26u8, 22u8, 18u8, 0.24),
+            thumb_on: ui.Color.srgb(253u8, 251u8, 246u8, 1.0),
+            thumb_off: ui.Color.srgb(138u8, 129u8, 117u8, 1.0),
+            hl_brass: ui.Color.srgb(207u8, 160u8, 74u8, 0.24),
+            hl_sage: ui.Color.srgb(102u8, 155u8, 112u8, 0.20),
+            hl_slate: ui.Color.srgb(92u8, 136u8, 186u8, 0.18),
+            hl_crimson: ui.Color.srgb(178u8, 66u8, 58u8, 0.16),
+            hl_lavender: ui.Color.srgb(142u8, 112u8, 180u8, 0.18),
             dot_brass: ui.Color.srgb(184u8, 138u8, 58u8, 1.0),
             dot_sage: ui.Color.srgb(100u8, 148u8, 110u8, 1.0),
             dot_slate: ui.Color.srgb(94u8, 134u8, 178u8, 1.0),
             dot_crimson: ui.Color.srgb(168u8, 58u8, 52u8, 1.0),
             dot_lavender: ui.Color.srgb(138u8, 110u8, 172u8, 1.0),
-            shadow_alpha: 0.18,
+            shadow_alpha: 0.16,
         },
         .Blood => Palette {
             well: ui.Color.srgb(9u8, 6u8, 7u8, 1.0),                // #090607
@@ -129,21 +155,28 @@ pub fn palette_for(mode: ThemeMode) -> Palette {
             secondary: ui.Color.srgb(181u8, 156u8, 151u8, 1.0),     // #b59c97
             muted: ui.Color.srgb(124u8, 94u8, 96u8, 1.0),           // #7c5e60
             rubric: ui.Color.srgb(204u8, 47u8, 54u8, 1.0),          // #cc2f36
-            rubric_soft: ui.Color.srgb(204u8, 47u8, 54u8, 0.24),
+            rubric_soft: ui.Color.srgb(204u8, 47u8, 54u8, 0.20),
+            rubric_border: ui.Color.srgb(204u8, 47u8, 54u8, 0.30),
+            rubric_bar: ui.Color.srgb(204u8, 47u8, 54u8, 0.85),
             brass: ui.Color.srgb(207u8, 165u8, 93u8, 1.0),          // #cfa55d
-            brass_soft: ui.Color.srgb(207u8, 165u8, 93u8, 0.16),
-            scrim: ui.Color.srgb(5u8, 2u8, 3u8, 0.65),
-            hl_brass: ui.Color.srgb(207u8, 165u8, 93u8, 0.22),
-            hl_sage: ui.Color.srgb(110u8, 152u8, 118u8, 0.20),
-            hl_slate: ui.Color.srgb(110u8, 142u8, 180u8, 0.20),
-            hl_crimson: ui.Color.srgb(204u8, 47u8, 54u8, 0.28),
-            hl_lavender: ui.Color.srgb(162u8, 128u8, 188u8, 0.20),
+            brass_soft: ui.Color.srgb(207u8, 165u8, 93u8, 0.14),
+            brass_wash: ui.Color.srgb(204u8, 47u8, 54u8, 0.08),
+            brass_border: ui.Color.srgb(207u8, 165u8, 93u8, 0.26),
+            brass_underline: ui.Color.srgb(204u8, 47u8, 54u8, 0.62),
+            scrim: ui.Color.srgb(5u8, 2u8, 3u8, 0.64),
+            thumb_on: ui.Color.srgb(245u8, 236u8, 228u8, 1.0),
+            thumb_off: ui.Color.srgb(124u8, 94u8, 96u8, 1.0),
+            hl_brass: ui.Color.srgb(207u8, 165u8, 93u8, 0.20),
+            hl_sage: ui.Color.srgb(110u8, 152u8, 118u8, 0.18),
+            hl_slate: ui.Color.srgb(110u8, 142u8, 180u8, 0.18),
+            hl_crimson: ui.Color.srgb(204u8, 47u8, 54u8, 0.24),
+            hl_lavender: ui.Color.srgb(162u8, 128u8, 188u8, 0.18),
             dot_brass: ui.Color.srgb(207u8, 165u8, 93u8, 1.0),
             dot_sage: ui.Color.srgb(114u8, 156u8, 122u8, 1.0),
             dot_slate: ui.Color.srgb(112u8, 144u8, 182u8, 1.0),
             dot_crimson: ui.Color.srgb(204u8, 47u8, 54u8, 1.0),
             dot_lavender: ui.Color.srgb(162u8, 128u8, 188u8, 1.0),
-            shadow_alpha: 0.68,
+            shadow_alpha: 0.62,
         },
     }
 }
@@ -159,120 +192,13 @@ pub fn highlight_wash(p: Palette, color_name: str) -> Option<ui.Color> {
     }
 }
 
-pub fn prose_font(size_pt: f32, line_height: f32, use_alt: bool, theme: ThemeMode) -> ui.Font {
-    let face = if theme is .Blood {
-        FACE_BLOOD_PROSE
-    } else if use_alt {
-        FACE_SERIF_ALT
+pub fn prose_font(size_pt: f32, line_height: f32, use_garamond: bool, theme: ThemeMode) -> ui.Font {
+    let face = if theme is .Blood || use_garamond {
+        FACE_GARAMOND
     } else {
         FACE_SERIF
     }
     ui.Font { size_pt, face, explicit_face: true, line_height }
-}
-
-pub fn blood_initial_font(size_pt: f32) -> ui.Font {
-    ui.Font { size_pt, face: FACE_BLOOD_INITIAL, explicit_face: true, line_height: size_pt }
-}
-
-pub fn blood_title_font(size_pt: f32, line_height: f32) -> ui.Font {
-    ui.Font { size_pt, face: FACE_BLOOD_TITLE, explicit_face: true, line_height }
-}
-
-// GPU-drawn illuminated manuscript initial cartouche (filigree corners + double hairline + blackletter numeral)
-pub fn draw_illuminated_cap<Msg>(mut v: ui.View<Msg>, chapter: u32, p: Palette) {
-    let label = "${chapter}"
-    let box_w: f32 = if chapter >= 100u32 { 86.0 } else if chapter >= 10u32 { 74.0 } else { 66.0 }
-    let box_h: f32 = 66.0
-    let font_sz: f32 = if chapter >= 100u32 { 34.0 } else if chapter >= 10u32 { 40.0 } else { 46.0 }
-
-    let bg_st = v.style(ui.Style {
-        bg: .Some(ui.Color.srgb(24u8, 10u8, 13u8, 1.0)),
-        radius: 3.0,
-    })
-    let num_st = v.style(ui.Style {
-        color: .Some(ui.Color.srgb(218u8, 52u8, 60u8, 1.0)),
-        font: blood_initial_font(font_sz),
-    })
-
-    let outer_ink = ui.Color.srgb(168u8, 42u8, 48u8, 0.92)
-    let inner_ink = ui.Color.srgb(112u8, 30u8, 36u8, 0.80)
-    let vine_ink = ui.Color.srgb(196u8, 48u8, 56u8, 0.55)
-    let gold_ink = p.brass
-
-    v.stack("illum_cap_${chapter}", ui.Box { w: .Fixed { pt: box_w }, h: .Fixed { pt: box_h }, style: bg_st }) { mut v =>
-        v.canvas("illum_art_${chapter}", ui.Size { w: box_w, h: box_h }) { mut c, _t =>
-            let st_out = ui.canvas.StrokeStyle { width: 1.25, ink: outer_ink }
-            let st_in = ui.canvas.StrokeStyle { width: 0.9, ink: inner_ink }
-            let st_vine = ui.canvas.StrokeStyle { width: 1.1, ink: vine_ink }
-
-            // Outer frame
-            let ox0: f32 = 2.0
-            let oy0: f32 = 2.0
-            let ox1: f32 = box_w - 2.0
-            let oy1: f32 = box_h - 2.0
-            c.line(ui.canvas.Pt.new(ox0, oy0), ui.canvas.Pt.new(ox1, oy0), st_out)
-            c.line(ui.canvas.Pt.new(ox1, oy0), ui.canvas.Pt.new(ox1, oy1), st_out)
-            c.line(ui.canvas.Pt.new(ox1, oy1), ui.canvas.Pt.new(ox0, oy1), st_out)
-            c.line(ui.canvas.Pt.new(ox0, oy1), ui.canvas.Pt.new(ox0, oy0), st_out)
-
-            // Inner double hairline
-            let ix0: f32 = 6.0
-            let iy0: f32 = 6.0
-            let ix1: f32 = box_w - 6.0
-            let iy1: f32 = box_h - 6.0
-            c.line(ui.canvas.Pt.new(ix0, iy0), ui.canvas.Pt.new(ix1, iy0), st_in)
-            c.line(ui.canvas.Pt.new(ix1, iy0), ui.canvas.Pt.new(ix1, iy1), st_in)
-            c.line(ui.canvas.Pt.new(ix1, iy1), ui.canvas.Pt.new(ix0, iy1), st_in)
-            c.line(ui.canvas.Pt.new(ix0, iy1), ui.canvas.Pt.new(ix0, iy0), st_in)
-
-            // Corner filigree scrolling tendrils (all 4 corners)
-            // Top-left scroll
-            c.quad_bezier(ui.canvas.Pt.new(ix0, iy0 + 16.0), ui.canvas.Pt.new(ix0 + 3.0, iy0 + 3.0), ui.canvas.Pt.new(ix0 + 16.0, iy0), st_vine)
-            c.quad_bezier(ui.canvas.Pt.new(ix0 + 2.0, iy0 + 10.0), ui.canvas.Pt.new(ix0 + 12.0, iy0 + 12.0), ui.canvas.Pt.new(ix0 + 10.0, iy0 + 2.0), st_vine)
-            // Top-right scroll
-            c.quad_bezier(ui.canvas.Pt.new(ix1 - 16.0, iy0), ui.canvas.Pt.new(ix1 - 3.0, iy0 + 3.0), ui.canvas.Pt.new(ix1, iy0 + 16.0), st_vine)
-            c.quad_bezier(ui.canvas.Pt.new(ix1 - 10.0, iy0 + 2.0), ui.canvas.Pt.new(ix1 - 12.0, iy0 + 12.0), ui.canvas.Pt.new(ix1 - 2.0, iy0 + 10.0), st_vine)
-            // Bottom-left scroll
-            c.quad_bezier(ui.canvas.Pt.new(ix0, iy1 - 16.0), ui.canvas.Pt.new(ix0 + 3.0, iy1 - 3.0), ui.canvas.Pt.new(ix0 + 16.0, iy1), st_vine)
-            c.quad_bezier(ui.canvas.Pt.new(ix0 + 2.0, iy1 - 10.0), ui.canvas.Pt.new(ix0 + 12.0, iy1 - 12.0), ui.canvas.Pt.new(ix0 + 10.0, iy1 - 2.0), st_vine)
-            // Bottom-right scroll
-            c.quad_bezier(ui.canvas.Pt.new(ix1 - 16.0, iy1), ui.canvas.Pt.new(ix1 - 3.0, iy1 - 3.0), ui.canvas.Pt.new(ix1, iy1 - 16.0), st_vine)
-            c.quad_bezier(ui.canvas.Pt.new(ix1 - 10.0, iy1 - 2.0), ui.canvas.Pt.new(ix1 - 12.0, iy1 - 12.0), ui.canvas.Pt.new(ix1 - 2.0, iy1 - 10.0), st_vine)
-
-            // Subtle antique-brass corner diamond pips
-            let d: f32 = 2.6
-            let corners: [(f32, f32); 4] = [(ox0 + 2.0, oy0 + 2.0), (ox1 - 2.0, oy0 + 2.0), (ox0 + 2.0, oy1 - 2.0), (ox1 - 2.0, oy1 - 2.0)]
-            for pt in corners {
-                let cx = pt.0
-                let cy = pt.1
-                c.tri_solid(ui.canvas.Pt.new(cx, cy - d), ui.canvas.Pt.new(cx + d, cy), ui.canvas.Pt.new(cx, cy + d), gold_ink, 0u32)
-                c.tri_solid(ui.canvas.Pt.new(cx, cy - d), ui.canvas.Pt.new(cx - d, cy), ui.canvas.Pt.new(cx, cy + d), gold_ink, 0u32)
-            }
-        }
-
-        v.row("illum_num_wrap_${chapter}", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            v.text("illum_num_${chapter}", label, num_st)
-        }
-    }
-}
-
-// Ornamental crimson rule with brass center diamond for Written in Blood headings
-pub fn draw_scriptorium_rule<Msg>(mut v: ui.View<Msg>, key: str, p: Palette) {
-    let rule_w: f32 = 220.0
-    let rule_h: f32 = 10.0
-    let line_ink = ui.Color.srgb(176u8, 42u8, 48u8, 0.75)
-    let gold_ink = p.brass
-    v.canvas(key, ui.Size { w: rule_w, h: rule_h }) { mut c, _t =>
-        let st = ui.canvas.StrokeStyle { width: 1.0, ink: line_ink }
-        let mid_y: f32 = 5.0
-        let mid_x: f32 = rule_w * 0.5
-        c.line(ui.canvas.Pt.new(0.0, mid_y), ui.canvas.Pt.new(mid_x - 8.0, mid_y), st)
-        c.line(ui.canvas.Pt.new(mid_x + 8.0, mid_y), ui.canvas.Pt.new(rule_w, mid_y), st)
-        // Center antique-brass diamond
-        let d: f32 = 3.5
-        c.tri_solid(ui.canvas.Pt.new(mid_x, mid_y - d), ui.canvas.Pt.new(mid_x + d, mid_y), ui.canvas.Pt.new(mid_x, mid_y + d), gold_ink, 0u32)
-        c.tri_solid(ui.canvas.Pt.new(mid_x, mid_y - d), ui.canvas.Pt.new(mid_x - d, mid_y), ui.canvas.Pt.new(mid_x, mid_y + d), gold_ink, 0u32)
-    }
 }
 
 pub fn serif_font(size_pt: f32, line_height: f32) -> ui.Font {
@@ -287,12 +213,200 @@ pub fn serif_italic_font(size_pt: f32, line_height: f32) -> ui.Font {
     ui.Font { size_pt, face: FACE_SERIF_ITALIC, explicit_face: true, line_height }
 }
 
-pub fn ui_font(size_pt: f32, face: u8) -> ui.Font {
+pub fn garamond_display_font(size_pt: f32, line_height: f32) -> ui.Font {
+    ui.Font { size_pt, face: FACE_GARAMOND_DISPLAY, explicit_face: true, line_height }
+}
+
+pub fn garamond_italic_font(size_pt: f32, line_height: f32) -> ui.Font {
+    ui.Font { size_pt, face: FACE_GARAMOND_ITALIC, explicit_face: true, line_height }
+}
+
+pub fn ui_font(size_pt: f32, weight_face: u8) -> ui.Font {
+    let face = if weight_face == ui.FACE_SEMIBOLD || weight_face == ui.FACE_BOLD {
+        FACE_UI_SEMI
+    } else if weight_face == ui.FACE_MEDIUM {
+        FACE_UI_MED
+    } else {
+        FACE_UI_REG
+    }
     ui.Font { size_pt, face, explicit_face: true }
 }
 
 pub fn mono_font(size_pt: f32) -> ui.Font {
-    ui.Font { size_pt, face: ui.FACE_MONO, explicit_face: true }
+    ui.Font { size_pt, face: FACE_MONO_REG, explicit_face: true }
+}
+
+pub fn mono_med_font(size_pt: f32) -> ui.Font {
+    ui.Font { size_pt, face: FACE_MONO_MED, explicit_face: true }
+}
+
+// Classical EB Garamond display initial for Written in Blood mode (restrained architectural hairlines, zero squiggles)
+pub fn draw_blood_initial<Msg>(mut v: ui.View<Msg>, chapter: u32, p: Palette) {
+    let label = "${chapter}"
+    let box_w: f32 = if chapter >= 100u32 { 74.0 } else if chapter >= 10u32 { 60.0 } else { 48.0 }
+    let box_h: f32 = 54.0
+    let font_sz: f32 = if chapter >= 100u32 { 34.0 } else if chapter >= 10u32 { 42.0 } else { 48.0 }
+
+    let num_st = v.style(ui.Style {
+        color: .Some(p.rubric),
+        font: garamond_display_font(font_sz, font_sz),
+    })
+    let rule_ink = p.rubric_border
+    let gold_ink = p.brass
+
+    v.stack("blood_init_${chapter}", ui.Box { w: .Fixed { pt: box_w }, h: .Fixed { pt: box_h } }) { mut v =>
+        v.canvas("blood_init_frame_${chapter}", ui.Size { w: box_w, h: box_h }) { mut c, _t =>
+            let st = ui.canvas.StrokeStyle { width: 1.0, ink: rule_ink }
+            // Restrained classical top & bottom hairline rules with tiny brass endpoints
+            c.line(ui.canvas.Pt.new(2.0, 2.0), ui.canvas.Pt.new(box_w - 2.0, 2.0), st)
+            c.line(ui.canvas.Pt.new(2.0, box_h - 2.0), ui.canvas.Pt.new(box_w - 2.0, box_h - 2.0), st)
+            let d: f32 = 1.8
+            let pts: [(f32, f32); 4] = [(2.0, 2.0), (box_w - 2.0, 2.0), (2.0, box_h - 2.0), (box_w - 2.0, box_h - 2.0)]
+            for pt in pts {
+                let cx = pt.0
+                let cy = pt.1
+                c.tri_solid(ui.canvas.Pt.new(cx, cy - d), ui.canvas.Pt.new(cx + d, cy), ui.canvas.Pt.new(cx, cy + d), gold_ink, 0u32)
+                c.tri_solid(ui.canvas.Pt.new(cx, cy - d), ui.canvas.Pt.new(cx - d, cy), ui.canvas.Pt.new(cx, cy + d), gold_ink, 0u32)
+            }
+        }
+        v.row("blood_init_num_${chapter}", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.text("blood_init_txt_${chapter}", label, num_st)
+        }
+    }
+}
+
+// Restrained crimson hairline rule with antique-brass diamond for Written in Blood headings
+pub fn draw_scriptorium_rule<Msg>(mut v: ui.View<Msg>, key: str, p: Palette) {
+    let rule_w: f32 = 180.0
+    let rule_h: f32 = 8.0
+    let line_ink = p.rubric_border
+    let gold_ink = p.brass
+    v.canvas(key, ui.Size { w: rule_w, h: rule_h }) { mut c, _t =>
+        let st = ui.canvas.StrokeStyle { width: 1.0, ink: line_ink }
+        let mid_y: f32 = 4.0
+        let mid_x: f32 = rule_w * 0.5
+        c.line(ui.canvas.Pt.new(0.0, mid_y), ui.canvas.Pt.new(mid_x - 7.0, mid_y), st)
+        c.line(ui.canvas.Pt.new(mid_x + 7.0, mid_y), ui.canvas.Pt.new(rule_w, mid_y), st)
+        let d: f32 = 2.6
+        c.tri_solid(ui.canvas.Pt.new(mid_x, mid_y - d), ui.canvas.Pt.new(mid_x + d, mid_y), ui.canvas.Pt.new(mid_x, mid_y + d), gold_ink, 0u32)
+        c.tri_solid(ui.canvas.Pt.new(mid_x, mid_y - d), ui.canvas.Pt.new(mid_x - d, mid_y), ui.canvas.Pt.new(mid_x, mid_y + d), gold_ink, 0u32)
+    }
+}
+
+// ============================================================================
+// CRISP 1.5PX VECTOR ICONS (v.canvas) & REAL PILL TOGGLE SWITCH
+// ============================================================================
+pub fn draw_icon_chevron_down<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
+    v.canvas(key, ui.Size { w: 10.0, h: 10.0 }) { mut c, _t =>
+        let st = ui.canvas.StrokeStyle { width: 1.4, ink }
+        c.line(ui.canvas.Pt.new(2.0, 3.5), ui.canvas.Pt.new(5.0, 6.8), st)
+        c.line(ui.canvas.Pt.new(5.0, 6.8), ui.canvas.Pt.new(8.0, 3.5), st)
+    }
+}
+
+pub fn draw_icon_close<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
+    v.canvas(key, ui.Size { w: 12.0, h: 12.0 }) { mut c, _t =>
+        let st = ui.canvas.StrokeStyle { width: 1.5, ink }
+        c.line(ui.canvas.Pt.new(2.5, 2.5), ui.canvas.Pt.new(9.5, 9.5), st)
+        c.line(ui.canvas.Pt.new(9.5, 2.5), ui.canvas.Pt.new(2.5, 9.5), st)
+    }
+}
+
+pub fn draw_icon_search<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
+    v.canvas(key, ui.Size { w: 13.0, h: 13.0 }) { mut c, _t =>
+        let st = ui.canvas.StrokeStyle { width: 1.4, ink }
+        c.arc(ui.canvas.Pt.new(5.6, 5.6), 3.8, 0.0, 6.2831853, st)
+        c.line(ui.canvas.Pt.new(8.5, 8.5), ui.canvas.Pt.new(11.4, 11.4), st)
+    }
+}
+
+pub fn draw_icon_clear_hl<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
+    v.canvas(key, ui.Size { w: 14.0, h: 14.0 }) { mut c, _t =>
+        let st = ui.canvas.StrokeStyle { width: 1.4, ink }
+        // Crisp circle with diagonal strike (clear highlight)
+        c.arc(ui.canvas.Pt.new(7.0, 7.0), 4.8, 0.0, 6.2831853, st)
+        c.line(ui.canvas.Pt.new(3.6, 10.4), ui.canvas.Pt.new(10.4, 3.6), st)
+    }
+}
+
+pub fn draw_icon_note<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
+    v.canvas(key, ui.Size { w: 14.0, h: 14.0 }) { mut c, _t =>
+        let st = ui.canvas.StrokeStyle { width: 1.4, ink }
+        // Clean pen-on-pad outline
+        c.line(ui.canvas.Pt.new(2.5, 4.0), ui.canvas.Pt.new(2.5, 11.5), st)
+        c.line(ui.canvas.Pt.new(2.5, 11.5), ui.canvas.Pt.new(10.0, 11.5), st)
+        c.line(ui.canvas.Pt.new(10.0, 11.5), ui.canvas.Pt.new(10.0, 8.2), st)
+        c.line(ui.canvas.Pt.new(2.5, 4.0), ui.canvas.Pt.new(6.0, 4.0), st)
+        // Diagonal pen stroke
+        c.line(ui.canvas.Pt.new(6.4, 7.6), ui.canvas.Pt.new(11.4, 2.6), st)
+        c.line(ui.canvas.Pt.new(5.6, 8.4), ui.canvas.Pt.new(6.4, 7.6), st)
+    }
+}
+
+pub fn draw_icon_copy<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
+    v.canvas(key, ui.Size { w: 14.0, h: 14.0 }) { mut c, _t =>
+        let st = ui.canvas.StrokeStyle { width: 1.4, ink }
+        // Front sheet
+        c.line(ui.canvas.Pt.new(5.0, 5.0), ui.canvas.Pt.new(11.5, 5.0), st)
+        c.line(ui.canvas.Pt.new(11.5, 5.0), ui.canvas.Pt.new(11.5, 12.0), st)
+        c.line(ui.canvas.Pt.new(11.5, 12.0), ui.canvas.Pt.new(5.0, 12.0), st)
+        c.line(ui.canvas.Pt.new(5.0, 12.0), ui.canvas.Pt.new(5.0, 5.0), st)
+        // Back sheet corner
+        c.line(ui.canvas.Pt.new(2.5, 9.0), ui.canvas.Pt.new(2.5, 2.5), st)
+        c.line(ui.canvas.Pt.new(2.5, 2.5), ui.canvas.Pt.new(9.0, 2.5), st)
+    }
+}
+
+pub fn draw_icon_workbench<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
+    v.canvas(key, ui.Size { w: 14.0, h: 14.0 }) { mut c, _t =>
+        let st = ui.canvas.StrokeStyle { width: 1.35, ink }
+        // Outer frame
+        c.line(ui.canvas.Pt.new(1.5, 2.5), ui.canvas.Pt.new(12.5, 2.5), st)
+        c.line(ui.canvas.Pt.new(12.5, 2.5), ui.canvas.Pt.new(12.5, 11.5), st)
+        c.line(ui.canvas.Pt.new(12.5, 11.5), ui.canvas.Pt.new(1.5, 11.5), st)
+        c.line(ui.canvas.Pt.new(1.5, 11.5), ui.canvas.Pt.new(1.5, 2.5), st)
+        // 3 columns (2 interior dividers)
+        c.line(ui.canvas.Pt.new(5.2, 2.5), ui.canvas.Pt.new(5.2, 11.5), st)
+        c.line(ui.canvas.Pt.new(8.8, 2.5), ui.canvas.Pt.new(8.8, 11.5), st)
+    }
+}
+
+pub fn draw_icon_close_btn<Msg>(mut v: ui.View<Msg>, key: str, p: Palette, move msg: Msg) {
+    let transparent = ui.Color.srgb(0u8, 0u8, 0u8, 0.0)
+    let st = v.style(ui.Style {
+        hover_bg: .Some(p.elevated),
+        pressed_bg: .Some(p.hover),
+        border: .Some(transparent),
+        radius: 6.0,
+    })
+    v.row(key, ui.Box { w: .Fixed { pt: 26.0 }, h: .Fixed { pt: 26.0 }, align: .Center, justify: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        draw_icon_close(mut v, "${key}_ic", p.secondary)
+    }
+}
+
+pub fn draw_toggle_switch<Msg>(mut v: ui.View<Msg>, key: str, checked: bool, p: Palette, move msg: Msg) {
+    let track_st = v.style(ui.Style {
+        bg: .Some(if checked { p.rubric } else { p.elevated }),
+        border: .Some(if checked { p.rubric } else { p.border_strong }),
+        border_w: 1.0,
+        corners: .Capsule,
+        pad: ui.Insets.xy(2.0, 2.0),
+    })
+    let thumb_st = v.style(ui.Style {
+        bg: .Some(if checked { p.thumb_on } else { p.thumb_off }),
+        corners: .Circle,
+    })
+    v.row(key, ui.Box {
+        w: .Fixed { pt: 34.0 },
+        h: .Fixed { pt: 19.0 },
+        align: .Center,
+        justify: if checked { .End } else { .Start },
+        style: track_st,
+    }) { mut v =>
+        v.on_click(move msg)
+        v.rect("${key}_thumb", ui.Box { w: .Fixed { pt: 13.0 }, h: .Fixed { pt: 13.0 }, style: thumb_st })
+    }
 }
 
 pub fn hairline_h<Msg>(mut v: ui.View<Msg>, key: str, color: ui.Color) {
@@ -306,7 +420,7 @@ pub fn ghost_btn<Msg>(mut v: ui.View<Msg>, key: str, label: str, p: Palette, act
         bg: if active { .Some(p.rubric_soft) } else { .None },
         hover_bg: .Some(p.elevated),
         pressed_bg: .Some(p.hover),
-        border: .Some(if active { p.rubric } else { transparent }),
+        border: .Some(if active { p.rubric_border } else { transparent }),
         hover_border: .Some(p.hairline),
         border_w: 1.0,
         radius: 6.0,
@@ -328,7 +442,7 @@ pub fn seg_btn<Msg>(mut v: ui.View<Msg>, key: str, label: str, p: Palette, activ
     let box_st = v.style(ui.Style {
         bg: if active { .Some(p.elevated) } else { .None },
         hover_bg: .Some(p.elevated),
-        border: if active { .Some(p.border_strong) } else { .None },
+        border: if active { .Some(p.hairline) } else { .None },
         border_w: if active { 1.0 } else { 0.0 },
         radius: 4.0,
         pad: ui.Insets.xy(8.0, 3.0),
@@ -345,63 +459,39 @@ pub fn seg_btn<Msg>(mut v: ui.View<Msg>, key: str, label: str, p: Palette, activ
     }
 }
 
+priv fn pick_font(rel: str, fallback: str) -> str needs { std.sys.Fs } {
+    let p1 = "resources/fonts/${rel}"
+    if std.sys.Fs.exists(p1) ?? false { return p1 }
+    let p2 = "../resources/fonts/${rel}"
+    if std.sys.Fs.exists(p2) ?? false { return p2 }
+    fallback.clone()
+}
+
 pub fn register_editorial_fonts<WinId, Msg>(mut r: ui.app.Runner<WinId, Msg>) needs { std.sys.Fs, ui.WindowHost } {
-    let regular = if std.sys.Fs.exists("/usr/share/fonts/noto/NotoSerif-Regular.ttf") ?? false {
-        "/usr/share/fonts/noto/NotoSerif-Regular.ttf"
-    } else if std.sys.Fs.exists("/usr/share/fonts/liberation/LiberationSerif-Regular.ttf") ?? false {
-        "/usr/share/fonts/liberation/LiberationSerif-Regular.ttf"
-    } else {
-        "serif"
-    }
-    let medium = if std.sys.Fs.exists("/usr/share/fonts/noto/NotoSerif-Medium.ttf") ?? false {
-        "/usr/share/fonts/noto/NotoSerif-Medium.ttf"
-    } else {
-        regular.clone()
-    }
-    let display = if std.sys.Fs.exists("/usr/share/fonts/noto/NotoSerifDisplay-Medium.ttf") ?? false {
-        "/usr/share/fonts/noto/NotoSerifDisplay-Medium.ttf"
-    } else {
-        medium.clone()
-    }
-    let italic = if std.sys.Fs.exists("/usr/share/fonts/noto/NotoSerif-Italic.ttf") ?? false {
-        "/usr/share/fonts/noto/NotoSerif-Italic.ttf"
-    } else {
-        regular.clone()
-    }
-    let alt = if std.sys.Fs.exists("/usr/share/fonts/liberation/LiberationSerif-Regular.ttf") ?? false {
-        "/usr/share/fonts/liberation/LiberationSerif-Regular.ttf"
-    } else {
-        regular.clone()
-    }
-    let blood_init = if std.sys.Fs.exists("resources/fonts/UnifrakturMaguntia-Book.ttf") ?? false {
-        "resources/fonts/UnifrakturMaguntia-Book.ttf"
-    } else if std.sys.Fs.exists("../resources/fonts/UnifrakturMaguntia-Book.ttf") ?? false {
-        "../resources/fonts/UnifrakturMaguntia-Book.ttf"
-    } else if std.sys.Fs.exists("resources/fonts/CinzelDecorative-Bold.ttf") ?? false {
-        "resources/fonts/CinzelDecorative-Bold.ttf"
-    } else {
-        display.clone()
-    }
-    let blood_title = if std.sys.Fs.exists("resources/fonts/CinzelDecorative-Bold.ttf") ?? false {
-        "resources/fonts/CinzelDecorative-Bold.ttf"
-    } else if std.sys.Fs.exists("../resources/fonts/CinzelDecorative-Bold.ttf") ?? false {
-        "../resources/fonts/CinzelDecorative-Bold.ttf"
-    } else {
-        display.clone()
-    }
-    let blood_prose = if std.sys.Fs.exists("resources/fonts/EBGaramond-Variable.ttf") ?? false {
-        "resources/fonts/EBGaramond-Variable.ttf"
-    } else if std.sys.Fs.exists("../resources/fonts/EBGaramond-Variable.ttf") ?? false {
-        "../resources/fonts/EBGaramond-Variable.ttf"
-    } else {
-        regular.clone()
-    }
-    r.font(FACE_SERIF, regular, 0u8)
-    r.font(FACE_SERIF_MED, medium, 0u8)
-    r.font(FACE_SERIF_DISPLAY, display, 0u8)
-    r.font(FACE_SERIF_ITALIC, italic, 0u8)
-    r.font(FACE_SERIF_ALT, alt, 0u8)
-    r.font(FACE_BLOOD_INITIAL, blood_init, 0u8)
-    r.font(FACE_BLOOD_TITLE, blood_title, 0u8)
-    r.font(FACE_BLOOD_PROSE, blood_prose, 0u8)
+    let lit_reg = pick_font("Literata-Regular.ttf", "serif")
+    let lit_med = pick_font("Literata-Medium.ttf", lit_reg)
+    let lit_ita = pick_font("Literata-Italic.ttf", lit_reg)
+    let gar_reg = pick_font("EBGaramond-Regular.ttf", pick_font("EBGaramond-Variable.ttf", lit_reg))
+    let gar_med = pick_font("EBGaramond-Medium.ttf", gar_reg)
+    let gar_semi = pick_font("EBGaramond-SemiBold.ttf", gar_med)
+    let gar_ita = pick_font("EBGaramond-Italic.ttf", gar_reg)
+    let ui_reg = pick_font("Inter-Regular.ttf", "sans-serif")
+    let ui_med = pick_font("Inter-Medium.ttf", ui_reg)
+    let ui_semi = pick_font("Inter-SemiBold.ttf", ui_med)
+    let mono_reg = pick_font("JetBrainsMono-Regular.ttf", "monospace")
+    let mono_med = pick_font("JetBrainsMono-Medium.ttf", mono_reg)
+
+    r.font(FACE_SERIF, lit_reg, 0u8)
+    r.font(FACE_SERIF_MED, lit_med, 0u8)
+    r.font(FACE_SERIF_DISPLAY, lit_med, 0u8)
+    r.font(FACE_SERIF_ITALIC, lit_ita, 0u8)
+    r.font(FACE_GARAMOND, gar_reg, 0u8)
+    r.font(FACE_GARAMOND_MED, gar_med, 0u8)
+    r.font(FACE_GARAMOND_DISPLAY, gar_semi, 0u8)
+    r.font(FACE_GARAMOND_ITALIC, gar_ita, 0u8)
+    r.font(FACE_UI_REG, ui_reg, 0u8)
+    r.font(FACE_UI_MED, ui_med, 0u8)
+    r.font(FACE_UI_SEMI, ui_semi, 0u8)
+    r.font(FACE_MONO_REG, mono_reg, 0u8)
+    r.font(FACE_MONO_MED, mono_med, 0u8)
 }

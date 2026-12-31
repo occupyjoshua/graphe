@@ -1,5 +1,55 @@
 namespace graphe_gui
 
+// Cleanly format STEPBible lexicon entries without mid-sentence byte slicing
+priv fn clean_lexicon_text(raw: str) -> str {
+    let cleaned = raw.replace("\r\n", "\n").replace("__", "").trim()
+    if cleaned.starts_with(": ") && cleaned.len() > 2u64 {
+        cleaned = cleaned[2u64..cleaned.len()].trim()
+    }
+    let out_lines: Vec<str> = []
+    for line in cleaned.lines() {
+        let t = line.trim()
+        if t.is_empty() { continue }
+        out_lines.push(move t)
+    }
+    std.text.join(out_lines, "\n")
+}
+
+// Find a clean sentence or paragraph boundary near `target_bytes` so we never slice mid-word
+priv fn lexicon_excerpt(clean: str, target_bytes: u64) -> (str, bool) {
+    if clean.len() <= target_bytes + 40u64 {
+        return (clean.clone(), false)
+    }
+    let hi = clean.floor_char_boundary(std.num.min(clean.len(), target_bytes + 120u64))
+    let lo = clean.floor_char_boundary(std.num.min(clean.len(), target_bytes / 2u64))
+    // Prefer a newline boundary between lo and hi
+    let best_cut: u64 = 0u64
+    let i = lo
+    while i < hi {
+        let b = clean.byte(i)
+        if b == 10u8 {
+            best_cut = i
+            if i >= target_bytes { break }
+        } else if (b == 46u8 || b == 59u8) && i + 1u64 < hi && (clean.byte(i + 1u64) == 32u8 || clean.byte(i + 1u64) == 10u8) {
+            best_cut = i + 1u64
+            if i >= target_bytes { break }
+        }
+        i = i + 1u64
+    }
+    if best_cut > 0u64 {
+        let head = clean[0u64..best_cut].trim()
+        return (head, true)
+    }
+    // Fallback: walk back to last ASCII space before target_bytes
+    let cut = clean.floor_char_boundary(target_bytes)
+    while cut > 0u64 && clean.byte(cut - 1u64) != 32u8 {
+        cut = cut - 1u64
+    }
+    if cut == 0u64 { cut = clean.floor_char_boundary(target_bytes) }
+    let head = clean[0u64..cut].trim()
+    ("${head}…", true)
+}
+
 priv fn draw_inspector_tab(mut v: ui.View<Msg>, key: str, label: str, tab: InspectorTab, current: InspectorTab, p: Palette) {
     let active = tab == current
     let lbl_st = v.style(ui.Style {
@@ -23,14 +73,16 @@ priv fn draw_greek_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         color: .Some(p.muted),
         font: ui_font(10.5, ui.FACE_SEMIBOLD),
     })
-    let pill_st = v.style(ui.Style {
+    let pill_box_st = v.style(ui.Style {
         bg: .Some(p.brass_soft),
-        border: .Some(p.brass),
+        border: .Some(p.brass_border),
         border_w: 1.0,
         radius: 5.0,
-        color: .Some(p.brass),
         pad: ui.Insets.xy(8.0, 3.0),
-        font: mono_font(11.0),
+    })
+    let pill_lbl_st = v.style(ui.Style {
+        color: .Some(p.brass),
+        font: mono_font(10.5),
     })
     let meta_st = v.style(ui.Style {
         color: .Some(p.secondary),
@@ -38,7 +90,7 @@ priv fn draw_greek_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     })
     let gloss_st = v.style(ui.Style {
         color: .Some(p.text),
-        font: serif_font(14.0, 22.0),
+        font: serif_font(14.5, 22.0),
     })
     let def_st = v.style(ui.Style {
         color: .Some(p.secondary),
@@ -47,6 +99,7 @@ priv fn draw_greek_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     let track_st = v.style(ui.Style {
         bg: .Some(p.elevated),
         corners: .Capsule,
+        clip_children: true,
     })
     let fill_st = v.style(ui.Style {
         bg: .Some(p.rubric),
@@ -72,7 +125,7 @@ priv fn draw_greek_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     let card_active_st = v.style(ui.Style {
         bg: .Some(p.brass_soft),
         hover_bg: .Some(p.brass_soft),
-        border: .Some(p.brass),
+        border: .Some(p.brass_border),
         border_w: 1.0,
         radius: 7.0,
         pad: ui.Insets.xy(10.0, 8.0),
@@ -107,7 +160,7 @@ priv fn draw_greek_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                 color: .Some(p.text),
                 font: serif_display_font(if is_heb { 32.0 } else { 28.0 }, 36.0),
             })
-            let kind_lbl = if is_heb { "WORD STUDY · BIBLICAL HEBREW (RTL)" } else { "WORD STUDY · NEW TESTAMENT GREEK" }
+            let kind_lbl = if is_heb { "Hebrew Word Study" } else { "Greek Word Study" }
             v.text("ws_kind", kind_lbl, sec_lbl_st)
 
             v.row("ws_hero_top", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, gap: 8.0 }) { mut v =>
@@ -118,28 +171,31 @@ priv fn draw_greek_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                 } else {
                     "${ws.strongs} · ${ws.morph} · ${ws.total_count}×"
                 }
-                v.text("ws_badge", badge, pill_st)
+                v.row("ws_badge_box", ui.Box { w: .Hug, h: .Hug, align: .Center, style: pill_box_st }) { mut v =>
+                    v.text("ws_badge", badge, pill_lbl_st)
+                }
             }
 
             if !ws.translit.is_empty() || !ws.short_gloss.is_empty() {
                 v.text_box("ws_gloss", "${ws.translit} — ${ws.short_gloss}", ui.Sizing.Fill, ui.Sizing.Hug, gloss_st)
             }
             if !ws.definition.is_empty() {
-                let clean_def = ws.definition.replace("__", "")
-                let def_preview = if clean_def.len() > 260u64 {
-                    let cut = clean_def.floor_char_boundary(260u64)
-                    let head: view str = clean_def[0u64..cut]
-                    "${head}…"
-                } else {
-                    clean_def
+                let clean_def = clean_lexicon_text(ws.definition)
+                let (preview, truncated) = lexicon_excerpt(clean_def, 300u64)
+                let shown = if s.lexicon_expanded || !truncated { clean_def } else { preview }
+                v.text_box("ws_def", shown, ui.Sizing.Fill, ui.Sizing.Hug, def_st)
+                if truncated {
+                    v.row("ws_def_tog_row", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                        let lbl = if s.lexicon_expanded { "Show less" } else { "Show full entry" }
+                        ghost_btn(mut v, "ws_def_tog", lbl, p, false, Msg.ToggleLexiconExpand)
+                    }
                 }
-                v.text_box("ws_def", def_preview, ui.Sizing.Fill, ui.Sizing.Hug, def_st)
             }
 
-            // Clickable BSB Translation Frequency Bars
+            // Clickable BSB Translation Frequency Bars (fluid width via Fr grid!)
             if !ws.freq_bars.is_empty() {
                 v.row("freq_hdr", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
-                    v.text("freq_lbl", "BSB TRANSLATION FREQUENCY (CLICK TO FILTER)", sec_lbl_st)
+                    v.text("freq_lbl", "BSB Translations", sec_lbl_st)
                     if !s.word_gloss_filter.is_empty() {
                         ghost_btn(mut v, "freq_clear", "Show all", p, true, Msg.FilterWordGloss(""))
                     }
@@ -150,18 +206,29 @@ priv fn draw_greek_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                         let frow_st = v.style(ui.Style {
                             bg: if is_filt { .Some(p.rubric_soft) } else { .None },
                             hover_bg: .Some(p.hover),
-                            border: if is_filt { .Some(p.rubric) } else { .None },
+                            border: if is_filt { .Some(p.rubric_border) } else { .None },
                             border_w: if is_filt { 1.0 } else { 0.0 },
                             radius: 5.0,
                             pad: ui.Insets.xy(6.0, 4.0),
                         })
                         let next_g = if is_filt { "" } else { bar.gloss.clone() }
-                        let bar_w = (bar.pct.to_f32() / 100.0) * 110.0
+                        let pct_f = std.num.clamp(bar.pct.to_i64(), 4i64, 100i64).to_f32()
+                        let rem_f = 100.0 - pct_f
                         v.row("fb_${bar.gloss}", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center, style: frow_st }) { mut v =>
                             v.on_click(Msg.FilterWordGloss(move next_g))
-                            v.text_box("fbl_${bar.gloss}", bar.gloss, ui.Sizing.Fixed { pt: 88.0 }, ui.Sizing.Hug, freq_lbl_st)
-                            v.row("fbt_${bar.gloss}", ui.Box { w: .Fixed { pt: 110.0 }, h: .Fixed { pt: 6.0 }, style: track_st }) { mut v =>
-                                v.rect("fbf_${bar.gloss}", ui.Box { w: .Fixed { pt: bar_w }, h: .Fill, style: fill_st })
+                            v.text_box("fbl_${bar.gloss}", bar.gloss, ui.Sizing.Fixed { pt: 86.0 }, ui.Sizing.Hug, freq_lbl_st)
+                            if rem_f <= 0.5 {
+                                v.row("fbt_${bar.gloss}", ui.Box { w: .Fill, h: .Fixed { pt: 6.0 }, style: track_st }) { mut v =>
+                                    v.rect("fbf_${bar.gloss}", ui.Box { w: .Fill, h: .Fill, style: fill_st })
+                                }
+                            } else {
+                                v.grid("fbt_${bar.gloss}", ui.Box { w: .Fill, h: .Fixed { pt: 6.0 }, style: track_st }, [
+                                    ui.GridTrack.Fr { n: pct_f },
+                                    ui.GridTrack.Fr { n: rem_f },
+                                ]) { mut v =>
+                                    v.rect("fbf_${bar.gloss}", ui.Box { w: .Fill, h: .Fill, style: fill_st })
+                                    v.rect("fbr_${bar.gloss}", ui.Box { w: .Fill, h: .Fill })
+                                }
                             }
                             v.text("fbn_${bar.gloss}", "${bar.count}", freq_num_st)
                         }
@@ -171,15 +238,15 @@ priv fn draw_greek_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
             hairline_h(mut v, "ws_div1", p.hairline)
         },
         .None => {
-            v.text("ws_none_h", "REVERSE INTERLINEAR · ${active_verse_ref(s)}", sec_lbl_st)
-            v.text_box("ws_none", "Click any original-language word card below to inspect its Greek/Hebrew lemma, Strong's lexicon entry, BSB translation frequency bars, and verse occurrences.", ui.Sizing.Fill, ui.Sizing.Hug, meta_st)
+            v.text("ws_none_h", "Interlinear · ${active_verse_ref(s)}", sec_lbl_st)
+            v.text_box("ws_none", "Click any word in the passage or below to inspect its lemma, lexicon entry, translation frequency, and occurrences.", ui.Sizing.Fill, ui.Sizing.Hug, meta_st)
         },
     }
 
-    // 2. Reverse-Interlinear Word Cards for the Anchored Verse (2-up grid rows)
-    v.text("int_hdr", "${active_verse_ref(s)} — REVERSE INTERLINEAR (${s.interlinear.len()} WORDS)", sec_lbl_st)
+    // 2. Interlinear Word Cards for the Anchored Verse (2-up grid rows)
+    v.text("int_hdr", "Interlinear Words · ${active_verse_ref(s)}", sec_lbl_st)
     if s.interlinear.is_empty() {
-        v.text_box("int_empty", "No Berean Interlinear alignment rows found for this verse (check Pack Library).", ui.Sizing.Fill, ui.Sizing.Hug, meta_st)
+        v.text_box("int_empty", "No interlinear alignment available for this verse.", ui.Sizing.Fill, ui.Sizing.Hug, meta_st)
     } else {
         let total = s.interlinear.len()
         let idx: u64 = 0u64
@@ -223,9 +290,9 @@ priv fn draw_greek_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         if !ws.occurrences.is_empty() {
             hairline_h(mut v, "ws_div2", p.hairline)
             let occ_hdr = if s.word_gloss_filter.is_empty() {
-                "VERSE OCCURRENCES OF ${ws.strongs} (${ws.occurrences.len()} SHOWN)"
+                "Occurrences · ${ws.strongs}"
             } else {
-                "FILTERED \"${s.word_gloss_filter}\" OCCURRENCES (${ws.occurrences.len()})"
+                "Occurrences · \"${s.word_gloss_filter}\""
             }
             v.text("occ_hdr", occ_hdr, sec_lbl_st)
             for occ in ws.occurrences {
@@ -308,19 +375,20 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     })
 
     let max_insp_w = if s.layout is .Workbench { 430.0 } else { 490.0 }
+    let lang_tab_lbl = if s.book_id <= 39u32 { "Hebrew" } else { "Greek" }
 
     v.col("inspector_sheet", ui.Box { w: .Fill, max_w: max_insp_w, h: .Fill, style: sheet_st }) { mut v =>
         // Single 40px hairline tab strip (zero pane toolbar!)
         v.row("insp_tabs", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, justify: .SpaceBetween, align: .Center, style: tab_bar_st }) { mut v =>
-            v.row("tab_strip", ui.Box { w: .Hug, h: .Fill, gap: 11.0, align: .Center }) { mut v =>
-                draw_inspector_tab(mut v, "tab_greek", "Greek", .Greek, s.inspector_tab, p)
+            v.row("tab_strip", ui.Box { w: .Hug, h: .Fill, gap: 12.0, align: .Center }) { mut v =>
+                draw_inspector_tab(mut v, "tab_greek", lang_tab_lbl, .Greek, s.inspector_tab, p)
                 draw_inspector_tab(mut v, "tab_xrefs", "Refs", .CrossRefs, s.inspector_tab, p)
                 draw_inspector_tab(mut v, "tab_parallel", "Parallel", .Parallel, s.inspector_tab, p)
                 draw_inspector_tab(mut v, "tab_comm", "Comm", .Commentary, s.inspector_tab, p)
                 draw_inspector_tab(mut v, "tab_notes", "Notes", .Notes, s.inspector_tab, p)
                 draw_inspector_tab(mut v, "tab_search", "Search", .Search, s.inspector_tab, p)
             }
-            ghost_btn(mut v, "close_insp", "×", p, false, Msg.SetLayout(.Focus))
+            draw_icon_close_btn(mut v, "close_insp", p, Msg.SetLayout(.Focus))
         }
         hairline_h(mut v, "insp_rule", p.hairline)
 
@@ -329,9 +397,9 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                 match s.inspector_tab {
                     .Greek => draw_greek_tab(s, p, mut v),
                     .CrossRefs => {
-                        v.text("xref_sec", "TREASURY OF SCRIPTURE KNOWLEDGE · ${active_verse_ref(s)}", sec_lbl_st)
+                        v.text("xref_sec", "Cross-References · ${active_verse_ref(s)}", sec_lbl_st)
                         if s.xrefs.is_empty() {
-                            v.text_box("xref_empty", "No cross-references found for ${active_verse_ref(s)} (ensure TSK pack is mounted in Pack Library).", ui.Sizing.Fill, ui.Sizing.Hug, body_st)
+                            v.text_box("xref_empty", "No cross-references available for ${active_verse_ref(s)}.", ui.Sizing.Fill, ui.Sizing.Hug, body_st)
                         } else {
                             for xr in s.xrefs {
                                 let dec = graphe_core.decode_verse_id(xr.to_start_id)
@@ -341,10 +409,7 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                         chapter: dec.chapter,
                                         verse: dec.verse,
                                     })
-                                    v.row("xrh_${xr.to_start_id}_${xr.to_end_id}", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween }) { mut v =>
-                                        v.text("xrr_${xr.to_start_id}_${xr.to_end_id}", xr.ref_label, hit_ref_st)
-                                        v.text("xrv_${xr.to_start_id}_${xr.to_end_id}", "${xr.votes} votes", sec_lbl_st)
-                                    }
+                                    v.text("xrr_${xr.to_start_id}_${xr.to_end_id}", xr.ref_label, hit_ref_st)
                                     if !xr.text.is_empty() {
                                         v.text_box("xrt_${xr.to_start_id}_${xr.to_end_id}", xr.text, ui.Sizing.Fill, ui.Sizing.Hug, hit_txt_st)
                                     }
@@ -353,7 +418,7 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                         }
                     },
                     .Parallel => {
-                        v.text("par_sec", "PARALLEL COMPARISON · ${active_verse_ref(s)}", sec_lbl_st)
+                        v.text("par_sec", "Parallel Translations · ${active_verse_ref(s)}", sec_lbl_st)
                         if s.parallel_rows.is_empty() {
                             v.text_box("par_empty", "No parallel Bible packs mounted.", ui.Sizing.Fill, ui.Sizing.Hug, body_st)
                         } else {
@@ -374,9 +439,9 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                         }
                     },
                     .Commentary => {
-                        v.text("comm_sec", "JAMIESON–FAUSSET–BROWN · ${active_verse_ref(s)}", sec_lbl_st)
+                        v.text("comm_sec", "Commentary · ${active_verse_ref(s)}", sec_lbl_st)
                         if s.commentaries.is_empty() {
-                            v.text_box("comm_empty", "No JFB commentary entry for ${active_verse_ref(s)} (ensure JFB pack is mounted in Pack Library).", ui.Sizing.Fill, ui.Sizing.Hug, body_st)
+                            v.text_box("comm_empty", "No commentary entry for ${active_verse_ref(s)}.", ui.Sizing.Fill, ui.Sizing.Hug, body_st)
                         } else {
                             let ci: u64 = 0u64
                             for cm in s.commentaries {
@@ -390,7 +455,7 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                         }
                     },
                     .Notes => {
-                        v.text("note_sec", "ANCHORED VERSE NOTE · USER/NOTES.DB", sec_lbl_st)
+                        v.text("note_sec", "Verse Note", sec_lbl_st)
                         v.text("note_ref", active_verse_ref(s), hero_ref_st)
                         let quote = active_verse_text(s)
                         if !quote.is_empty() {
@@ -402,7 +467,7 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                             v.key(ui.KeyIn.Enter, ui.Mods {}, Msg.SaveNote)
                             v.field(
                                 "note_title_field",
-                                "Note title (e.g. No Condemnation)",
+                                "Note title",
                                 s.note_title,
                                 ui.FieldSpec { w: .Fill, h: .Fixed { pt: 34.0 }, style: field_st },
                                 { move txt => Msg.NoteTitleInput(move txt) },
@@ -416,13 +481,13 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                             )
                             v.row("note_actions", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                                 ghost_btn(mut v, "save_note_btn", "Save Note", p, true, Msg.SaveNote)
-                                v.text("note_hint", "Enter saves locally", sec_lbl_st)
+                                v.text("note_hint", "Saved locally", sec_lbl_st)
                             }
                         }
 
                         if !s.recent_notes.is_empty() {
                             hairline_h(mut v, "recent_div", p.hairline)
-                            v.text("recent_sec", "SAVED NOTES (${s.recent_notes.len()})", sec_lbl_st)
+                            v.text("recent_sec", "Saved Notes (${s.recent_notes.len()})", sec_lbl_st)
                             for note in s.recent_notes {
                                 let nref = graphe_core.format_verse_id_ref(note.verse_id)
                                 v.col("rn_${note.id}", ui.Box { w: .Fill, h: .Hug, gap: 3.0, style: card_st }) { mut v =>
@@ -440,16 +505,16 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                     },
                     .Search => {
                         let hdr = if s.last_search.is_empty() {
-                            "FULL-TEXT SEARCH (FTS5)"
+                            "Search"
                         } else {
-                            "\"${s.last_search}\" · ${s.search_hits.len()} HIT(S)"
+                            "\"${s.last_search}\" · ${s.search_hits.len()} results"
                         }
                         v.text("search_sec", hdr, sec_lbl_st)
 
                         if s.search_hits.is_empty() {
                             v.text_box(
                                 "search_empty",
-                                "Press Ctrl+K (or /) to jump to any passage, look up Strong's (G3056 / H7225), or run instant FTS5 search across BSB.",
+                                "Press Ctrl+K to jump to a passage, look up Strong's numbers, or search the text.",
                                 ui.Sizing.Fill,
                                 ui.Sizing.Hug,
                                 body_st,

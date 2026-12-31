@@ -39,6 +39,8 @@ pub enum Msg {
     ResetFontSize
     ToggleVerseNums
     ToggleProseFace
+    SetProseFace(bool)
+    ToggleLexiconExpand
     SetTheme(ThemeMode)
     CycleTheme
     // Overlays
@@ -118,6 +120,7 @@ pub struct AppState {
     prose_size: f32
     show_vnums: bool
     use_alt_serif: bool
+    lexicon_expanded: bool
     // Command Palette
     palette_query: str
     palette_hits: Vec<graphe_core.SearchHit>
@@ -178,6 +181,7 @@ priv fn pack_is_mounted(s: AppState, id: str) -> bool {
 priv fn refresh_word_study(mut s: AppState, strongs: str, gloss_filter: str) needs { std.sys.Fs } {
     s.active_strongs = strongs.clone()
     s.word_gloss_filter = gloss_filter.clone()
+    s.lexicon_expanded = false
     if strongs.is_empty() || !pack_is_mounted(s, "berean-interlinear") {
         s.word_study = .None
         return
@@ -411,13 +415,15 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         inherit_hover: true,
         font: mono_font(10.5),
     })
-    let link_pill_st = v.style(ui.Style {
+    let link_pill_box_st = v.style(ui.Style {
         bg: .Some(p.brass_soft),
-        border: .Some(p.brass),
+        border: .Some(p.brass_border),
         border_w: 1.0,
         corners: .Capsule,
-        color: .Some(p.brass),
         pad: ui.Insets.xy(7.0, 2.0),
+    })
+    let link_pill_lbl_st = v.style(ui.Style {
+        color: .Some(p.brass),
         font: ui_font(10.5, ui.FACE_MEDIUM),
     })
     let cmd_st = v.style(ui.Style {
@@ -464,9 +470,10 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
             v.text("sep1", "·", sep_st)
 
             // Clickable breadcrumb opens 66-Book Picker
-            v.row("crumb_btn", ui.Box { w: .Hug, h: .Hug, align: .Center, style: crumb_btn_st }) { mut v =>
+            v.row("crumb_btn", ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center, style: crumb_btn_st }) { mut v =>
                 v.on_click(Msg.OpenBookPicker)
-                v.text("crumb", "${chapter_crumb(s.book_id, s.chapter)} ▾", crumb_lbl_st)
+                v.text("crumb", chapter_crumb(s.book_id, s.chapter), crumb_lbl_st)
+                draw_icon_chevron_down(mut v, "crumb_chev", p.muted)
             }
 
             // Clickable pack badge opens BYOR Pack Library
@@ -476,7 +483,9 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
             }
 
             if !(s.layout is .Focus) {
-                v.text("link_pill", "● A", link_pill_st)
+                v.row("link_pill_box", ui.Box { w: .Hug, h: .Hug, align: .Center, style: link_pill_box_st }) { mut v =>
+                    v.text("link_pill", "● A", link_pill_lbl_st)
+                }
             }
             if !s.toast.is_empty() {
                 v.text("toast", s.toast, toast_st)
@@ -485,9 +494,12 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
 
         // Center: Quiet Ctrl+K command trigger
         v.row("cmd_center", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center }) { mut v =>
-            v.row("cmd_trigger", ui.Box { w: .Fill, min_w: 130.0, max_w: 270.0, h: .Fixed { pt: 26.0 }, gap: 8.0, align: .Center, justify: .SpaceBetween, style: cmd_st }) { mut v =>
+            v.row("cmd_trigger", ui.Box { w: .Fill, min_w: 140.0, max_w: 270.0, h: .Fixed { pt: 26.0 }, gap: 8.0, align: .Center, justify: .SpaceBetween, style: cmd_st }) { mut v =>
                 v.on_click(Msg.OpenPalette)
-                v.text("cmd_lbl", "Jump or search…", cmd_lbl_st)
+                v.row("cmd_left", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                    draw_icon_search(mut v, "cmd_ic", p.muted)
+                    v.text("cmd_lbl", "Jump or search…", cmd_lbl_st)
+                }
                 v.text("cmd_kbd", "Ctrl+K", kbd_st)
             }
         }
@@ -524,17 +536,18 @@ priv fn compute_prose_avail_w(v: ui.View<Msg>, s: AppState, is_first_verse: bool
     }
     let gutter_w: f32 = if is_first_verse {
         if s.theme is .Blood {
-            let cap_w = if s.chapter >= 100u32 { 86.0 } else if s.chapter >= 10u32 { 74.0 } else { 66.0 }
-            cap_w + 14.0
+            let cap_w = if s.chapter >= 100u32 { 74.0 } else if s.chapter >= 10u32 { 60.0 } else { 48.0 }
+            cap_w + 12.0
         } else {
-            42.0
+            let cap_w = if s.chapter >= 100u32 { 58.0 } else if s.chapter >= 10u32 { 44.0 } else { 32.0 }
+            cap_w + 10.0
         }
     } else if s.show_vnums {
-        34.0
+        24.0
     } else {
         0.0
     }
-    let avail = pane_w - gutter_w - 22.0
+    let avail = pane_w - gutter_w - 8.0
     if avail < 120.0 { 120.0 } else { avail }
 }
 
@@ -621,25 +634,25 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     })
     let book_title_st = v.style(ui.Style {
         color: .Some(p.text),
-        font: if s.theme is .Blood {
-            blood_title_font(32.0, 38.0)
+        font: if s.theme is .Blood || s.use_alt_serif {
+            garamond_display_font(34.0, 40.0)
         } else {
             serif_display_font(32.0, 38.0)
         },
     })
     let pericope_st = v.style(ui.Style {
         color: .Some(if s.theme is .Blood { p.rubric } else { p.brass }),
-        font: if s.theme is .Blood {
-            blood_title_font(12.5, 16.0)
-        } else {
-            ui_font(11.0, ui.FACE_SEMIBOLD)
-        },
+        font: ui_font(11.0, ui.FACE_SEMIBOLD),
     })
     let dropcap_st = v.style(ui.Style {
         color: .Some(p.rubric),
-        font: serif_display_font(48.0, 48.0),
+        font: if s.use_alt_serif {
+            garamond_display_font(48.0, 46.0)
+        } else {
+            serif_display_font(46.0, 44.0)
+        },
     })
-    let line_h = s.prose_size * 1.68
+    let line_h = s.prose_size * 1.66
     let prose_f = prose_font(if s.theme is .Blood { s.prose_size + 1.0 } else { s.prose_size }, line_h, s.use_alt_serif, s.theme)
     let prose_st = v.style(ui.Style {
         color: .Some(p.text),
@@ -647,42 +660,41 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     })
     let word_box_plain = v.style(ui.Style {
         hover_bg: .Some(p.brass_soft),
-        radius: 4.0,
-        pad: ui.Insets.xy(2.0, 0.0),
+        radius: 3.0,
+        pad: ui.Insets.xy(1.5, 0.0),
     })
     let word_box_sel = v.style(ui.Style {
         bg: .Some(p.rubric_soft),
         hover_bg: .Some(p.rubric_soft),
-        border: .Some(p.rubric),
+        border: .Some(p.rubric_border),
         border_w: 1.0,
-        radius: 4.0,
-        pad: ui.Insets.xy(2.0, 0.0),
+        radius: 3.0,
+        pad: ui.Insets.xy(1.5, 0.0),
     })
     let vnum_st = v.style(ui.Style {
         color: .Some(p.muted),
-        font: ui_font(11.0, ui.FACE_MEDIUM),
+        font: ui_font(10.0, ui.FACE_MEDIUM),
     })
     let vnum_active_st = v.style(ui.Style {
         color: .Some(p.brass),
-        font: ui_font(11.0, ui.FACE_SEMIBOLD),
+        font: ui_font(10.0, ui.FACE_SEMIBOLD),
     })
     let omitted_st = v.style(ui.Style {
         color: .Some(p.muted),
         font: serif_italic_font(s.prose_size - 2.0, line_h),
     })
+    // Book-first typography: no outer hover card boxes or 4-sided borders on verses
     let base_vrow_st = v.style(ui.Style {
-        radius: 5.0,
-        hover_bg: .Some(p.hover),
-        pad: ui.Insets.xy(10.0, 5.0),
+        radius: 4.0,
+        pad: ui.Insets.xy(4.0, 2.5),
     })
     let anchored_vrow_st = v.style(ui.Style {
-        bg: .Some(p.brass_soft),
-        hover_bg: .Some(p.brass_soft),
-        border: .Some(p.brass),
-        border_w: 1.0,
-        radius: 5.0,
-        pad: ui.Insets.xy(10.0, 5.0),
+        bg: .Some(p.brass_wash),
+        radius: 4.0,
+        pad: ui.Insets.xy(4.0, 2.5),
     })
+    let anchor_ul_st = v.style(ui.Style { bg: .Some(p.brass_underline) })
+    let blood_bar_st = v.style(ui.Style { bg: .Some(p.rubric_bar) })
 
     let pad_x = match s.layout {
         .Focus => 44.0,
@@ -712,7 +724,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
 
         v.scroll("reader_sheet", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: pad_x, top: pad_top, right: pad_x, bottom: 72.0 } }) { mut v =>
             v.col("reader_center", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
-                v.col("reader_col", ui.Box { w: .Fill, max_w: measure, h: .Hug, gap: 4.0 }) { mut v =>
+                v.col("reader_col", ui.Box { w: .Fill, max_w: measure, h: .Hug, gap: 2.0 }) { mut v =>
                     if !(s.layout is .Workbench) {
                         v.text("eyebrow", test_eyebrow, eyebrow_st)
                         v.text("book_title", book_name, book_title_st)
@@ -725,7 +737,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                             .None => "CHAPTER ${s.chapter}",
                         }
                     } else { "CHAPTER ${s.chapter}" }
-                    v.col("pericope_wrap", ui.Box { w: .Fill, h: .Hug, gap: 6.0, pad: ui.Insets { left: 10.0, top: 10.0, right: 0.0, bottom: 8.0 } }) { mut v =>
+                    v.col("pericope_wrap", ui.Box { w: .Fill, h: .Hug, gap: 6.0, pad: ui.Insets { left: 4.0, top: 14.0, right: 0.0, bottom: 8.0 } }) { mut v =>
                         v.text("ch_eyebrow", first_hdg, pericope_st)
                         if s.theme is .Blood {
                             draw_scriptorium_rule(mut v, "blood_rule_${s.chapter}", p)
@@ -738,62 +750,71 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                         let row_st = match highlight_wash(p, hl_name) {
                             .Some(wash) => v.style(ui.Style {
                                 bg: .Some(wash),
-                                hover_bg: .Some(wash),
-                                border: if anchored { .Some(p.brass) } else { .None },
-                                border_w: if anchored { 1.0 } else { 0.0 },
-                                radius: 5.0,
-                                pad: ui.Insets.xy(10.0, 5.0),
+                                radius: 4.0,
+                                pad: ui.Insets.xy(4.0, 2.5),
                             }),
                             .None => if anchored { anchored_vrow_st } else { base_vrow_st },
                         }
 
-                        // Mid-chapter pericope headings (real headings from BSB!)
+                        // Mid-chapter pericope headings
                         if verse.verse > 1u32 {
                             if verse.heading is .Some(hdg) {
-                                v.col("hdg_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 10.0, top: 16.0, right: 0.0, bottom: 6.0 } }) { mut v =>
+                                v.col("hdg_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 4.0, top: 18.0, right: 0.0, bottom: 6.0 } }) { mut v =>
                                     v.text("hdgt_${verse.verse_id}", hdg, pericope_st)
                                 }
                             }
                         }
 
-                        v.row("v_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 12.0, align: .Start, style: row_st }) { mut v =>
+                        v.col("vwrap_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 0.0, style: row_st }) { mut v =>
                             v.on_click(Msg.SelectVerse(verse.verse))
-                            if verse.verse == 1u32 {
-                                if s.theme is .Blood {
-                                    draw_illuminated_cap(mut v, s.chapter, p)
-                                } else {
-                                    v.text_box("dropcap_${s.chapter}", "${s.chapter}", ui.Sizing.Hug, ui.Sizing.Hug, dropcap_st)
+                            v.row("v_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: if verse.verse == 1u32 { 10.0 } else { 6.0 }, align: .Start }) { mut v =>
+                                if anchored && s.theme is .Blood {
+                                    v.rect("vbar_${verse.verse_id}", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fixed { pt: 22.0 }, style: blood_bar_st })
                                 }
-                            } else if s.show_vnums {
-                                v.col("vnw_${verse.verse_id}", ui.Box { w: .Fixed { pt: 22.0 }, h: .Hug, pad: ui.Insets { left: 0.0, top: 5.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                                    v.text("vn_${verse.verse_id}", "${verse.verse}", if anchored { vnum_active_st } else { vnum_st })
+                                if verse.verse == 1u32 {
+                                    if s.theme is .Blood {
+                                        draw_blood_initial(mut v, s.chapter, p)
+                                    } else {
+                                        v.col("dcw_${s.chapter}", ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: 0.0, top: 2.0, right: 2.0, bottom: 0.0 } }) { mut v =>
+                                            v.text_box("dropcap_${s.chapter}", "${s.chapter}", ui.Sizing.Hug, ui.Sizing.Hug, dropcap_st)
+                                        }
+                                    }
+                                } else if s.show_vnums {
+                                    v.col("vnw_${verse.verse_id}", ui.Box { w: .Fixed { pt: 18.0 }, h: .Hug, align: .End, pad: ui.Insets { left: 0.0, top: 4.5, right: 0.0, bottom: 0.0 } }) { mut v =>
+                                        v.text("vn_${verse.verse_id}", "${verse.verse}", if anchored { vnum_active_st } else { vnum_st })
+                                    }
+                                }
+                                if verse.text.is_empty() {
+                                    v.text_box("vt_${verse.verse_id}", "[Omitted in critical text]", ui.Sizing.Fill, ui.Sizing.Hug, omitted_st)
+                                } else {
+                                    let use_inline = s.verses.len() <= 70u64 || anchored
+                                    if use_inline {
+                                        match s.chapter_tokens.lookup(verse.verse_id) {
+                                            .Some(toks) if !toks.is_empty() => {
+                                                let avail_w = compute_prose_avail_w(v, s, verse.verse == 1u32)
+                                                draw_inline_verse_words(
+                                                    mut v,
+                                                    verse,
+                                                    toks,
+                                                    avail_w,
+                                                    prose_f,
+                                                    word_box_plain,
+                                                    word_box_sel,
+                                                    prose_st,
+                                                    anchored,
+                                                    s.active_strongs,
+                                                )
+                                            },
+                                            _ => v.text_box("vt_${verse.verse_id}", verse.text, ui.Sizing.Fill, ui.Sizing.Hug, prose_st),
+                                        }
+                                    } else {
+                                        v.text_box("vt_${verse.verse_id}", verse.text, ui.Sizing.Fill, ui.Sizing.Hug, prose_st)
+                                    }
                                 }
                             }
-                            if verse.text.is_empty() {
-                                v.text_box("vt_${verse.verse_id}", "[Omitted in critical text]", ui.Sizing.Fill, ui.Sizing.Hug, omitted_st)
-                            } else {
-                                let use_inline = s.verses.len() <= 70u64 || anchored
-                                if use_inline {
-                                    match s.chapter_tokens.lookup(verse.verse_id) {
-                                        .Some(toks) if !toks.is_empty() => {
-                                            let avail_w = compute_prose_avail_w(v, s, verse.verse == 1u32)
-                                            draw_inline_verse_words(
-                                                mut v,
-                                                verse,
-                                                toks,
-                                                avail_w,
-                                                prose_f,
-                                                word_box_plain,
-                                                word_box_sel,
-                                                prose_st,
-                                                anchored,
-                                                s.active_strongs,
-                                            )
-                                        },
-                                        _ => v.text_box("vt_${verse.verse_id}", verse.text, ui.Sizing.Fill, ui.Sizing.Hug, prose_st),
-                                    }
-                                } else {
-                                    v.text_box("vt_${verse.verse_id}", verse.text, ui.Sizing.Fill, ui.Sizing.Hug, prose_st)
+                            if anchored && !(s.theme is .Blood) {
+                                v.row("vul_pad_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 24.0, top: 3.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                                    v.rect("vul_${verse.verse_id}", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: anchor_ul_st })
                                 }
                             }
                         }
@@ -848,36 +869,37 @@ priv fn draw_parallel_kjv_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         font: ui_font(10.5, ui.FACE_MEDIUM),
     })
     let row_st = v.style(ui.Style {
-        hover_bg: .Some(p.hover),
-        radius: 5.0,
-        pad: ui.Insets.xy(10.0, 5.0),
+        radius: 4.0,
+        pad: ui.Insets.xy(6.0, 3.0),
     })
     let row_sync_st = v.style(ui.Style {
-        bg: .Some(p.brass_soft),
-        border: .Some(p.brass),
-        border_w: 1.0,
-        radius: 5.0,
-        pad: ui.Insets.xy(10.0, 5.0),
+        bg: .Some(p.brass_wash),
+        radius: 4.0,
+        pad: ui.Insets.xy(6.0, 3.0),
     })
+    let sync_bar_st = v.style(ui.Style { bg: .Some(p.brass_underline) })
 
     v.col("kjv_pane", ui.Box { w: .Fill, h: .Fill, style: sheet_st }) { mut v =>
         v.row("kjv_sub", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, style: subhead_st }) { mut v =>
-            v.text("kjv_sub_l", "KING JAMES VERSION (1769)", sub_lbl_st)
+            v.text("kjv_sub_l", "KING JAMES VERSION", sub_lbl_st)
             v.text("kjv_sub_r", "SYNCED · A", sub_sync_st)
         }
         hairline_h(mut v, "kjv_sub_rule", p.hairline)
 
-        v.scroll("kjv_scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 18.0, top: 18.0, right: 18.0, bottom: 64.0 } }) { mut v =>
-            v.col("kjv_col", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+        v.scroll("kjv_scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 16.0, top: 18.0, right: 16.0, bottom: 64.0 } }) { mut v =>
+            v.col("kjv_col", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
                 if s.kjv_verses.is_empty() {
                     v.text_box("kjv_empty", "Mount the KJV pack in Pack Library (Ctrl+L) to compare side-by-side.", ui.Sizing.Fill, ui.Sizing.Hug, kjv_st)
                 } else {
                     for kv in s.kjv_verses {
                         let synced = is_verse_anchored(s, kv.verse)
-                        v.row("kv_${kv.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Start, style: if synced { row_sync_st } else { row_st } }) { mut v =>
+                        v.row("kv_${kv.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Start, style: if synced { row_sync_st } else { row_st } }) { mut v =>
                             v.on_click(Msg.SelectVerse(kv.verse))
+                            if synced {
+                                v.rect("kvbar_${kv.verse_id}", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fixed { pt: 20.0 }, style: sync_bar_st })
+                            }
                             if s.show_vnums {
-                                v.col("kvnw_${kv.verse_id}", ui.Box { w: .Fixed { pt: 20.0 }, h: .Hug, pad: ui.Insets { left: 0.0, top: 4.0, right: 0.0, bottom: 0.0 } }) { mut v =>
+                                v.col("kvnw_${kv.verse_id}", ui.Box { w: .Fixed { pt: 18.0 }, h: .Hug, align: .End, pad: ui.Insets { left: 0.0, top: 3.5, right: 0.0, bottom: 0.0 } }) { mut v =>
                                     v.text("kvn_${kv.verse_id}", "${kv.verse}", vnum_st)
                                 }
                             }
@@ -918,28 +940,16 @@ priv fn draw_gutter_rail(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         corners: .Capsule,
         pad: ui.Insets.xy(6.0, 9.0),
     })
-    let grip_st = v.style(ui.Style {
-        color: .Some(p.muted),
-        font: mono_font(10.0),
-    })
     let icon_btn_st = v.style(ui.Style {
         hover_bg: .Some(p.elevated),
         radius: 6.0,
     })
-    let icon_lbl_st = v.style(ui.Style {
-        color: .Some(p.secondary),
-        hover_color: .Some(p.text),
-        inherit_hover: true,
-        font: ui_font(11.5, ui.FACE_SEMIBOLD),
-    })
 
-    v.col("gutter_rail", ui.Box { w: .Fixed { pt: 38.0 }, h: .Fill, align: .Center, justify: .SpaceBetween, pad: ui.Insets.xy(0.0, 12.0) }) { mut v =>
-        v.text("gutter_grip", "⋮⋮", grip_st)
-
+    v.col("gutter_rail", ui.Box { w: .Fixed { pt: 38.0 }, h: .Fill, align: .Center, justify: .Center, gap: 14.0 }) { mut v =>
         v.col("gutter_hl_pill", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center, style: pill_st }) { mut v =>
-            v.row("hl_clear", ui.Box { w: .Fixed { pt: 22.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center, style: icon_btn_st }) { mut v =>
+            v.row("hl_clear", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center, style: icon_btn_st }) { mut v =>
                 v.on_click(Msg.SetHighlight(""))
-                v.text("hl_u", "U", icon_lbl_st)
+                draw_icon_clear_hl(mut v, "hl_clear_ic", p.muted)
             }
             draw_swatch_dot(mut v, "dot_brass", "brass", p.dot_brass, active_hl, p)
             draw_swatch_dot(mut v, "dot_sage", "sage", p.dot_sage, active_hl, p)
@@ -948,19 +958,19 @@ priv fn draw_gutter_rail(s: AppState, p: Palette, mut v: ui.View<Msg>) {
             draw_swatch_dot(mut v, "dot_lavender", "lavender", p.dot_lavender, active_hl, p)
         }
 
-        // Lower group: Note + Copy + Promote to 3-Pane Workbench
+        // Lower group: Note + Copy + Promote to 3-Pane Workbench (crisp 1.5px vector icons)
         v.col("gutter_act_pill", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center, style: pill_st }) { mut v =>
             v.row("act_note", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center, style: icon_btn_st }) { mut v =>
                 v.on_click(Msg.FocusNoteEditor)
-                v.text("act_note_ic", "✎", icon_lbl_st)
+                draw_icon_note(mut v, "act_note_ic", p.secondary)
             }
             v.row("act_copy", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center, style: icon_btn_st }) { mut v =>
                 v.on_click(Msg.CopyActiveVerse)
-                v.text("act_copy_ic", "C", icon_lbl_st)
+                draw_icon_copy(mut v, "act_copy_ic", p.secondary)
             }
             v.row("act_wb", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center, style: icon_btn_st }) { mut v =>
                 v.on_click(Msg.SetLayout(.Workbench))
-                v.text("act_wb_ic", "III", icon_lbl_st)
+                draw_icon_workbench(mut v, "act_wb_ic", p.secondary)
             }
         }
     }
@@ -1074,6 +1084,8 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         .ResetFontSize => s.prose_size = 19.0,
         .ToggleVerseNums => s.show_vnums = !s.show_vnums,
         .ToggleProseFace => s.use_alt_serif = !s.use_alt_serif,
+        .SetProseFace(alt) => s.use_alt_serif = alt,
+        .ToggleLexiconExpand => s.lexicon_expanded = !s.lexicon_expanded,
         .SetTheme(th) => {
             s.theme = th
             s.toast = th.label()
@@ -1334,6 +1346,7 @@ pub fn main() -> u8 {
             prose_size: 19.0,
             show_vnums: true,
             use_alt_serif: false,
+            lexicon_expanded: false,
             palette_query: "",
             palette_hits: [],
             picker_filter: "",
