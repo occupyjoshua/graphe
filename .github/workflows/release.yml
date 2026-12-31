@@ -74,6 +74,7 @@ jobs:
 
       - name: Run pack-builder tests & build starter packs
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           python -m unittest discover -s pack-builder/tests -v
           python pack-builder/build_starter_packs.py --download
           python pack-builder/verify_pack.py --require-complete resources/bsb
@@ -81,6 +82,7 @@ jobs:
 
       - name: Check, lint, test, and build graphe.exe
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           blood check
           blood lint
           blood test
@@ -88,6 +90,7 @@ jobs:
 
       - name: Package portable Windows zip
         run: |
+          $PSNativeCommandUseErrorActionPreference = $true
           $ver = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "dev-$($env:GITHUB_SHA.Substring(0, 7))" }
           python packaging/package_release.py --target windows-x86_64 --version $ver --binary graphe.exe
 

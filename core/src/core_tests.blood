@@ -332,17 +332,28 @@ test "library discovers all 6 starter packs and resolves xrefs, interlinear, lex
         assert !logos.book_bars.is_empty()
         assert !logos.form_counts.is_empty()
 
-        // Multi-commentary packs: Calvin, Chrysostom, Early Church Fathers, Matthew Henry, JFB
+        // Multi-commentary packs: JFB (starter) + optional historical packs when installed
         let all_comm = load_all_commentaries(packs, jhn11)
+        let saw_jfb = false
         let saw_calvin = false
         let saw_chrysostom = false
         let saw_fathers = false
         for cm in all_comm {
+            if cm.pack_id == "jfb" { saw_jfb = true }
             if cm.pack_id == "calvin" { saw_calvin = true }
             if cm.pack_id == "chrysostom" { saw_chrysostom = true }
             if cm.pack_id == "church-fathers" { saw_fathers = true }
         }
-        assert saw_calvin && saw_chrysostom && saw_fathers
+        assert saw_jfb
+        if std.sys.Fs.exists("resources/calvin/pack.db") ?? false {
+            assert saw_calvin
+        }
+        if std.sys.Fs.exists("resources/chrysostom/pack.db") ?? false {
+            assert saw_chrysostom
+        }
+        if std.sys.Fs.exists("resources/church-fathers/pack.db") ?? false {
+            assert saw_fathers
+        }
 
         // Word study book filter (G3056 restricted to Gospel of John)
         let .Some(logos_jhn) = load_word_study(WordStudyQuery {
