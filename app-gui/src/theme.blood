@@ -704,29 +704,44 @@ pub fn seg_btn<Msg>(mut v: ui.View<Msg>, key: str, label: str, p: Palette, activ
     }
 }
 
-priv fn pick_font(rel: str, fallback: str) -> str needs { std.sys.Fs } {
-    let p1 = "resources/fonts/${rel}"
+priv fn pick_font(res_dir: str, rel: str, fallback: str) -> str needs { std.sys.Fs } {
+    if !res_dir.is_empty() {
+        let p0 = std.path.join(std.path.join(res_dir, "fonts"), rel)
+        if std.sys.Fs.exists(p0) ?? false { return p0 }
+    }
+    let p1 = std.path.join(std.path.join("resources", "fonts"), rel)
     if std.sys.Fs.exists(p1) ?? false { return p1 }
-    let p2 = "../resources/fonts/${rel}"
+    let p2 = std.path.join(std.path.join("..", std.path.join("resources", "fonts")), rel)
     if std.sys.Fs.exists(p2) ?? false { return p2 }
     fallback.clone()
 }
 
-pub fn register_editorial_fonts<WinId, Msg>(mut r: ui.app.Runner<WinId, Msg>) needs { std.sys.Fs, ui.WindowHost } {
-    let lit_reg = pick_font("Literata-Regular.ttf", "serif")
-    let lit_med = pick_font("Literata-Medium.ttf", lit_reg)
-    let lit_ita = pick_font("Literata-Italic.ttf", lit_reg)
-    let gar_reg = pick_font("EBGaramond-Regular.ttf", pick_font("EBGaramond-Variable.ttf", lit_reg))
-    let gar_med = pick_font("EBGaramond-Medium.ttf", gar_reg)
-    let gar_semi = pick_font("EBGaramond-SemiBold.ttf", gar_med)
-    let gar_ita = pick_font("EBGaramond-Italic.ttf", gar_reg)
-    let ui_reg = pick_font("Inter-Regular.ttf", "sans-serif")
-    let ui_med = pick_font("Inter-Medium.ttf", ui_reg)
-    let ui_semi = pick_font("Inter-SemiBold.ttf", ui_med)
-    let mono_reg = pick_font("JetBrainsMono-Regular.ttf", "monospace")
-    let mono_med = pick_font("JetBrainsMono-Medium.ttf", mono_reg)
-    let heb_reg = pick_font("NotoSerifHebrew-Regular.ttf", "/usr/share/fonts/noto/NotoSerifHebrew-Regular.ttf")
-    let heb_med = pick_font("NotoSerifHebrew-Medium.ttf", heb_reg)
+pub fn register_editorial_fonts<WinId, Msg>(mut r: ui.app.Runner<WinId, Msg>, res_dir: str) needs { std.sys.Fs, ui.WindowHost } {
+    let serif_fb = if std.os.windows() { "Georgia" } else { "serif" }
+    let ui_fb = if std.os.windows() { "Segoe UI" } else { "sans-serif" }
+    let mono_fb = if std.os.windows() { "Consolas" } else { "monospace" }
+    let heb_fb = if std.os.linux() {
+        "/usr/share/fonts/noto/NotoSerifHebrew-Regular.ttf"
+    } else if std.os.windows() {
+        "Times New Roman"
+    } else {
+        "serif"
+    }
+
+    let lit_reg = pick_font(res_dir, "Literata-Regular.ttf", serif_fb)
+    let lit_med = pick_font(res_dir, "Literata-Medium.ttf", lit_reg)
+    let lit_ita = pick_font(res_dir, "Literata-Italic.ttf", lit_reg)
+    let gar_reg = pick_font(res_dir, "EBGaramond-Regular.ttf", pick_font(res_dir, "EBGaramond-Variable.ttf", lit_reg))
+    let gar_med = pick_font(res_dir, "EBGaramond-Medium.ttf", gar_reg)
+    let gar_semi = pick_font(res_dir, "EBGaramond-SemiBold.ttf", gar_med)
+    let gar_ita = pick_font(res_dir, "EBGaramond-Italic.ttf", gar_reg)
+    let ui_reg = pick_font(res_dir, "Inter-Regular.ttf", ui_fb)
+    let ui_med = pick_font(res_dir, "Inter-Medium.ttf", ui_reg)
+    let ui_semi = pick_font(res_dir, "Inter-SemiBold.ttf", ui_med)
+    let mono_reg = pick_font(res_dir, "JetBrainsMono-Regular.ttf", mono_fb)
+    let mono_med = pick_font(res_dir, "JetBrainsMono-Medium.ttf", mono_reg)
+    let heb_reg = pick_font(res_dir, "NotoSerifHebrew-Regular.ttf", heb_fb)
+    let heb_med = pick_font(res_dir, "NotoSerifHebrew-Medium.ttf", heb_reg)
 
     r.font(FACE_SERIF, lit_reg, 0u8)
     r.font(FACE_SERIF_MED, lit_med, 0u8)

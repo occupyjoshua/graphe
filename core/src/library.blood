@@ -233,63 +233,75 @@ priv fn kind_sort_rank(kind: str) -> u32 {
 }
 
 pub fn discover_packs(resources_dir: str) -> Vec<PackEntry> needs { std.sys.Fs } {
+    discover_packs_in_dirs([resources_dir.clone()])
+}
+
+pub fn discover_packs_in_dirs(dirs: Vec<str>) -> Vec<PackEntry> needs { std.sys.Fs } {
     let out: Vec<PackEntry> = []
-    let entries = std.sys.Fs.list(resources_dir) ?? []
-    for entry in entries {
-        let folder = std.path.join(resources_dir, entry.name)
-        let manifest_path = std.path.join(folder, "manifest.toml")
-        let db_path = std.path.join(folder, "pack.db")
-        if !(std.sys.Fs.exists(manifest_path) ?? false) || !(std.sys.Fs.exists(db_path) ?? false) {
-            continue
-        }
-        let raw = std.sys.Fs.read_text(manifest_path) ?? ""
-        let id = entry.name.clone()
-        let kind = "unknown"
-        let name = entry.name.clone()
-        let short_name = entry.name.clone()
-        let license = ""
-        let direction = "ltr"
-        let attribution = ""
-        let version = ""
-        for line in raw.lines() {
-            let trimmed = line.trim()
-            if trimmed.is_empty() || trimmed.starts_with("#") { continue }
-            let eq = trimmed.find("=") ?? 999999u64
-            if eq >= trimmed.len() { continue }
-            let k = trimmed[0u64..eq].trim()
-            let v = unquote_toml_val(trimmed[eq + 1u64..trimmed.len()])
-            match k {
-                "id" => id = v,
-                "kind" => kind = v,
-                "name" => name = v,
-                "short_name" => short_name = v,
-                "license" => license = v,
-                "direction" => direction = v,
-                "attribution" => attribution = v,
-                "version" => version = v,
-                _ => {},
+    let seen = Map.new<str, bool>()
+    for resources_dir in dirs {
+        if resources_dir.is_empty() { continue }
+        let entries = std.sys.Fs.list(resources_dir) ?? []
+        for entry in entries {
+            let folder = std.path.join(resources_dir, entry.name)
+            let manifest_path = std.path.join(folder, "manifest.toml")
+            let db_path = std.path.join(folder, "pack.db")
+            if !(std.sys.Fs.exists(manifest_path) ?? false) || !(std.sys.Fs.exists(db_path) ?? false) {
+                continue
             }
+            let raw = std.sys.Fs.read_text(manifest_path) ?? ""
+            let id = entry.name.clone()
+            let kind = "unknown"
+            let name = entry.name.clone()
+            let short_name = entry.name.clone()
+            let license = ""
+            let direction = "ltr"
+            let attribution = ""
+            let version = ""
+            for line in raw.lines() {
+                let trimmed = line.trim()
+                if trimmed.is_empty() || trimmed.starts_with("#") { continue }
+                let eq = trimmed.find("=") ?? 999999u64
+                if eq >= trimmed.len() { continue }
+                let k = trimmed[0u64..eq].trim()
+                let v = unquote_toml_val(trimmed[eq + 1u64..trimmed.len()])
+                match k {
+                    "id" => id = v,
+                    "kind" => kind = v,
+                    "name" => name = v,
+                    "short_name" => short_name = v,
+                    "license" => license = v,
+                    "direction" => direction = v,
+                    "attribution" => attribution = v,
+                    "version" => version = v,
+                    _ => {},
+                }
+            }
+            if seen.lookup(id) ?? false {
+                continue
+            }
+            seen.insert(id.clone(), true)
+            let size_bytes = match try std.sys.Fs.stat(db_path) {
+                .Ok(st) => st.len,
+                .Err(_) => 0u64,
+            }
+            let size_label = format_size_bytes(size_bytes)
+            out.push(PackEntry {
+                id,
+                kind,
+                name,
+                short_name,
+                license,
+                direction,
+                attribution,
+                version,
+                db_path,
+                manifest_path,
+                size_bytes,
+                size_label,
+                mounted: true,
+            })
         }
-        let size_bytes = match try std.sys.Fs.stat(db_path) {
-            .Ok(st) => st.len,
-            .Err(_) => 0u64,
-        }
-        let size_label = format_size_bytes(size_bytes)
-        out.push(PackEntry {
-            id,
-            kind,
-            name,
-            short_name,
-            license,
-            direction,
-            attribution,
-            version,
-            db_path,
-            manifest_path,
-            size_bytes,
-            size_label,
-            mounted: true,
-        })
     }
     // Sort deterministically by kind rank, then curated sub-rank, then alphabetical by id
     let sorted: Vec<PackEntry> = []

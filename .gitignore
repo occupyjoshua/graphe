@@ -13,10 +13,12 @@ pack-builder/.cache/
 # Compiled binaries & Blood build artifacts
 /bin/
 /build/
+/dist/
 /target/
 *.o
 *.a
 *.so
+*.exe
 .blood-cache/
 .toolchain/
 app-gui/graphe

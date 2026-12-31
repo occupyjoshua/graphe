@@ -2,7 +2,7 @@
 
 - **Target:** Personal-use offline Bible study desktop app (and for pastor friends).
 - **Host:** `omarchy` (laptop), `/home/joshy/Projects/occupy/graphe`
-- **Milestone:** **Continuous Multi-Chapter Stream, Customizable Link Set A, 10 Offline Resource Packs, Word Study Usage Overview, and Full Hebrew/WLC Typography Verified**
+- **Milestone:** **Cross-Platform Deployment Ready (Windows/Linux GitHub Actions CI, Portable Bundler, Relocatable Paths, Native Clipboard/Copy) + Top-Bar Current Verse & Hairline Cleanup Verified**
 
 ## Current State (Verified)
 1. **Offline Resource Packs (`pack-builder/` -> `resources/*/pack.db`):**

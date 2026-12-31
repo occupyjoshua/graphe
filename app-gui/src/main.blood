@@ -121,6 +121,7 @@ pub enum Msg {
 
 pub struct AppState {
     resources_dir: str
+    user_packs_dir: str
     primary_pack_id: str
     secondary_pack_id: str
     db_path: str
@@ -219,6 +220,7 @@ pub struct AppState {
     highlight_filter: str
     all_highlights: Vec<graphe_core.HighlightEntry>
     toast: str
+    pending_clipboard: str
     hover_tip_text: str
     hover_tip_x: f32
     hover_tip_y: f32
@@ -237,6 +239,18 @@ pub fn format_vid_ref(vid: i64) -> str {
         .Some(b) => "${b.name} ${dec.chapter}:${dec.verse}",
         .None => "Chapter ${dec.chapter}:${dec.verse}",
     }
+}
+
+pub fn current_verse_crumb(s: AppState) -> str {
+    let vid = if s.scrolled_vid > 0i64 {
+        s.scrolled_vid
+    } else if s.active_vid > 0i64 {
+        s.active_vid
+    } else {
+        let v = if s.scrolled_verse > 0u32 { s.scrolled_verse } else { s.active_verse ?? 1u32 }
+        graphe_core.encode_verse_id(s.book_id, s.chapter, v)
+    }
+    format_vid_ref(vid)
 }
 
 pub fn active_verse_id(s: AppState) -> i64 {
@@ -739,6 +753,11 @@ priv fn load_chapter_into(
     anchor_verse: Option<u32>,
     range_end: Option<u32>,
 ) needs { std.sys.Fs } {
+    if s.db_path.is_empty() {
+        s.verses = []
+        s.secondary_verses = []
+        return
+    }
     try {
         let vs = graphe_core.load_chapter(s.db_path, book_id, chapter)?
         s.book_id = book_id
@@ -985,39 +1004,49 @@ priv fn active_highlight_color(s: AppState) -> str {
 
 priv fn strip_trailing_slashes(s: str) -> str {
     let end = s.len()
-    while end > 1u64 && s.byte(end - 1u64) == 47u8 {
+    while end > 1u64 && (s.byte(end - 1u64) == 47u8 || s.byte(end - 1u64) == 92u8) {
+        if end == 3u64 && s.byte(1u64) == 58u8 {
+            break
+        }
         end = end - 1u64
     }
     s[0u64..end].clone()
 }
 
-priv fn exit_ok(move out_opt: Option<std.sys.Output>) -> bool {
-    match move out_opt {
-        .Some(out) => {
-            if out.timed_out { return false }
-            match out.status {
-                .Code { code } => code == 0u8,
-                _ => false,
-            }
-        },
-        .None => false,
+priv fn copy_dir_recursive(src: str, dst: str, depth: u32) -> bool needs { std.sys.Fs } {
+    if depth > 16u32 {
+        return false
     }
+    let mk_res = try std.sys.Fs.make_dir_all(dst)
+    if mk_res is .Err(_) {
+        return false
+    }
+    let entries = match try std.sys.Fs.list(src) {
+        .Ok(es) => move es,
+        .Err(_) => return false,
+    }
+    for entry in entries {
+        let src_child = std.path.join(src, entry.name)
+        let dst_child = std.path.join(dst, entry.name)
+        match entry.kind {
+            .Dir => {
+                if !copy_dir_recursive(src_child, dst_child, depth + 1u32) {
+                    return false
+                }
+            },
+            .File => {
+                let cp_res = try std.sys.Fs.copy_file(src_child, dst_child)
+                if cp_res is .Err(_) {
+                    return false
+                }
+            },
+            _ => {},
+        }
+    }
+    true
 }
 
-priv fn copy_to_clipboard(text: str) -> bool needs { std.sys.Process } {
-    let cmd = std.sys.Command {
-        program: "wl-copy",
-        args: [text.clone()],
-        cwd: "",
-        stdout: std.sys.Stream.Null,
-        stderr: std.sys.Stream.Null,
-        timeout_ns: 2000000000u64,
-    }
-    let out: Option<std.sys.Output> = try std.sys.Process.run(cmd)
-    exit_ok(move out)
-}
-
-priv fn copy_pack_folder(src_dir: str, resources_dir: str) -> Result<str, str> needs { std.sys.Fs, std.sys.Process } {
+priv fn copy_pack_folder(src_dir: str, dst_root: str) -> Result<str, str> needs { std.sys.Fs } {
     let src = strip_trailing_slashes(src_dir.trim())
     if src.is_empty() { return .Err("Enter a pack folder path") }
     let manifest = std.path.join(src, "manifest.toml")
@@ -1029,23 +1058,29 @@ priv fn copy_pack_folder(src_dir: str, resources_dir: str) -> Result<str, str> n
     if base.is_empty() || base == "." || base == ".." {
         return .Err("Invalid pack folder name")
     }
-    let dst = std.path.join(resources_dir, base)
+    let dst = std.path.join(dst_root, base)
     if src == dst {
         return .Ok(base)
     }
     if std.sys.Fs.exists(dst) ?? false {
         return .Err("Pack '${base}' already exists")
     }
-    let cmd = std.sys.Command {
-        program: "cp",
-        args: ["-r", src.clone(), dst.clone()],
-        cwd: "",
-        stdout: std.sys.Stream.Null,
-        stderr: std.sys.Stream.Null,
-        timeout_ns: 15000000000u64,
+    if copy_dir_recursive(src, dst, 0u32) {
+        .Ok(base)
+    } else {
+        match try std.sys.Fs.remove_tree(dst) {
+            .Ok(_) => .Err("Copy failed"),
+            .Err(_) => .Err("Copy failed (partial folder may remain)"),
+        }
     }
-    let out: Option<std.sys.Output> = try std.sys.Process.run(cmd)
-    if exit_ok(move out) { .Ok(base) } else { .Err("Copy failed") }
+}
+
+priv fn discover_all_packs(resources_dir: str, user_packs_dir: str) -> Vec<graphe_core.PackEntry> needs { std.sys.Fs } {
+    if !user_packs_dir.is_empty() && user_packs_dir != resources_dir {
+        graphe_core.discover_packs_in_dirs([user_packs_dir.clone(), resources_dir.clone()])
+    } else {
+        graphe_core.discover_packs(resources_dir)
+    }
 }
 
 pub fn attach_tooltip(mut v: ui.View<Msg>, label: str) {
@@ -1219,7 +1254,7 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
 
                     v.row("crumb_btn", ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center, style: crumb_btn_st }) { mut v =>
                         v.on_click(Msg.OpenBookPicker)
-                        v.text("crumb", chapter_crumb(s.book_id, s.chapter), crumb_lbl_st)
+                        v.text("crumb", current_verse_crumb(s), crumb_lbl_st)
                         draw_icon_chevron_down(mut v, "crumb_chev", p.muted)
                     }
                     attach_tooltip(mut v, "Book picker (Ctrl+G)")
@@ -1296,7 +1331,7 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
 
                 v.row("crumb_btn", ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center, style: crumb_btn_st }) { mut v =>
                     v.on_click(Msg.OpenBookPicker)
-                    v.text("crumb", chapter_crumb(s.book_id, s.chapter), crumb_lbl_st)
+                    v.text("crumb", current_verse_crumb(s), crumb_lbl_st)
                     draw_icon_chevron_down(mut v, "crumb_chev", p.muted)
                 }
                 attach_tooltip(mut v, "Book picker (Ctrl+G)")
@@ -1983,7 +2018,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         radius: 0.0,
         pad: ui.Insets.xy(4.0, 2.5),
     })
-    let anchor_ul_st = v.style(ui.Style { bg: .Some(p.brass_underline) })
+    let anchor_bar_st = v.style(ui.Style { bg: .Some(p.brass_underline) })
     let blood_bar_st = v.style(ui.Style { bg: .Some(p.rubric) })
 
     let pad_x = match s.layout {
@@ -2019,6 +2054,21 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
             }
 
             v.stack("reader_body_stack", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                if s.verses.is_empty() {
+                    let emp_title_st = v.style(ui.Style {
+                        color: .Some(p.text),
+                        font: ui_font(15.0, ui.FACE_SEMIBOLD),
+                    })
+                    let emp_body_st = v.style(ui.Style {
+                        color: .Some(p.secondary),
+                        font: ui_font(13.0, ui.FACE_REGULAR),
+                    })
+                    v.col("reader_empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0, pad: ui.Insets.all(28.0) }) { mut v =>
+                        v.text("reader_empty_t", "No Bible packs loaded", emp_title_st)
+                        v.text("reader_empty_b", "Open Pack library to import a pack folder or place starter packs in resources.", emp_body_st)
+                        ghost_btn(mut v, "reader_empty_btn", "Open pack library", p, true, Msg.OpenPackLibrary)
+                    }
+                } else {
                 // Clip scrolling prose strictly inside the manuscript frame;
                 // intercept wheel events AFTER closing reader_wheel_wrap (on_input_masked targets v.last_closed!)
                 v.col("reader_wheel_wrap", ui.Box { w: .Fill, h: .Fill, style: clip_wrap_st }) { mut v =>
@@ -2117,6 +2167,12 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                                 v.rect("vbar_${verse.verse_id}", ui.Box { w: .Fixed { pt: 2.5 }, h: .Fixed { pt: bar_h }, style: blood_bar_st })
                                             } else {
                                                 v.rect("vbar_sp_${verse.verse_id}", ui.Box { w: .Fixed { pt: 2.5 }, h: .Fixed { pt: 1.0 } })
+                                            }
+                                        } else {
+                                            if anchored && !(s.layout is .Focus) {
+                                                v.rect("vbar_${verse.verse_id}", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fixed { pt: 20.0 }, style: anchor_bar_st })
+                                            } else {
+                                                v.rect("vbar_sp_${verse.verse_id}", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fixed { pt: 1.0 } })
                                             }
                                         }
                                         if verse.verse == 1u32 {
@@ -2217,12 +2273,6 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                             }
                                         }
                                     }
-
-                                    if anchored && !(s.theme is .Blood) {
-                                        v.row("vul_pad_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: 26.0, top: 3.0, right: 0.0, bottom: 0.0 } }) { mut v =>
-                                            v.rect("vul_${verse.verse_id}", ui.Box { w: .Fill, h: .Fixed { pt: 1.0 }, style: anchor_ul_st })
-                                        }
-                                    }
                                 }
                             }
 
@@ -2272,6 +2322,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                         _ => .Pass,
                     }
                 })
+                }
 
                 if s.layout is .Workbench && s.pane1_menu_open {
                     draw_pane_trans_dropdown(s, false, p, mut v)
@@ -2731,7 +2782,7 @@ priv fn apply_note_insert(mut s: AppState, txt: str) {
     s.note_caret = pos + txt.len()
 }
 
-priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs, std.sys.Process } {
+priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs } {
     match move msg {
         .SetLayout(lay) => {
             s.layout = lay
@@ -3213,8 +3264,8 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             let vref = format_vid_ref(vid)
             let txt = verse_text_by_id(s, vid)
             if !txt.is_empty() {
-                let payload = "${vref} (${s.pack_short}) — ${txt}"
-                s.toast = if copy_to_clipboard(payload) { "Copied ${vref}" } else { "Copy failed" }
+                s.pending_clipboard = "${vref} (${s.pack_short}) — ${txt}"
+                s.toast = "Copied ${vref}"
             }
         },
         .FocusNoteEditor => {
@@ -3558,7 +3609,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             persist_workspace(mut s)
         },
         .RescanPacks => {
-            let fresh = graphe_core.discover_packs(s.resources_dir)
+            let fresh = discover_all_packs(s.resources_dir, s.user_packs_dir)
             // Preserve current mount states by id
             for fpk in mut fresh {
                 for old in s.packs {
@@ -3583,11 +3634,12 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         },
         .PackImportInput(txt) => s.pack_import_path = move txt,
         .ImportPackFolder => {
-            match copy_pack_folder(s.pack_import_path, s.resources_dir) {
+            let target_dir = if !s.user_packs_dir.is_empty() { s.user_packs_dir.clone() } else { s.resources_dir.clone() }
+            match copy_pack_folder(s.pack_import_path, target_dir) {
                 .Ok(folder) => {
                     s.pack_import_open = false
                     s.pack_import_path = ""
-                    let fresh = graphe_core.discover_packs(s.resources_dir)
+                    let fresh = discover_all_packs(s.resources_dir, s.user_packs_dir)
                     for fpk in mut fresh {
                         for old in s.packs {
                             if old.id == fpk.id {
@@ -3644,24 +3696,108 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
     }
 }
 
-priv fn resolve_resources_dir() -> str needs { std.sys.Fs } {
-    if std.sys.Fs.exists("resources/bsb/pack.db") ?? false {
-        return "resources"
+priv fn resolve_exe_dir(args: Vec<str>) -> str needs { std.sys.Fs } {
+    if std.os.linux() {
+        let link_res = try std.sys.Fs.read_link("/proc/self/exe")
+        if link_res is .Ok(exe_link) {
+            let p = std.path.parent(exe_link) ?? ""
+            if !p.is_empty() { return p }
+        }
     }
-    if std.sys.Fs.exists("../resources/bsb/pack.db") ?? false {
-        return "../resources"
+    if !args.is_empty() {
+        let raw = args[0u64]
+        let resolved = match try std.sys.Fs.resolve(raw) {
+            .Ok(r) => r,
+            .Err(_) => raw.clone(),
+        }
+        let p = std.path.parent(resolved) ?? ""
+        if !p.is_empty() { return p }
     }
-    "resources"
+    ""
 }
 
-priv fn resolve_user_db_path() -> str needs { std.sys.Fs } {
+priv fn dir_has_resources(dir: str) -> bool needs { std.sys.Fs } {
+    if dir.is_empty() { return false }
+    if std.sys.Fs.exists(std.path.join(dir, "fonts")) ?? false { return true }
+    if std.sys.Fs.exists(std.path.join(std.path.join(dir, "bsb"), "pack.db")) ?? false { return true }
+    if std.sys.Fs.exists(std.path.join(dir, "README.md")) ?? false { return true }
+    let packs = graphe_core.discover_packs(dir)
+    !packs.is_empty()
+}
+
+priv fn resolve_resources_dir(cli_override: str, exe_dir: str) -> str needs { std.sys.Fs } {
+    if !cli_override.is_empty() {
+        return cli_override.clone()
+    }
+    if !exe_dir.is_empty() {
+        let beside = std.path.join(exe_dir, "resources")
+        if dir_has_resources(beside) { return beside }
+    }
+    if dir_has_resources("resources") {
+        return "resources"
+    }
+    if dir_has_resources("../resources") {
+        return "../resources"
+    }
+    if !exe_dir.is_empty() && !std.os.windows() {
+        let shared = std.path.join(exe_dir, "../share/graphe/resources")
+        if dir_has_resources(shared) { return shared }
+    }
+    if !exe_dir.is_empty() {
+        std.path.join(exe_dir, "resources")
+    } else {
+        "resources"
+    }
+}
+
+priv fn os_user_data_dir() -> str needs { std.sys.Env } {
+    if std.os.windows() {
+        if std.sys.Env.var_non_empty("APPDATA") is .Some(ad) {
+            return std.path.join(ad, "Graphe")
+        }
+        if std.sys.Env.var_non_empty("LOCALAPPDATA") is .Some(lad) {
+            return std.path.join(lad, "Graphe")
+        }
+        if std.sys.Env.var_non_empty("USERPROFILE") is .Some(up) {
+            return std.path.join(up, ".graphe")
+        }
+        return "user"
+    }
+    if std.os.macos() {
+        if std.sys.Env.var_non_empty("HOME") is .Some(home) {
+            return std.path.join(home, "Library/Application Support/Graphe")
+        }
+        return "user"
+    }
+    if std.sys.Env.var_non_empty("XDG_DATA_HOME") is .Some(xdg) {
+        return std.path.join(xdg, "graphe")
+    }
+    if std.sys.Env.var_non_empty("HOME") is .Some(home) {
+        return std.path.join(home, ".local/share/graphe")
+    }
+    "user"
+}
+
+priv fn resolve_data_dirs(cli_data_dir: str, res_dir: str, exe_dir: str) -> (str, str) needs { std.sys.Env, std.sys.Fs } {
+    if !cli_data_dir.is_empty() {
+        return (std.path.join(cli_data_dir, "notes.db"), std.path.join(cli_data_dir, "packs"))
+    }
+    // Repo dev mode or explicit portable bundle next to executable
     if std.sys.Fs.exists("user/schema.sql") ?? false {
-        return "user/notes.db"
+        return ("user/notes.db", res_dir.clone())
     }
     if std.sys.Fs.exists("../user/schema.sql") ?? false {
-        return "../user/notes.db"
+        return ("../user/notes.db", res_dir.clone())
     }
-    "user/notes.db"
+    if !exe_dir.is_empty() {
+        let port_marker = std.path.join(exe_dir, "graphe.portable")
+        let exe_user = std.path.join(exe_dir, "user")
+        if (std.sys.Fs.exists(port_marker) ?? false) || (std.sys.Fs.exists(exe_user) ?? false) {
+            return (std.path.join(exe_user, "notes.db"), res_dir.clone())
+        }
+    }
+    let data_root = os_user_data_dir()
+    (std.path.join(data_root, "notes.db"), std.path.join(data_root, "packs"))
 }
 
 priv fn find_pack_db(packs: Vec<graphe_core.PackEntry>, id: str, fallback: str) -> str {
@@ -3675,11 +3811,27 @@ priv fn find_pack_db(packs: Vec<graphe_core.PackEntry>, id: str, fallback: str) 
 
 pub fn main() -> u8 {
     provide { std.sys.Host, ui.WindowHost } {
-        let res_dir = resolve_resources_dir()
-        let user_db_path = resolve_user_db_path()
+        let args = std.os.args()
+        let cli_res_dir = ""
+        let cli_data_dir = ""
+        let pre_i: u64 = 0u64
+        while pre_i < args.len() {
+            if args[pre_i] == "--resources-dir" && pre_i + 1u64 < args.len() {
+                cli_res_dir = args[pre_i + 1u64].clone()
+                pre_i = pre_i + 2u64
+            } else if args[pre_i] == "--data-dir" && pre_i + 1u64 < args.len() {
+                cli_data_dir = args[pre_i + 1u64].clone()
+                pre_i = pre_i + 2u64
+            } else {
+                pre_i = pre_i + 1u64
+            }
+        }
+        let exe_dir = resolve_exe_dir(args)
+        let res_dir = resolve_resources_dir(cli_res_dir, exe_dir)
+        let (user_db_path, user_packs_dir) = resolve_data_dirs(cli_data_dir, res_dir, exe_dir)
         let prefs = graphe_core.load_workspace_prefs(user_db_path)
 
-        let packs = graphe_core.discover_packs(res_dir)
+        let packs = discover_all_packs(res_dir, user_packs_dir)
         // Restore persisted unmount toggles
         if !prefs.unmounted_packs.is_empty() {
             for uid in prefs.unmounted_packs.split(",") {
@@ -3704,7 +3856,8 @@ pub fn main() -> u8 {
         let init_active_v: Option<u32> = if prefs.active_verse > 0u32 { .Some(prefs.active_verse) } else { .None }
 
         let state = AppState {
-            resources_dir: res_dir,
+            resources_dir: res_dir.clone(),
+            user_packs_dir: user_packs_dir.clone(),
             primary_pack_id: prefs.primary_pack,
             secondary_pack_id: prefs.secondary_pack,
             db_path: "",
@@ -3796,13 +3949,13 @@ pub fn main() -> u8 {
             highlight_filter: "all",
             all_highlights: [],
             toast: "",
+            pending_clipboard: "",
             hover_tip_text: "",
             hover_tip_x: 0.0,
             hover_tip_y: 0.0,
         }
         sync_pack_paths(mut state)
 
-        let args = std.os.args()
         let cli_jump = ""
         let start_search = ""
         let start_strongs = ""
@@ -3894,14 +4047,25 @@ pub fn main() -> u8 {
 
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
-        register_editorial_fonts(mut r)
+        register_editorial_fonts(mut r, res_dir)
 
         while r.next(
             mut state,
             { _s, mut sh => sh.window(ui.app.MAIN, "Graphe", 1320.0, 840.0) },
             draw,
             { mut s, move msg, mut cmds => on(mut s, move msg, mut cmds) },
-        ) {}
+        ) {
+            if !state.pending_clipboard.is_empty() {
+                let txt = state.pending_clipboard.clone()
+                state.pending_clipboard = ""
+                let host = r.window_handle(ui.app.MAIN)
+                if host != 0u64 {
+                    if !ui.engine.host_clipboard_write(host, txt) {
+                        state.toast = "Copy failed"
+                    }
+                }
+            }
+        }
         0u8
     }
 }
@@ -3910,7 +4074,7 @@ priv fn test_draw(st: AppState, mut v: ui.View<Msg>) {
     draw(ui.app.MAIN, st, mut v)
 }
 
-priv fn test_on(mut st: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { std.sys.Fs, std.sys.Process } {
+priv fn test_on(mut st: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { std.sys.Fs } {
     let c = move cmds
     on(mut st, move msg, mut c)
     move c
@@ -3924,6 +4088,7 @@ test "live Scene verifies Wheel scroll, keyboard scroll, and Ctrl+K shortcut" {
         let packs = graphe_core.discover_packs("resources")
         let s = AppState {
             resources_dir: "resources",
+            user_packs_dir: "resources",
             primary_pack_id: "bsb",
             secondary_pack_id: "kjv",
             db_path: "",
@@ -4015,6 +4180,7 @@ test "live Scene verifies Wheel scroll, keyboard scroll, and Ctrl+K shortcut" {
             highlight_filter: "all",
             all_highlights: [],
             toast: "",
+            pending_clipboard: "",
             hover_tip_text: "",
             hover_tip_x: 0.0,
             hover_tip_y: 0.0,
@@ -4065,6 +4231,7 @@ priv fn make_test_state(user_db: str) -> AppState needs { std.sys.Fs } {
     let packs = graphe_core.discover_packs("resources")
     let s = AppState {
         resources_dir: "resources",
+        user_packs_dir: "resources",
         primary_pack_id: "bsb",
         secondary_pack_id: "kjv",
         db_path: "",
@@ -4156,6 +4323,7 @@ priv fn make_test_state(user_db: str) -> AppState needs { std.sys.Fs } {
         highlight_filter: "all",
         all_highlights: [],
         toast: "",
+        pending_clipboard: "",
         hover_tip_text: "",
         hover_tip_x: 0.0,
         hover_tip_y: 0.0,
@@ -4431,5 +4599,38 @@ test "audit UI regressions: modal click bubbling, slash in import, note editor k
         on(mut s, Msg.ScrollReader { dy: 60.0, precise: true, fast: false, has_bounds: true, min_top: -4000.0, max_top: 0.0, pane: 2u8 }, mut c_ws)
         assert s.scroll_top_pt == p1_before
         assert s.pane2_scroll_top_pt < p1_before
+
+        // 15. Top bar breadcrumb shows current verse and updates on jump, click, scroll, and chapter step
+        load_chapter_into(mut s, 43u32, 1u32, .Some(1u32), .Some(1u32))
+        assert current_verse_crumb(s) == "John 1:1"
+        on(mut s, Msg.SelectVerse(graphe_core.encode_verse_id(43u32, 1u32, 14u32)), mut c_ws)
+        assert current_verse_crumb(s) == "John 1:14"
+        on(mut s, Msg.ScrollReader { dy: 600.0, precise: true, fast: false, has_bounds: true, min_top: -4000.0, max_top: 0.0, pane: 1u8 }, mut c_ws)
+        assert current_verse_crumb(s) == format_vid_ref(s.scrolled_vid)
+        load_chapter_into(mut s, 43u32, 1u32, .Some(51u32), .Some(51u32))
+        assert current_verse_crumb(s) == "John 1:51"
+        on(mut s, Msg.StepVerse(1i32), mut c_ws)
+        assert current_verse_crumb(s) == "John 2:1"
+
+        // 16. Pure-Blood pack copy & cross-platform clipboard queuing (no wl-copy or cp -r)
+        let src_pack = tmp.join("sample-pack")?
+        let dst_root = tmp.join("user-packs")?
+        std.sys.Fs.make_dir_all(src_pack)?
+        std.sys.write_text(std.path.join(src_pack, "manifest.toml"), "id = \"sample-pack\"\nkind = \"commentary\"\nname = \"Sample\"\n")?
+        std.sys.write_text(std.path.join(src_pack, "pack.db"), "stub")?
+        match copy_pack_folder(src_pack, dst_root) {
+            .Ok(name) => assert name == "sample-pack",
+            .Err(_) => assert false,
+        }
+        assert std.sys.Fs.exists(std.path.join(std.path.join(dst_root, "sample-pack"), "manifest.toml")) ?? false
+        assert std.sys.Fs.exists(std.path.join(std.path.join(dst_root, "sample-pack"), "pack.db")) ?? false
+        let multi = discover_all_packs("resources", dst_root)
+        let saw_sample = false
+        for pk in multi {
+            if pk.id == "sample-pack" { saw_sample = true }
+        }
+        assert saw_sample
+        on(mut s, Msg.CopyActiveVerse, mut c_ws)
+        assert !s.pending_clipboard.is_empty()
     }
 }
