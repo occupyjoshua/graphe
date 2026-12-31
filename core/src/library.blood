@@ -7,6 +7,7 @@ pub struct PackEntry {
     pub name: str
     pub short_name: str
     pub license: str
+    pub direction: str
     pub attribution: str
     pub version: str
     pub db_path: str
@@ -60,6 +61,21 @@ pub struct FreqBar {
 }
 
 @derive(Eq, Show)
+pub struct BookFreqBar {
+    pub book_id: u32
+    pub book_name: str
+    pub count: i64
+    pub pct: u32
+}
+
+@derive(Eq, Show)
+pub struct WordFormCount {
+    pub original: str
+    pub morph: str
+    pub count: i64
+}
+
+@derive(Eq, Show)
 pub struct WordOccurrence {
     pub verse_id: i64
     pub book_id: u32
@@ -80,6 +96,8 @@ pub struct WordStudy {
     pub definition: str
     pub total_count: i64
     pub freq_bars: Vec<FreqBar>
+    pub book_bars: Vec<BookFreqBar>
+    pub form_counts: Vec<WordFormCount>
     pub occurrences: Vec<WordOccurrence>
     pub has_more_occ: bool
 }
@@ -94,6 +112,8 @@ pub struct ParallelRow {
 
 @derive(Eq, Show)
 pub struct CommentaryEntry {
+    pub pack_id: str
+    pub pack_short: str
     pub author: str
     pub ref_label: str
     pub body: str
@@ -188,6 +208,19 @@ priv fn unquote_toml_val(raw: str) -> str {
     t
 }
 
+priv fn pack_sub_rank(id: str) -> u32 {
+    match id {
+        "bsb" => 1u32,
+        "kjv" => 2u32,
+        "calvin" => 1u32,
+        "chrysostom" => 2u32,
+        "church-fathers" => 3u32,
+        "matthew-henry" => 4u32,
+        "jfb" => 5u32,
+        _ => 9u32,
+    }
+}
+
 priv fn kind_sort_rank(kind: str) -> u32 {
     match kind {
         "bible" => 1u32,
@@ -215,6 +248,7 @@ pub fn discover_packs(resources_dir: str) -> Vec<PackEntry> needs { std.sys.Fs }
         let name = entry.name.clone()
         let short_name = entry.name.clone()
         let license = ""
+        let direction = "ltr"
         let attribution = ""
         let version = ""
         for line in raw.lines() {
@@ -230,6 +264,7 @@ pub fn discover_packs(resources_dir: str) -> Vec<PackEntry> needs { std.sys.Fs }
                 "name" => name = v,
                 "short_name" => short_name = v,
                 "license" => license = v,
+                "direction" => direction = v,
                 "attribution" => attribution = v,
                 "version" => version = v,
                 _ => {},
@@ -246,6 +281,7 @@ pub fn discover_packs(resources_dir: str) -> Vec<PackEntry> needs { std.sys.Fs }
             name,
             short_name,
             license,
+            direction,
             attribution,
             version,
             db_path,
@@ -255,16 +291,29 @@ pub fn discover_packs(resources_dir: str) -> Vec<PackEntry> needs { std.sys.Fs }
             mounted: true,
         })
     }
-    // Sort deterministically by kind rank, with BSB before KJV
+    // Sort deterministically by kind rank, then curated sub-rank, then alphabetical by id
     let sorted: Vec<PackEntry> = []
     for rank in 1u32..=9u32 {
-        for p in out {
-            if kind_sort_rank(p.kind) == rank && p.id == "bsb" {
-                sorted.push(p.clone())
+        for sub in 1u32..=9u32 {
+            let group: Vec<PackEntry> = []
+            for p in out {
+                if kind_sort_rank(p.kind) == rank && pack_sub_rank(p.id) == sub {
+                    group.push(p.clone())
+                }
             }
-        }
-        for p in out {
-            if kind_sort_rank(p.kind) == rank && p.id != "bsb" {
+            let gn = group.len()
+            let gi: u64 = 1u64
+            while gi < gn {
+                let cur = group[gi].clone()
+                let gj = gi
+                while gj > 0u64 && group[gj - 1u64].id > cur.id {
+                    group[gj] = group[gj - 1u64].clone()
+                    gj = gj - 1u64
+                }
+                group[gj] = move cur
+                gi = gi + 1u64
+            }
+            for p in group {
                 sorted.push(p.clone())
             }
         }
@@ -306,7 +355,7 @@ pub fn search_lexicon_translit(lex_db_path: str, query: str, limit: i64) -> Vec<
     let pat_exact = q.clone()
     let pat_pre = "${q}%"
     // Also build a dotted/fuzzy pattern like "c%h%e%s%e%d%"? Better: build "%q%" and normalized translit in SQL!
-    let norm_expr = "lower(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(translit, '.', ''), '''', ''), '-', ''), 'ē', 'e'), 'ō', 'o'), 'ā', 'a'), 'ī', 'i'), 'ū', 'u'), 'é', 'e'), 'á', 'a'))"
+    let norm_expr = "lower(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(replace(translit, '.', ''), '''', ''), '᾽', ''), '-', ''), 'ē', 'e'), 'Ē', 'e'), 'ō', 'o'), 'Ō', 'o'), 'ā', 'a'), 'ī', 'i'), 'ū', 'u'), 'é', 'e'), 'á', 'a'))"
     let sql = "SELECT strongs, lang, lemma, translit, short_gloss FROM entries WHERE ${norm_expr} = ? OR ${norm_expr} LIKE ? ORDER BY CASE WHEN ${norm_expr} = ? THEN 0 ELSE 1 END, length(strongs) ASC, strongs ASC LIMIT ?"
     let qres = try db.query_params(
         sql,
@@ -393,12 +442,94 @@ priv fn phrase_contains_word(phrase: str, target_norm: str) -> bool {
     if target_norm.is_empty() || phrase.is_empty() {
         return false
     }
-    for part in phrase.split(" ") {
+    let spaced = phrase.replace("—", " ").replace("–", " ").replace("-", " ")
+    for part in spaced.split(" ") {
         if normalize_eng_word(part) == target_norm {
             return true
         }
     }
     false
+}
+
+priv fn split_em_dash_token(raw: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let n = raw.len()
+    let start: u64 = 0u64
+    let i: u64 = 0u64
+    while i < n {
+        let is_dash = i + 2u64 < n
+            && raw.byte(i) == 0xe2u8
+            && raw.byte(i + 1u64) == 0x80u8
+            && (raw.byte(i + 2u64) == 0x94u8 || raw.byte(i + 2u64) == 0x93u8)
+        if is_dash && i > start && i + 3u64 < n {
+            let left = raw[start..i + 3u64].trim()
+            if !left.is_empty() {
+                out.push(move left)
+            }
+            start = i + 3u64
+            i = start
+            continue
+        }
+        i = i + 1u64
+    }
+    if start < n {
+        let tail = raw[start..n].trim()
+        if !tail.is_empty() {
+            out.push(move tail)
+        }
+    }
+    out
+}
+
+priv fn is_ascii_trim_punct(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8
+        || b == 34u8 || b == 39u8 || b == 46u8 || b == 44u8
+        || b == 59u8 || b == 58u8 || b == 33u8 || b == 63u8
+        || b == 40u8 || b == 41u8 || b == 91u8 || b == 93u8
+        || b == 45u8
+}
+
+priv fn trim_outer_gloss_punct(s: str) -> str {
+    let cleaned = s.replace("“", " ").replace("”", " ").replace("‘", " ").replace("’", " ").replace("—", " ").replace("–", " ")
+    let n = cleaned.len()
+    let lo: u64 = 0u64
+    while lo < n && is_ascii_trim_punct(cleaned.byte(lo)) {
+        lo = lo + 1u64
+    }
+    let hi = n
+    while hi > lo && is_ascii_trim_punct(cleaned.byte(hi - 1u64)) {
+        hi = hi - 1u64
+    }
+    cleaned[lo..hi].clone()
+}
+
+priv fn norm_gloss_bucket(english: str) -> str {
+    let trimmed = trim_outer_gloss_punct(english)
+    let buf = std.bytes.Bytes.with_capacity(trimmed.len())
+    let prev_space = false
+    for i in 0u64..trimmed.len() {
+        let b = trimmed.byte(i)
+        if b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8 {
+            if !prev_space {
+                buf.push_byte(32u8)
+                prev_space = true
+            }
+        } else if b >= 65u8 && b <= 90u8 {
+            buf.push_byte(b + 32u8)
+            prev_space = false
+        } else {
+            buf.push_byte(b)
+            prev_space = false
+        }
+    }
+    let low = buf.to_str() ?? ""
+    let prefixes: [str; 8] = ["the ", "a ", "an ", "of ", "to ", "in ", "and ", "for "]
+    for p in prefixes {
+        if low.starts_with(p) && low.len() > p.len() {
+            return low[p.len()..low.len()].trim()
+        }
+    }
+    low.trim()
 }
 
 priv struct RawIntPair {
@@ -451,31 +582,34 @@ pub fn load_chapter_tokens(int_db_path: str, verses: Vec<Verse>) -> Map<i64, Vec
         for raw_word in v.text.split(" ") {
             let trimmed = raw_word.trim()
             if trimmed.is_empty() { continue }
-            let norm = normalize_eng_word(trimmed)
-            let matched_sid = ""
+            let pieces = split_em_dash_token(trimmed)
+            for piece in pieces {
+                let norm = normalize_eng_word(piece)
+                let matched_sid = ""
 
-            if !norm.is_empty() && n_pairs > 0u64 {
-                let hi_scan = std.num.min(cursor + 6u64, n_pairs)
-                let found_at: Option<u64> = .None
-                for j in cursor..hi_scan {
-                    if phrase_contains_word(pairs[j].english, norm) {
-                        found_at = .Some(j)
-                        break
-                    }
-                }
-                if found_at is .Some(idx) {
-                    matched_sid = pairs[idx].strongs.clone()
-                    cursor = idx
-                } else {
-                    for j in 0u64..n_pairs {
+                if !norm.is_empty() && n_pairs > 0u64 {
+                    let hi_scan = std.num.min(cursor + 6u64, n_pairs)
+                    let found_at: Option<u64> = .None
+                    for j in cursor..hi_scan {
                         if phrase_contains_word(pairs[j].english, norm) {
-                            matched_sid = pairs[j].strongs.clone()
+                            found_at = .Some(j)
                             break
                         }
                     }
+                    if found_at is .Some(idx) {
+                        matched_sid = pairs[idx].strongs.clone()
+                        cursor = idx
+                    } else {
+                        for j in 0u64..n_pairs {
+                            if phrase_contains_word(pairs[j].english, norm) {
+                                matched_sid = pairs[j].strongs.clone()
+                                break
+                            }
+                        }
+                    }
                 }
+                toks.push(InlineToken { text: piece.clone(), strongs: matched_sid })
             }
-            toks.push(InlineToken { text: trimmed, strongs: matched_sid })
         }
         result.insert(v.verse_id, move toks)
     }
@@ -517,6 +651,7 @@ pub struct WordStudyQuery {
     pub bible_db_path: str
     pub strongs: str
     pub gloss_filter: str = ""
+    pub book_filter: u32 = 0u32
     pub occ_limit: i64 = 16i64
 }
 
@@ -553,6 +688,8 @@ pub fn load_word_study(q: WordStudyQuery) -> Option<WordStudy> needs { std.sys.F
 
     let total_count: i64 = 0i64
     let freq_bars: Vec<FreqBar> = []
+    let book_bars: Vec<BookFreqBar> = []
+    let form_counts: Vec<WordFormCount> = []
     let occurrences: Vec<WordOccurrence> = []
     let has_more_occ = false
 
@@ -586,33 +723,177 @@ pub fn load_word_study(q: WordStudyQuery) -> Option<WordStudy> needs { std.sys.F
             freq_bars.push(FreqBar { gloss: g, count: cnt, pct })
         }
 
-        // Pull clickable verse occurrences (probe lim + 1 for accurate Load more pagination)
-        let lim = if q.occ_limit <= 0i64 { 16i64 } else { q.occ_limit }
-        let probe_lim = lim + 1i64
-        let filt = q.gloss_filter.trim()
-        let ors = if filt.is_empty() {
-            try {
-                idb.query_params(
-                    "SELECT DISTINCT verse_id FROM words WHERE strongs = ? ORDER BY verse_id ASC LIMIT ?",
-                    [bsqlite.OwnedVal.Text(std.bytes.of_str(sid)), bsqlite.OwnedVal.Int(probe_lim)],
-                )?
-            } catch { e => fail .Sql(e) }
-        } else {
-            let pat = "%${filt}%"
-            try {
-                idb.query_params(
-                    "SELECT DISTINCT verse_id FROM words WHERE strongs = ? AND english LIKE ? ORDER BY verse_id ASC LIMIT ?",
-                    [
-                        bsqlite.OwnedVal.Text(std.bytes.of_str(sid)),
-                        bsqlite.OwnedVal.Text(std.bytes.of_str(pat)),
-                        bsqlite.OwnedVal.Int(probe_lim),
-                    ],
-                )?
-            } catch { e => fail .Sql(e) }
+        // Graceful fallback if lexicon pack is unmounted or missing this Strong's ID
+        if lemma.is_empty() {
+            let fallback_rs = try idb.query_params(
+                "SELECT original, translit, morph, english FROM words WHERE strongs = ? LIMIT 1",
+                [bsqlite.OwnedVal.Text(std.bytes.of_str(sid))],
+            )
+            if fallback_rs is .Ok(frs) {
+                if !frs.rows.is_empty() && frs.rows[0u64].vals.len() >= 4u64 {
+                    let fr = frs.rows[0u64]
+                    lemma = cell_str(fr.vals[0u64])
+                    translit = cell_str(fr.vals[1u64])
+                    morph = cell_str(fr.vals[2u64])
+                    short_gloss = cell_str(fr.vals[3u64])
+                }
+            }
         }
 
+        // Compute usage overview: biblical book distribution + top inflected original-language forms
+        let usage_rs = try idb.query_params(
+            "SELECT verse_id, original, morph FROM words WHERE strongs = ? LIMIT 6000",
+            [bsqlite.OwnedVal.Text(std.bytes.of_str(sid))],
+        )
+        if usage_rs is .Ok(urs) {
+            let book_cnt = Map.new<u32, i64>()
+            let form_cnt = Map.new<str, i64>()
+            let form_orig = Map.new<str, str>()
+            let form_morph = Map.new<str, str>()
+            let form_keys: Vec<str> = []
+
+            for urow in urs.rows {
+                if urow.vals.len() < 3u64 { continue }
+                let vid = cell_i64(urow.vals[0u64])
+                let orig = cell_str(urow.vals[1u64])
+                let mtag = cell_str(urow.vals[2u64])
+                let bid = decode_verse_id(vid).book_id
+                if bid >= 1u32 && bid <= 66u32 {
+                    let prev = book_cnt.lookup(bid) ?? 0i64
+                    book_cnt.insert(bid, prev + 1i64)
+                }
+                if !orig.is_empty() {
+                    let fk = "${orig}|${mtag}"
+                    match form_cnt.lookup(fk) {
+                        .Some(prev) => form_cnt.insert(fk, prev + 1i64),
+                        .None => {
+                            form_cnt.insert(fk.clone(), 1i64)
+                            form_orig.insert(fk.clone(), orig)
+                            form_morph.insert(fk.clone(), mtag)
+                            form_keys.push(move fk)
+                        },
+                    }
+                }
+            }
+
+            let used_books = Map.new<u32, bool>()
+            let max_book_cnt: i64 = 1i64
+            for bid in 1u32..=66u32 {
+                let c = book_cnt.lookup(bid) ?? 0i64
+                if c > max_book_cnt { max_book_cnt = c }
+            }
+            for _ in 0u64..8u64 {
+                let best_bid: u32 = 0u32
+                let best_c: i64 = 0i64
+                for bid in 1u32..=66u32 {
+                    if used_books.lookup(bid) ?? false { continue }
+                    let c = book_cnt.lookup(bid) ?? 0i64
+                    if c > best_c {
+                        best_c = c
+                        best_bid = bid
+                    }
+                }
+                if best_bid == 0u32 || best_c <= 0i64 { break }
+                used_books.insert(best_bid, true)
+                let bname = match book_by_id(best_bid) {
+                    .Some(b) => b.name,
+                    .None => "Book ${best_bid}",
+                }
+                let pct = std.num.clamp((best_c * 100i64) / max_book_cnt, 6i64, 100i64).to_u32()
+                book_bars.push(BookFreqBar { book_id: best_bid, book_name: bname, count: best_c, pct })
+            }
+
+            let used_forms = Map.new<str, bool>()
+            for _ in 0u64..8u64 {
+                let best_k = ""
+                let best_c: i64 = 0i64
+                for fk in form_keys {
+                    if used_forms.lookup(fk) ?? false { continue }
+                    let c = form_cnt.lookup(fk) ?? 0i64
+                    if c > best_c {
+                        best_c = c
+                        best_k = fk.clone()
+                    }
+                }
+                if best_k.is_empty() || best_c <= 0i64 { break }
+                used_forms.insert(best_k.clone(), true)
+                let orig = form_orig.lookup(best_k) ?? ""
+                let mtag = form_morph.lookup(best_k) ?? ""
+                form_counts.push(WordFormCount { original: orig, morph: mtag, count: best_c })
+            }
+        }
+
+        // Pull clickable verse occurrences (supports gloss_filter + book_filter + Load More pagination)
+        let lim = if q.occ_limit <= 0i64 { 16i64 } else { q.occ_limit }
+        let probe_lim = lim + 1i64
         let max_take = lim.to_u64()
-        if ors.rows.len() > max_take {
+        let filt_norm = norm_gloss_bucket(q.gloss_filter)
+        let has_book = q.book_filter >= 1u32 && q.book_filter <= 66u32
+        let blo = if has_book { encode_verse_id(q.book_filter, 1u32, 1u32) } else { 0i64 }
+        let bhi = if has_book { encode_verse_id(q.book_filter, 999u32, 999u32) } else { 999999999i64 }
+
+        let occ_ids: Vec<i64> = []
+        if filt_norm.is_empty() {
+            let ors = if has_book {
+                try {
+                    idb.query_params(
+                        "SELECT DISTINCT verse_id FROM words WHERE strongs = ? AND verse_id BETWEEN ? AND ? ORDER BY verse_id ASC LIMIT ?",
+                        [
+                            bsqlite.OwnedVal.Text(std.bytes.of_str(sid)),
+                            bsqlite.OwnedVal.Int(blo),
+                            bsqlite.OwnedVal.Int(bhi),
+                            bsqlite.OwnedVal.Int(probe_lim),
+                        ],
+                    )?
+                } catch { e => fail .Sql(e) }
+            } else {
+                try {
+                    idb.query_params(
+                        "SELECT DISTINCT verse_id FROM words WHERE strongs = ? ORDER BY verse_id ASC LIMIT ?",
+                        [bsqlite.OwnedVal.Text(std.bytes.of_str(sid)), bsqlite.OwnedVal.Int(probe_lim)],
+                    )?
+                } catch { e => fail .Sql(e) }
+            }
+            for orow in ors.rows {
+                if orow.vals.len() < 1u64 { continue }
+                occ_ids.push(cell_i64(orow.vals[0u64]))
+            }
+        } else {
+            let wrs = if has_book {
+                try {
+                    idb.query_params(
+                        "SELECT verse_id, english FROM words WHERE strongs = ? AND verse_id BETWEEN ? AND ? ORDER BY verse_id ASC",
+                        [
+                            bsqlite.OwnedVal.Text(std.bytes.of_str(sid)),
+                            bsqlite.OwnedVal.Int(blo),
+                            bsqlite.OwnedVal.Int(bhi),
+                        ],
+                    )?
+                } catch { e => fail .Sql(e) }
+            } else {
+                try {
+                    idb.query_params(
+                        "SELECT verse_id, english FROM words WHERE strongs = ? ORDER BY verse_id ASC",
+                        [bsqlite.OwnedVal.Text(std.bytes.of_str(sid))],
+                    )?
+                } catch { e => fail .Sql(e) }
+            }
+            let last_vid: i64 = -1i64
+            let target_len = max_take + 1u64
+            for wrow in wrs.rows {
+                if wrow.vals.len() < 2u64 { continue }
+                let vid = cell_i64(wrow.vals[0u64])
+                if vid == last_vid { continue }
+                let eng = cell_str(wrow.vals[1u64])
+                if norm_gloss_bucket(eng) == filt_norm {
+                    occ_ids.push(vid)
+                    last_vid = vid
+                    if occ_ids.len() >= target_len { break }
+                }
+            }
+        }
+
+        if occ_ids.len() > max_take {
             has_more_occ = true
         }
 
@@ -620,10 +901,8 @@ pub fn load_word_study(q: WordStudyQuery) -> Option<WordStudy> needs { std.sys.F
             let bdb = try { bsqlite.Database.open(q.bible_db_path)? } catch { e => fail .Sql(e) }
             defer bdb.close()
             let taken: u64 = 0u64
-            for orow in ors.rows {
+            for vid in occ_ids {
                 if taken >= max_take { break }
-                if orow.vals.len() < 1u64 { continue }
-                let vid = cell_i64(orow.vals[0u64])
                 let dec = decode_verse_id(vid)
                 let vrs = try {
                     bdb.query_params(
@@ -661,6 +940,8 @@ pub fn load_word_study(q: WordStudyQuery) -> Option<WordStudy> needs { std.sys.F
         definition,
         total_count,
         freq_bars,
+        book_bars,
+        form_counts,
         occurrences,
         has_more_occ,
     })
@@ -694,7 +975,7 @@ pub fn load_parallel_verses(
                 short_name: p.short_name.clone(),
                 name: p.name.clone(),
                 text: move txt,
-                is_rtl: false,
+                is_rtl: p.direction == "rtl",
             })
         }
     }
@@ -723,21 +1004,31 @@ pub fn load_parallel_verses(
     out
 }
 
-pub fn load_verse_commentary(db_path: str, verse_id: i64) -> Vec<CommentaryEntry> needs { std.sys.Fs } fails { PackError } {
-    if !(std.sys.Fs.exists(db_path) ?? false) {
+pub struct CommentaryQuery {
+    pub pack_id: str
+    pub pack_short: str
+    pub db_path: str
+    pub verse_id: i64
+    pub limit: i64 = 4i64
+}
+
+pub fn load_verse_commentary_pack(q: CommentaryQuery) -> Vec<CommentaryEntry> needs { std.sys.Fs } fails { PackError } {
+    if !(std.sys.Fs.exists(q.db_path) ?? false) {
         return []
     }
-    let dec = decode_verse_id(verse_id)
-    let db = try { bsqlite.Database.open(db_path)? } catch { e => fail .Sql(e) }
+    let dec = decode_verse_id(q.verse_id)
+    let db = try { bsqlite.Database.open(q.db_path)? } catch { e => fail .Sql(e) }
     defer db.close()
+    let lim = if q.limit <= 0i64 { 4i64 } else { q.limit }
     let rs = try {
         db.query_params(
-            "SELECT author, ref_label, body FROM entries WHERE book_id = ? AND chapter = ? AND start_verse_id <= ? AND end_verse_id >= ? ORDER BY start_verse_id ASC LIMIT 4",
+            "SELECT author, ref_label, body FROM entries WHERE book_id = ? AND chapter = ? AND start_verse_id <= ? AND end_verse_id >= ? ORDER BY start_verse_id ASC, id ASC LIMIT ?",
             [
                 bsqlite.OwnedVal.Int(dec.book_id.to_i64()),
                 bsqlite.OwnedVal.Int(dec.chapter.to_i64()),
-                bsqlite.OwnedVal.Int(verse_id),
-                bsqlite.OwnedVal.Int(verse_id),
+                bsqlite.OwnedVal.Int(q.verse_id),
+                bsqlite.OwnedVal.Int(q.verse_id),
+                bsqlite.OwnedVal.Int(lim),
             ],
         )?
     } catch { e => fail .Sql(e) }
@@ -745,6 +1036,8 @@ pub fn load_verse_commentary(db_path: str, verse_id: i64) -> Vec<CommentaryEntry
     for row in rs.rows {
         if row.vals.len() < 3u64 { continue }
         out.push(CommentaryEntry {
+            pack_id: q.pack_id.clone(),
+            pack_short: q.pack_short.clone(),
             author: cell_str(row.vals[0u64]),
             ref_label: cell_str(row.vals[1u64]),
             body: cell_str(row.vals[2u64]),
@@ -753,11 +1046,28 @@ pub fn load_verse_commentary(db_path: str, verse_id: i64) -> Vec<CommentaryEntry
     out
 }
 
+pub fn load_verse_commentary(db_path: str, verse_id: i64) -> Vec<CommentaryEntry> needs { std.sys.Fs } fails { PackError } {
+    load_verse_commentary_pack(CommentaryQuery {
+        pack_id: "commentary",
+        pack_short: "COMM",
+        db_path: db_path.clone(),
+        verse_id,
+        limit: 4i64,
+    })?
+}
+
 pub fn load_all_commentaries(packs: Vec<PackEntry>, verse_id: i64) -> Vec<CommentaryEntry> needs { std.sys.Fs } {
     let out: Vec<CommentaryEntry> = []
     for p in packs {
         if !p.mounted || p.kind != "commentary" { continue }
-        let items = load_verse_commentary(p.db_path, verse_id) ?? []
+        let lim = if p.id == "church-fathers" { 10i64 } else { 3i64 }
+        let items = load_verse_commentary_pack(CommentaryQuery {
+            pack_id: p.id.clone(),
+            pack_short: p.short_name.clone(),
+            db_path: p.db_path.clone(),
+            verse_id,
+            limit: lim,
+        }) ?? []
         for item in items {
             out.push(item.clone())
         }

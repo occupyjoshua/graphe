@@ -27,7 +27,7 @@ CREATE TABLE IF NOT EXISTS highlights (
     verse_id     INTEGER NOT NULL,
     start_offset INTEGER NOT NULL DEFAULT 0,
     end_offset   INTEGER NOT NULL DEFAULT -1,
-    color        TEXT NOT NULL DEFAULT 'amber',
+    color        TEXT NOT NULL DEFAULT 'brass',
     created_at   TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );
 
@@ -51,6 +51,6 @@ CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(
 
 CREATE TABLE IF NOT EXISTS workspace_state (
     key        TEXT PRIMARY KEY,
-    value_json TEXT NOT NULL,
+    value      TEXT NOT NULL,
     updated_at TEXT NOT NULL DEFAULT (strftime('%Y-%m-%dT%H:%M:%SZ', 'now'))
 );

@@ -2,7 +2,7 @@
 
 - **Target:** Personal-use offline Bible study desktop app (and for pastor friends).
 - **Host:** `omarchy` (laptop), `/home/joshy/Projects/occupy/graphe`
-- **Milestone:** **Two-Pass AAA Visual Craft & Study Usability Upgrade Complete & Verified**
+- **Milestone:** **Continuous Multi-Chapter Stream, Customizable Link Set A, 10 Offline Resource Packs, Word Study Usage Overview, and Full Hebrew/WLC Typography Verified**
 
 ## Current State (Verified)
 1. **Offline Resource Packs (`pack-builder/` -> `resources/*/pack.db`):**
@@ -11,22 +11,27 @@
    - `resources/berean-interlinear/` (66.8 MB): 443,625 OT Hebrew + NT Greek aligned words, 13,876 Strong's lemmas, BSB frequency tables.
    - `resources/stepbible-lexicon/` (5.0 MB): 19,570 Greek & Hebrew lexicon entries (searchable by Strong's ID and normalized transliteration such as `logos`, `agape`, `chesed`).
    - `resources/tsk/` (12.9 MB): 344,799 ranked cross-references.
+   - `resources/calvin/` (50.4 MB): 7,332 John Calvin commentary entries (Public Domain / CCEL).
+   - `resources/chrysostom/` (19.2 MB): 11,451 St. John Chrysostom homily entries (AD 407, Public Domain / HCF).
+   - `resources/church-fathers/` (113.0 MB): 69,959 curated orthodox Early Church Fathers catena entries across 23 Fathers (Ignatius, Polycarp, Justin Martyr, Irenaeus, Clement of Alexandria, Hippolytus, Cyprian, Athanasius, Hilary, Ephrem, Basil, Cyril of Jerusalem, Gregory of Nazianzus, Gregory of Nyssa, Ambrose, Jerome, Augustine, Cyril of Alexandria, Theodoret, Leo the Great, Gregory the Great, Bede, John of Damascus).
+   - `resources/matthew-henry/` (32.8 MB): 4,124 Matthew Henry Complete Commentary entries (Public Domain / HelloAO).
    - `resources/jfb/` (12.9 MB): 19,464 Jamieson–Fausset–Brown commentary entries.
    - Python tests: `python3 -m unittest discover -s pack-builder/tests -v` (`12/12 OK`).
 2. **Core Engine (`core/src/{canon,pack,user_db,library,core_tests}.blood`):**
-   - `blood check` (`ok`), `blood lint` (`0 lint findings`), `blood test` (`9/9 passed`).
+   - `blood check` (`ok`), `blood lint` (`0 lint findings`), `blood test` (`12/12 passed`).
    - Persists full `workspace_state` (last book/chapter/verse, theme, layout, font size, verse numbers, prose face, primary/secondary Bible packs, unmounted pack IDs), multi-line verse-range notes + `notes_fts`, highlights (filterable by color), and bookmarks in `user/notes.db`.
-   - Reports real pack file sizes (`MB`) and supports paginated word-study occurrences (`has_more_occ`) and multi-pack commentary loading.
+   - Reports real pack file sizes (`MB`), paginated word-study occurrences (`has_more_occ`), per-book usage distribution (`book_bars`), inflected scriptural forms (`form_counts`), and multi-pack commentary loading (`pack_id` / `pack_short` tagging).
 3. **Native GPU App (`app-gui/src/{theme,inspector,overlays,main}.blood` -> `./graphe`):**
-   - **Bundled OFL Fonts (`resources/fonts/`):** `Literata` (default Scripture prose), `EB Garamond` (`AA` selectable + Written in Blood prose & classical initial), `Inter` (UI chrome), `JetBrains Mono` (Strong's/refs/keycaps).
-   - **AAA Visual Craft:** Alpha-blended 24–30% borders, subtle bottom hairline underline on anchored verses (2px left accent bar in Written in Blood & synced Workbench rows), crisp 1.5px `v.canvas` vector icons, real capsule toggle switches, fluid `v.grid` Fr-track BSB frequency bars, sentence-boundary STEPBible lexicon formatting with `"Show full entry"` toggle, scrubbed clean editorial copy.
+   - **Bundled OFL Fonts (`resources/fonts/`):** `Literata` (default Scripture prose), `EB Garamond` (`AA` selectable + Written in Blood prose & illuminated initial), `NotoSerifHebrew` (100% coverage of all 80 WLC Hebrew/nikkud/cantillation codepoints), `Inter` (UI chrome), `JetBrains Mono` (Strong's/refs/keycaps).
    - **Study & Navigation Capabilities:**
-     - Native `v.list` scroll-to-verse & Link Set A scroll sync (e.g. `Psalm 119:105` lands directly on v105 in both Pane 1 and Pane 2).
-     - Inline clickable English words aligned to Strong's lemmas with soft rubric tint.
-     - Switchable Primary & Workbench Pane 2 Bible translations (via top `[BSB]` badge popover or Pack Library).
-     - Real multi-line note editor (`Enter` newline, `Ctrl+Enter` save, verse-range stepper) + `Saved` Bookmarks & Highlights browser (color-filterable) + `Ctrl+B` bookmarking.
-     - Keyboard-first `Ctrl+K` Command Palette (`↑`/`↓` + `Enter`, workspace actions/themes/layouts, passage jump, Strong's, transliteration search, `notes_fts`, FTS5) and `Ctrl+G` Book Picker (`↑`/`↓` + `Ctrl+Left/Right` + `Enter`).
-     - USFM paragraph spacing, poetry indentation, inline translation footnotes (`†`), wide-window (`>= 1320pt`) Focus-mode outer marginalia ticks, dynamic `"Hebrew"`/`"Greek"` Inspector tab label, `"Load more occurrences"`, Pack Library `Rescan` & `+ Import Pack Folder`.
+     - **Continuous Multi-Chapter Stream & Customizable Link Set A:** Seamless chapter-to-chapter and book-to-book `v.list` stream with zero-jump upward prepending, live top-bar chapter breadcrumbs, inline chapter hairline dividers + drop-caps, interactive `● A` Link Set popover (independent Pane 2 sync, Inspector pin, and Follow-Reader-Scroll Interlinear/study updates), laptop-brisk scroll speed (`2.2x`/`2.6x`, `Shift+wheel` `4.8x`/`5.5x`), `Up`/`Down` verse stepping across chapter boundaries, and exact Genesis 1:1 top clamping.
+     - **Focus Mode & UI Craft:** Whole-verse prose clicking in Focus mode, non-modal floating `AA`/translation/Link popovers, unified double-hairline pane borders, click-through hover tooltips on all controls, and clean typographic Inspector headers without brass pill bubbles.
+     - Inline clickable English words aligned to Strong's lemmas in **both** Pane 1 and Workbench Pane 2, plus in-place anchored translation dropdowns directly below each Workbench pane's own chevron.
+     - **Word Study Usage Overview:** Searching a Greek/Hebrew word (`Ctrl+K` Strong's or transliteration) switches Section 2 from current-verse Interlinear to `Distribution by Book` (clickable book filter bars) + `Inflected Forms in Scripture`, with a `Usage | Verse` toggle.
+     - **Commentary Hub:** Source filter chips wrapped 3 per row (`All`, `Calvin`, `Chrysostom`, `Fathers`, `Henry`, `JFB`), monospace source badges, clean ~520-byte excerpts with `"Read full commentary"` expand toggle, and `Ctrl+K` commentary commands (`calvin`, `chrysostom`, `augustine`, `athanasius`, etc.).
+     - **Multi-line Hebrew RTL Rendering:** Dedicated `NotoSerifHebrew` face and explicit logical top-to-bottom RTL line wrapping in Parallel (working around `pkg/ui` v0.0.26's reversed multi-line `text_box` RTL line ordering).
+     - Real multi-line note editor (`Enter` newline, `Ctrl+Enter`/`Ctrl+S` save, verse-range stepper) + `Saved` Bookmarks & Highlights browser + `Ctrl+B` bookmarking.
+     - Keyboard-first `Ctrl+K` Command Palette & `Ctrl+G` Book Picker (with auto-focus), Pack Library `Rescan` & `+ Import Pack Folder`.
    - **Desktop Launcher:** Installed `~/.local/share/applications/graphe.desktop` and hicolor PNG/SVG icons (`packaging/graphe.desktop`).
 
 ## Known `pkg/ui` v0.0.26 Engine Limits
@@ -36,11 +41,11 @@
 - **Mixed-BiDi shaping in `text_box`:** A leading Hebrew character (e.g. Psalm 119 acrostic letter) inside an English string triggers RTL shaping on the run even with `Direction.LeftToRight`; KJV Psalm 119 strips leading raw Hebrew glyphs while keeping Latin acrostic stanza labels (`NUN.`, etc.).
 
 ## Next Step
-- Optional: add a second public-domain commentary pack (e.g. Matthew Henry Concise) or build the shared-core `app-tui/` terminal frontend.
+- Optional: build a shared-core `app-tui/` terminal frontend or add additional Bible translations (e.g. WEB / ASV / SBLGNT standalone packs).
 
 ## Key Paths
 - `core/src/{canon,pack,user_db,library,core_tests}.blood`
 - `app-gui/src/{theme,inspector,overlays,main}.blood`
-- `pack-builder/{build_starter_packs,build_bsb,verify_pack,canon,schema.sql}`
+- `pack-builder/{build_commentaries,build_starter_packs,build_bsb,verify_pack,canon,schema.sql}`
 - `packaging/graphe.desktop`
-- `docs/{DESIGN_SYSTEM,PACK_SCHEMA}.md`
+- `docs/{DESIGN_SYSTEM,PACK_SCHEMA,IMPORT_RESOURCES}.md`

@@ -329,6 +329,37 @@ test "library discovers all 6 starter packs and resolves xrefs, interlinear, lex
         let chesed_hits = search_lexicon_translit("resources/stepbible-lexicon/pack.db", "chesed", 4i64)
         assert !chesed_hits.is_empty()
         assert logos.has_more_occ
+        assert !logos.book_bars.is_empty()
+        assert !logos.form_counts.is_empty()
+
+        // Multi-commentary packs: Calvin, Chrysostom, Early Church Fathers, Matthew Henry, JFB
+        let all_comm = load_all_commentaries(packs, jhn11)
+        let saw_calvin = false
+        let saw_chrysostom = false
+        let saw_fathers = false
+        for cm in all_comm {
+            if cm.pack_id == "calvin" { saw_calvin = true }
+            if cm.pack_id == "chrysostom" { saw_chrysostom = true }
+            if cm.pack_id == "church-fathers" { saw_fathers = true }
+        }
+        assert saw_calvin && saw_chrysostom && saw_fathers
+
+        // Word study book filter (G3056 restricted to Gospel of John)
+        let .Some(logos_jhn) = load_word_study(WordStudyQuery {
+            int_db_path: "resources/berean-interlinear/pack.db",
+            lex_db_path: "resources/stepbible-lexicon/pack.db",
+            bible_db_path: "resources/bsb/pack.db",
+            strongs: "G3056",
+            book_filter: 43u32,
+            occ_limit: 10i64,
+        })? else {
+            assert false
+            return
+        }
+        assert !logos_jhn.occurrences.is_empty()
+        for occ in logos_jhn.occurrences {
+            assert occ.book_id == 43u32
+        }
     }
 }
 
@@ -390,5 +421,86 @@ test "user_db persists workspace prefs, bookmarks, range notes, notes_fts, and h
             limit: 10i64,
         })?
         assert h_crim.is_empty()
+    }
+}
+
+test "audit regressions: em-dash alignment, exact gloss_filter, deterministic pack order, chapter clamp" {
+    provide { std.sys.Host } {
+        // 1. Em-dash compound token alignment on Genesis 1:8 ("morning—the")
+        let gen1 = load_chapter("resources/bsb/pack.db", 1u32, 1u32)?
+        let gen1_toks = load_chapter_tokens("resources/berean-interlinear/pack.db", gen1)
+        let gen1_8 = encode_verse_id(1u32, 1u32, 8u32)
+        let .Some(v8_toks) = gen1_toks.lookup(gen1_8) else {
+            assert false
+            return
+        }
+        let saw_morning = false
+        let saw_second = false
+        let saw_day = false
+        for tk in v8_toks {
+            if tk.text == "morning—" && !tk.strongs.is_empty() { saw_morning = true }
+            if tk.text == "second" && !tk.strongs.is_empty() { saw_second = true }
+            if tk.text.starts_with("day") && !tk.strongs.is_empty() { saw_day = true }
+        }
+        assert saw_morning && saw_second && saw_day
+
+        // 2. Exact normalized gloss_filter on G3056 ("word" must not pull "words"-only verses)
+        let .Some(word_ws) = load_word_study(WordStudyQuery {
+            int_db_path: "resources/berean-interlinear/pack.db",
+            lex_db_path: "resources/stepbible-lexicon/pack.db",
+            bible_db_path: "resources/bsb/pack.db",
+            strongs: "G3056",
+            gloss_filter: "word",
+            occ_limit: 20i64,
+        })? else {
+            assert false
+            return
+        }
+        assert !word_ws.occurrences.is_empty()
+        for occ in word_ws.occurrences {
+            let iw = load_verse_interlinear("resources/berean-interlinear/pack.db", occ.verse_id)?
+            let matched_exact = false
+            for w in iw {
+                if w.strongs == "G3056" && norm_gloss_bucket(w.english) == "word" {
+                    matched_exact = true
+                    break
+                }
+            }
+            assert matched_exact
+        }
+
+        // 3. PackEntry.direction & deterministic discover_packs ordering
+        let packs = discover_packs("resources")
+        assert packs.len() >= 6u64
+        assert packs[0u64].id == "bsb"
+        assert packs[1u64].id == "kjv"
+        assert packs[0u64].direction == "ltr"
+        let packs_again = discover_packs("resources")
+        assert packs_again.len() == packs.len()
+        for i in 0u64..packs.len() {
+            assert packs[i].id == packs_again[i].id
+        }
+
+        // 4. load_workspace_prefs clamps out-of-bounds chapter (Obadiah has 1 chapter)
+        let tmp = std.r#test.TempDir.with_prefix("graphe-clamp-")?
+        defer { let _ = try tmp.close() }
+        let db = tmp.join("notes.db")?
+        let bad_p = WorkspacePrefs {
+            book_id: 31u32,
+            chapter: 5u32,
+            active_verse: 1u32,
+            theme: "obsidian",
+            layout: "focus",
+            prose_size: 19u32,
+            show_vnums: true,
+            use_alt_serif: false,
+            primary_pack: "bsb",
+            secondary_pack: "kjv",
+            unmounted_packs: "",
+        }
+        save_workspace_prefs(db, bad_p)?
+        let clamped_p = load_workspace_prefs(db)
+        assert clamped_p.book_id == 31u32
+        assert clamped_p.chapter == 1u32
     }
 }

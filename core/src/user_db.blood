@@ -142,6 +142,11 @@ pub fn load_workspace_prefs(db_path: str) -> WorkspacePrefs needs { std.sys.Fs }
             }
         }
     }
+    if book_by_id(prefs.book_id) is .Some(b) {
+        if prefs.chapter > b.chapters {
+            prefs.chapter = 1u32
+        }
+    }
     prefs
 }
 
@@ -268,17 +273,17 @@ pub fn list_highlights(q: HighlightQuery) -> Vec<HighlightEntry> needs { std.sys
     }
 
     let has_bible = !q.bible_db_path.is_empty() && (std.sys.Fs.exists(q.bible_db_path) ?? false)
-    for row in rs.rows {
-        if row.vals.len() < 2u64 { continue }
-        let vid = uval_i64(row.vals[0u64])
-        let col = uval_str(row.vals[1u64])
-        let rlbl = format_verse_id_ref(vid)
-        let txt = ""
-        if has_bible {
-            let bres = try bsqlite.Database.open(q.bible_db_path)
-            match move bres {
-                .Ok(bdb) => {
-                    defer bdb.close()
+    if has_bible {
+        let bres = try bsqlite.Database.open(q.bible_db_path)
+        match move bres {
+            .Ok(bdb) => {
+                defer bdb.close()
+                for row in rs.rows {
+                    if row.vals.len() < 2u64 { continue }
+                    let vid = uval_i64(row.vals[0u64])
+                    let col = uval_str(row.vals[1u64])
+                    let rlbl = format_verse_id_ref(vid)
+                    let txt = ""
                     let vres = try bdb.query_params(
                         "SELECT text FROM verses WHERE verse_id = ? LIMIT 1",
                         [bsqlite.OwnedVal.Int(vid)],
@@ -288,11 +293,19 @@ pub fn list_highlights(q: HighlightQuery) -> Vec<HighlightEntry> needs { std.sys
                             txt = uval_str(vrs.rows[0u64].vals[0u64])
                         }
                     }
-                },
-                .Err(_) => {},
-            }
+                    out.push(HighlightEntry { verse_id: vid, color: col, ref_label: rlbl, text: txt })
+                }
+                return out
+            },
+            .Err(_) => {},
         }
-        out.push(HighlightEntry { verse_id: vid, color: col, ref_label: rlbl, text: txt })
+    }
+    for row in rs.rows {
+        if row.vals.len() < 2u64 { continue }
+        let vid = uval_i64(row.vals[0u64])
+        let col = uval_str(row.vals[1u64])
+        let rlbl = format_verse_id_ref(vid)
+        out.push(HighlightEntry { verse_id: vid, color: col, ref_label: rlbl, text: "" })
     }
     out
 }
