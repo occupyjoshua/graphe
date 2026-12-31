@@ -463,21 +463,6 @@ priv fn draw_notes_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                 })
 
                 v.col("note_body_editor", ui.Box { w: .Fill, h: .Hug, min_h: 120.0, gap: 3.0, style: ed_box_st }) { mut v =>
-                    v.on_input({ move ev =>
-                        match ev.kind {
-                            .Down { button: _, clicks: _ } => .Send(Msg.FocusNoteBody),
-                            .Focus => .Send(Msg.NoteBodyFocusChanged(true)),
-                            .Blur => .Send(Msg.NoteBodyFocusChanged(false)),
-                            .Text { text } => .Send(Msg.NoteBodyInsertText(text.clone())),
-                            .Key { key, repeat: _ } => {
-                                match key {
-                                    .Escape => .Pass,
-                                    _ => .Send(Msg.NoteBodyKey { key, cmd: ev.mods.cmd }),
-                                }
-                            },
-                            _ => .Pass,
-                        }
-                    })
                     if s.note_body.is_empty() && !s.note_body_focused {
                         v.text_box("note_body_ph", "Click to write a multi-line study note… (Enter for new line, Ctrl+Enter to save)", ui.Sizing.Fill, ui.Sizing.Hug, ed_ph_st)
                     } else {
@@ -490,6 +475,22 @@ priv fn draw_notes_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                         }
                     }
                 }
+                let note_mask = ui.InputMask.of(.Down).with(.Focus).with(.Blur).with(.Text).with(.Key)
+                v.on_input_masked(note_mask, { move ev =>
+                    match ev.kind {
+                        .Down { button: _, clicks: _ } => .Send(Msg.FocusNoteBody),
+                        .Focus => .Send(Msg.NoteBodyFocusChanged(true)),
+                        .Blur => .Send(Msg.NoteBodyFocusChanged(false)),
+                        .Text { text } => .Send(Msg.NoteBodyInsertText(text.clone())),
+                        .Key { key, repeat: _ } => {
+                            match key {
+                                .Escape => .Pass,
+                                _ => .Send(Msg.NoteBodyKey { key, cmd: ev.mods.cmd }),
+                            }
+                        },
+                        _ => .Pass,
+                    }
+                })
 
                 v.row("note_actions", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
                     ghost_btn(mut v, "save_note_btn", "Save Note", p, true, Msg.SaveNote)

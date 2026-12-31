@@ -612,7 +612,7 @@ priv fn run_palette_action(mut s: AppState, move act: PaletteAction, mut cmds: u
             s.picker_book_id = s.book_id
             s.picker_chapter_sel = s.chapter
             s.picker_filter = ""
-            cmds.focus(ui.key("pick_scrim").child("pick_modal").child("pick_hdr").child("picker_filter"))
+            cmds.focus(ui.key("root").child("pick_scrim").child("pick_modal").child("pick_hdr").child("picker_filter"))
         },
         .OpenLibrary => {
             s.overlay = .PackLibrary
@@ -1043,15 +1043,8 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
             hairline_h(mut v, "bsb_sub_rule", p.hairline)
         }
 
-        // Intercept wheel events for deterministic programmatic + mouse scrolling (passes clicks through!)
+        // Intercept wheel events AFTER closing reader_wheel_wrap (on_input_masked targets v.last_closed!)
         v.col("reader_wheel_wrap", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-            v.on_input({ move ev =>
-                match ev.kind {
-                    .Wheel { dx: _, dy, precise } => .Send(Msg.ScrollReader { dy, precise }),
-                    _ => .Pass,
-                }
-            })
-
             let list_at = ui.ListAt {
                 first: 0u64,
                 end: total_rows,
@@ -1215,6 +1208,12 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                 }
             }
         }
+        v.on_input_masked(ui.InputMask.of(.Wheel), { move ev =>
+            match ev.kind {
+                .Wheel { dx: _, dy, precise } => .Send(Msg.ScrollReader { dy, precise }),
+                _ => .Pass,
+            }
+        })
     }
 }
 
@@ -1291,12 +1290,6 @@ priv fn draw_parallel_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
             }
         } else {
             v.col("kjv_wheel_wrap", ui.Box { w: .Fill, h: .Fill }) { mut v =>
-                v.on_input({ move ev =>
-                    match ev.kind {
-                        .Wheel { dx: _, dy, precise } => .Send(Msg.ScrollReader { dy, precise }),
-                        _ => .Pass,
-                    }
-                })
                 let par_at = ui.ListAt {
                     first: 0u64,
                     end: par_count,
@@ -1323,6 +1316,12 @@ priv fn draw_parallel_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                     }
                 }
             }
+            v.on_input_masked(ui.InputMask.of(.Wheel), { move ev =>
+                match ev.kind {
+                    .Wheel { dx: _, dy, precise } => .Send(Msg.ScrollReader { dy, precise }),
+                    _ => .Pass,
+                }
+            })
         }
     }
 }
@@ -1406,7 +1405,7 @@ priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
         pad: ui.Insets.all(10.0),
     })
 
-    v.zstack { mut v =>
+    v.stack("root", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         // Global precision shortcuts (in pkg/ui on Linux/Windows, physical Ctrl maps to `cmd: true`)
         v.key(ui.KeyIn.Char { ch: 107u32 }, ui.Mods { cmd: true }, Msg.OpenPalette)             // Ctrl+K
         v.key(ui.KeyIn.Char { ch: 47u32 }, ui.Mods {}, Msg.OpenPalette)                         // /
@@ -1420,6 +1419,12 @@ priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Char { ch: 93u32 }, ui.Mods {}, Msg.NextChapter)                         // ]
         v.key(ui.KeyIn.Left, ui.Mods { opt: true }, Msg.PrevChapter)                            // Alt+Left
         v.key(ui.KeyIn.Right, ui.Mods { opt: true }, Msg.NextChapter)                           // Alt+Right
+        if s.overlay is .None && !s.note_body_focused {
+            v.key(ui.KeyIn.Up, ui.Mods {}, Msg.ScrollReader { dy: -56.0, precise: true })
+            v.key(ui.KeyIn.Down, ui.Mods {}, Msg.ScrollReader { dy: 56.0, precise: true })
+            v.key(ui.KeyIn.PageUp, ui.Mods {}, Msg.ScrollReader { dy: -420.0, precise: true })
+            v.key(ui.KeyIn.PageDown, ui.Mods {}, Msg.ScrollReader { dy: 420.0, precise: true })
+        }
         v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Escape)
         v.key(ui.KeyIn.Char { ch: 113u32 }, ui.Mods { cmd: true }, Msg.Quit)                    // Ctrl+Q
 
@@ -1511,7 +1516,8 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         .PrevChapter => step_chapter(mut s, -1i32),
         .NextChapter => step_chapter(mut s, 1i32),
         .ScrollReader { dy, precise } => {
-            let step = if precise { dy } else { dy * 42.0 }
+            // pkg/ui already delivers Wheel.dy in logical viewport-offset points (+dy = scroll down)
+            let step = if precise { dy } else { dy }
             let next_top = s.scroll_top_pt - step
             let max_top = if s.scroll_anchor_row == 0u64 { 0.0 } else { s.scroll_anchor_row.to_f32() * 96.0 }
             let remaining = if s.verses.len() + 2u64 > s.scroll_anchor_row {
@@ -1556,14 +1562,14 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         .OpenPalette => {
             s.overlay = .CommandPalette
             s.palette_sel = 0u64
-            cmds.focus(ui.key("cmd_scrim").child("cmd_modal").child("palette_input"))
+            cmds.focus(ui.key("root").child("cmd_scrim").child("cmd_modal").child("palette_input"))
         },
         .OpenBookPicker => {
             s.overlay = .BookPicker
             s.picker_book_id = s.book_id
             s.picker_chapter_sel = s.chapter
             s.picker_filter = ""
-            cmds.focus(ui.key("pick_scrim").child("pick_modal").child("pick_hdr").child("picker_filter"))
+            cmds.focus(ui.key("root").child("pick_scrim").child("pick_modal").child("pick_hdr").child("picker_filter"))
         },
         .OpenPackLibrary => {
             s.overlay = .PackLibrary
@@ -1684,7 +1690,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         .FocusNoteBody => {
             s.note_body_focused = true
             s.note_caret = s.note_body.len()
-            cmds.focus(ui.key("stage").child("workspace").child("inspector_sheet").child("insp_scroll").child("insp_body").child("note_form").child("note_body_editor"))
+            cmds.focus(ui.key("root").child("stage").child("workspace").child("inspector_sheet").child("insp_scroll").child("insp_body").child("note_form").child("note_body_editor"))
         },
         .NoteBodyFocusChanged(f) => s.note_body_focused = f,
         .NoteBodyInsertText(txt) => apply_note_insert(mut s, txt),
@@ -1941,7 +1947,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         .TogglePackImportBox => {
             s.pack_import_open = !s.pack_import_open
             if s.pack_import_open {
-                cmds.focus(ui.key("lib_scrim").child("lib_modal").child("lib_imp_bar").child("pack_import_input"))
+                cmds.focus(ui.key("root").child("lib_scrim").child("lib_modal").child("lib_imp_bar").child("pack_import_input"))
             }
         },
         .PackImportInput(txt) => s.pack_import_path = move txt,
@@ -2213,5 +2219,125 @@ pub fn main() -> u8 {
             { mut s, move msg, mut cmds => on(mut s, move msg, mut cmds) },
         ) {}
         0u8
+    }
+}
+
+priv fn test_draw(st: AppState, mut v: ui.View<Msg>) {
+    draw(ui.app.MAIN, st, mut v)
+}
+
+priv fn test_on(mut st: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.Cmds<Msg> needs { std.sys.Fs, std.sys.Process } {
+    let c = move cmds
+    on(mut st, move msg, mut c)
+    move c
+}
+
+test "live Scene verifies Wheel scroll, keyboard scroll, and Ctrl+K shortcut" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("graphe-ui-")?
+        defer { let _ = try tmp.close() }
+        let user_db = tmp.join("notes.db")?
+        let packs = graphe_core.discover_packs("resources")
+        let s = AppState {
+            resources_dir: "resources",
+            primary_pack_id: "bsb",
+            secondary_pack_id: "kjv",
+            db_path: "",
+            secondary_db_path: "",
+            secondary_name: "King James Version",
+            secondary_short: "KJV",
+            tsk_db_path: "",
+            int_db_path: "",
+            lex_db_path: "",
+            user_db_path: user_db,
+            pack_id: "bsb",
+            pack_short: "BSB",
+            pack_name: "Berean Standard Bible",
+            packs: move packs,
+            book_id: 43u32,
+            chapter: 1u32,
+            active_verse: .None,
+            range_end_verse: .None,
+            scroll_anchor_row: 0u64,
+            scroll_top_pt: 0.0,
+            verses: [],
+            chapter_tokens: Map.new<i64, Vec<graphe_core.InlineToken>>(),
+            secondary_verses: [],
+            highlights: Map.new<i64, str>(),
+            chapter_bookmarks: Map.new<i64, bool>(),
+            chapter_note_ids: Map.new<i64, bool>(),
+            interlinear: [],
+            active_strongs: "",
+            word_gloss_filter: "",
+            word_occ_limit: 16i64,
+            word_study: .None,
+            xrefs: [],
+            parallel_rows: [],
+            commentaries: [],
+            layout: .Focus,
+            inspector_tab: .Greek,
+            notes_sub_tab: .Editor,
+            overlay: .None,
+            theme: .Obsidian,
+            prose_size: 19.0,
+            show_vnums: true,
+            use_alt_serif: false,
+            lexicon_expanded: false,
+            palette_query: "",
+            palette_sel: 0u64,
+            palette_hits: [],
+            palette_lex_hits: [],
+            palette_note_hits: [],
+            picker_filter: "",
+            picker_book_id: 43u32,
+            picker_chapter_sel: 1u32,
+            pack_filter: "all",
+            selected_pack_id: "bsb",
+            pack_import_open: false,
+            pack_import_path: "",
+            last_search: "",
+            search_hits: [],
+            note_title: "",
+            note_body: "",
+            note_caret: 0u64,
+            note_body_focused: false,
+            note_end_verse: 1u32,
+            recent_notes: [],
+            bookmarks: [],
+            highlight_filter: "all",
+            all_highlights: [],
+            toast: "",
+        }
+        sync_pack_paths(mut s)
+        load_chapter_into(mut s, 43u32, 1u32, .None, .None)
+
+        let sh = ui.Window.headless(.Dark)
+        let w = ui.Scene.open<Msg>(4096u64, 1200.0, 800.0)
+        w.prefer(.Instant)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        assert s.scroll_top_pt == 0.0
+
+        // 1. Touchpad / mouse wheel scroll over reader pane
+        w.input_with(
+            mut s,
+            ui.Input.Wheel { x: 600.0, y: 400.0, dx: 0.0, dy: 48.0, phase: .Changed, momentum_phase: .None, precise: true },
+            test_draw,
+            test_on,
+        )
+        assert s.scroll_top_pt < -40.0
+
+        // 2. Keyboard Down arrow scrolls further
+        let after_wheel = s.scroll_top_pt
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        w.input_with(mut s, ui.Input.Key { key: ui.KeyIn.Down, mods: ui.Mods {} }, test_draw, test_on)
+        assert s.scroll_top_pt < after_wheel
+
+        // 3. Ctrl+K opens Command Palette AND auto-focuses palette_input for immediate typing
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        w.input_with(mut s, ui.Input.Key { key: ui.KeyIn.Char { ch: 107u32 }, mods: ui.Mods { cmd: true } }, test_draw, test_on)
+        assert s.overlay is .CommandPalette
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        w.input_with(mut s, ui.Input.Commit { text: "Rom 8:1", composed: false }, test_draw, test_on)
+        assert s.palette_query == "Rom 8:1"
     }
 }
