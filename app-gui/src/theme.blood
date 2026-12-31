@@ -5,6 +5,7 @@ pub const FACE_SERIF: u8 = 16u8
 pub const FACE_SERIF_MED: u8 = 17u8
 pub const FACE_SERIF_DISPLAY: u8 = 18u8
 pub const FACE_SERIF_ITALIC: u8 = 19u8
+pub const FACE_SERIF_ALT: u8 = 20u8
 
 @derive(Copy, Eq, Show)
 pub enum ThemeMode {
@@ -155,6 +156,10 @@ pub fn highlight_wash(p: Palette, color_name: str) -> Option<ui.Color> {
     }
 }
 
+pub fn prose_font(size_pt: f32, line_height: f32, use_alt: bool) -> ui.Font {
+    ui.Font { size_pt, face: if use_alt { FACE_SERIF_ALT } else { FACE_SERIF }, explicit_face: true, line_height }
+}
+
 pub fn serif_font(size_pt: f32, line_height: f32) -> ui.Font {
     ui.Font { size_pt, face: FACE_SERIF, explicit_face: true, line_height }
 }
@@ -248,8 +253,14 @@ pub fn register_editorial_fonts<WinId, Msg>(mut r: ui.app.Runner<WinId, Msg>) ne
     } else {
         regular.clone()
     }
+    let alt = if std.sys.Fs.exists("/usr/share/fonts/liberation/LiberationSerif-Regular.ttf") ?? false {
+        "/usr/share/fonts/liberation/LiberationSerif-Regular.ttf"
+    } else {
+        regular.clone()
+    }
     r.font(FACE_SERIF, regular, 0u8)
     r.font(FACE_SERIF_MED, medium, 0u8)
     r.font(FACE_SERIF_DISPLAY, display, 0u8)
     r.font(FACE_SERIF_ITALIC, italic, 0u8)
+    r.font(FACE_SERIF_ALT, alt, 0u8)
 }

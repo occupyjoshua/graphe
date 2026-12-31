@@ -240,3 +240,62 @@ test "user_db persists highlights and verse notes in SQLite" {
         assert load_verse_note(db, rom81)? is .None
     }
 }
+
+test "library discovers all 6 starter packs and resolves xrefs, interlinear, lexicon, parallel, and commentary" {
+    provide { std.sys.Host } {
+        let packs = discover_packs("resources")
+        assert packs.len() >= 6u64
+
+        // Strong's parser
+        assert parse_strongs_query("g3056") == .Some("G3056")
+        assert parse_strongs_query("H07225") == .Some("H7225")
+        assert parse_strongs_query("John 1:1") is .None
+
+        // John 1:1 across every study pack
+        let jhn11 = encode_verse_id(43u32, 1u32, 1u32)
+        let bsb_jhn1 = load_chapter("resources/bsb/pack.db", 43u32, 1u32)?
+        assert bsb_jhn1[0u64].heading == .Some("The Beginning")
+
+        let xrefs = load_verse_xrefs("resources/tsk/pack.db", "resources/bsb/pack.db", jhn11, 8i64)?
+        assert xrefs.len() >= 5u64
+
+        let inter = load_verse_interlinear("resources/berean-interlinear/pack.db", jhn11)?
+        assert inter.len() >= 8u64
+
+        let .Some(logos) = load_word_study(WordStudyQuery {
+            int_db_path: "resources/berean-interlinear/pack.db",
+            lex_db_path: "resources/stepbible-lexicon/pack.db",
+            bible_db_path: "resources/bsb/pack.db",
+            strongs: "G3056",
+            occ_limit: 10i64,
+        })? else {
+            assert false
+            return
+        }
+        assert logos.total_count >= 300i64
+        assert logos.freq_bars.len() >= 2u64
+        assert logos.occurrences.len() >= 5u64
+
+        // Hebrew RTL word study on Genesis 1:1 (H7225)
+        let .Some(reshit) = load_word_study(WordStudyQuery {
+            int_db_path: "resources/berean-interlinear/pack.db",
+            lex_db_path: "resources/stepbible-lexicon/pack.db",
+            bible_db_path: "resources/bsb/pack.db",
+            strongs: "H7225",
+            occ_limit: 10i64,
+        })? else {
+            assert false
+            return
+        }
+        assert reshit.lang == "he"
+        assert reshit.total_count >= 40i64
+
+        // Parallel BSB + KJV + Greek
+        let par = load_parallel_verses(packs, "resources/berean-interlinear/pack.db", jhn11)
+        assert par.len() >= 3u64
+
+        // JFB Commentary on John 1:1
+        let comm = load_verse_commentary("resources/jfb/pack.db", jhn11)?
+        assert comm.len() >= 1u64
+    }
+}

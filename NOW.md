@@ -1,33 +1,34 @@
 # NOW — Graphe Status
 
-- **Target:** Personal-use Bible study desktop app (and for pastor friends).
+- **Target:** Personal-use offline Bible study desktop app (and for pastor friends).
 - **Host:** `omarchy` (laptop), `/home/joshy/Projects/occupy/graphe`
-- **Milestone:** **Vertical Slice #1 + AAA Editorial UI ("Editorial Study + Precision Instrument") Complete & Verified**
+- **Milestone:** **Full Interactive Prototype Parity Complete & Verified (All 6 Real Offline Packs + 3 Workspace States + All 4 Overlays)**
 
 ## Completed & Verified
-1. **Repo & Blood `0.0.26` Workspace:** `workspace.blood`, `core/` (`graphe_core`), `app-gui/` (`graphe_gui`), `pack-builder/`, `resources/bsb/`, `user/schema.sql`, `LICENSE` (`MITNC-1.0`).
-2. **Full Berean Standard Bible Pack (`resources/bsb/pack.db`):**
-   - Official public-domain `bsb.txt` ingested (`66` books, `1,189` chapters, `31,102` verses), verified with `verify_pack.py --require-complete` and `12/12` Python tests.
-   - `bsqlite` v0.0.26 FTS5 gotcha solved: `verses_fts` indexes `(text)` with `rowid = verse_id` (no column-level `UNINDEXED`).
-3. **Headless Blood `core/` Engine (`graphe_core`):**
-   - `core/src/canon.blood`: 66-book canon, `BBCCCVVV` verse IDs, canonical reference parser (passes all 75 golden JSON vectors + 900 `verify.property` trials).
-   - `core/src/pack.blood`: linear `BiblePack` (`bsqlite.Database` + `defer close()`), chapter/passage queries, and FTS5 search with safe fallback quoting.
-   - `core/src/user_db.blood`: `user/notes.db` SQLite persistence for verse highlights (`brass`, `sage`, `slate`, `crimson`, `lavender`) and anchored verse notes.
-   - `blood check` (`ok`), `blood lint` (`0 lint findings`), `blood test` (`7 passed, 0 failed`).
-4. **AAA Editorial Study UI (`app-gui/` -> `./graphe`):**
-   - **3 Locked Themes (`app-gui/src/theme.blood`):** Warm Obsidian (default dark), Archival Linen (light), and Written in Blood (easter egg), with 100% palette-aware ghost/segmented controls (zero hardcoded `.Dark` `ui.kit` buttons).
-   - **Real Serif Book Typography:** Registered `NotoSerif-Regular`, `NotoSerif-Medium`, `NotoSerifDisplay-Medium`, and `NotoSerif-Italic` via `ui.app.Runner.font` (`FACE_USER` slots 16–19), paired with system sans for UI chrome and `FACE_MONO` for refs/shortcuts; ~635pt measure, `1.68x` leading, antique-brass chapter/pericope eyebrows, rubric-crimson drop-cap chapter numeral, subtle muted verse numbers, and floating sheets inside the desk well.
-   - **Anti-Logos Chrome & Keyboard Craft (`app-gui/src/main.blood`):** Single 36px unified top bar (`Γ · John 1 · BSB`, `● A` pill when split, `Jump or search… Ctrl+K` trigger, `Focus | Inspector`, `AA` size cycle, theme cycle); modal `Ctrl+K` / `/` Command Palette overlay (`v.zstack` + `Style { overlay: true, blocks_input: true }`) with live ref detection & FTS5 previews; `[`/`]` or `Alt+Left/Right` chapter stepping; layered `Esc` unwind.
-   - **Progressive Disclosure & 38px Gutter Rail:** Opens in State 1 (Focus Reader); clicking any verse or toggling Inspector opens State 2 with the 38px center gutter rail (`U` clear + 5 highlight dots persisted to `user/notes.db` + Note + Copy via `wl-copy`) and the right Study Inspector sheet with a single hairline tab strip (`Search`, `Notes`, `Refs`, `Parallel`, `Greek`).
-   - Verified live on Hyprland across Warm Obsidian Focus, Warm Obsidian Split Inspector, Archival Linen Split Inspector, and Written in Blood `Ctrl+K` Command Palette.
+1. **All 6 Reproducible Offline Starter Packs (`pack-builder/build_starter_packs.py` -> `resources/*/pack.db`):**
+   - `resources/bsb/` — Berean Standard Bible (`66` books, `1,189` chapters, `31,102` verses, `3,104` pericope headings, FTS5) — CC0 / Public Domain.
+   - `resources/kjv/` — King James Version 1769 (`66` books, `1,189` chapters, `31,102` verses, FTS5) — Public Domain.
+   - `resources/berean-interlinear/` — Berean Hebrew OT + Greek NT Reverse Interlinear (`443,625` aligned words, `13,876` Strong's lemmas, precomputed BSB translation frequency tables) — CC0 / Public Domain.
+   - `resources/stepbible-lexicon/` — STEPBible `TBESG` + `TBESH` Concise Greek & Hebrew Lexicons (`19,570` entries) — CC BY 4.0.
+   - `resources/tsk/` — Treasury of Scripture Knowledge / OpenBible Cross-References (`344,799` ranked links) — CC BY 4.0 / Public Domain.
+   - `resources/jfb/` — Jamieson–Fausset–Brown Commentary (`19,464` verse-synced exposition entries) — Public Domain.
+2. **Headless Blood `core/` Engine (`core/src/{canon,pack,user_db,library,core_tests}.blood`):**
+   - Canonical 66-book Bible table, `BBCCCVVV` verse IDs, passage reference parser (all 75 golden JSON vectors + 900 `verify.property` trials), and Strong's query parser (`G3056`, `H7225`).
+   - Multi-pack `Library` auto-discovery (`discover_packs`), pure-Blood `bsqlite` FTS5 search, TSK cross-ref resolver, Berean interlinear + STEPBible lexicon + frequency-filtered verse occurrence resolver, multi-pack parallel verse resolver (BSB + KJV + Greek/RTL Hebrew), JFB commentary resolver, and `user/notes.db` persistence for highlights and notes.
+   - `blood check` (`ok`), `blood lint` (`0 lint findings`), `blood test` (`8 passed, 0 failed`).
+3. **Full Prototype Native GPU App (`app-gui/src/{theme,inspector,overlays,main}.blood` -> `./graphe`):**
+   - **3 Progressive Workspace States (`Focus | Inspector | Workbench`, `Ctrl+I`, `Ctrl+\`):** Focus Reader, Book + 38px Center Gutter Rail + Study Inspector, and 3-Pane Disciplined Workbench (`BSB | KJV Link Set A | Study Inspector`).
+   - **All 6 Live Study Inspector Tabs:** `Greek` (polytonic Greek & RTL pointed Hebrew lemmas, Strong's + morph badge, STEPBible gloss, clickable BSB translation frequency bars, clickable reverse-interlinear word cards, clickable verse occurrences), `Refs` (344k TSK cross-refs with BSB previews), `Parallel` (BSB + KJV + SBLGNT/WLC), `Comm` (JFB exposition), `Notes` (`user/notes.db`), and `Search` (FTS5).
+   - **All 4 Interactive Overlays:** `Ctrl+K`/`/` Command Palette (passages + Strong's + FTS5 + commands), `Ctrl+G` 66-Book Canonical Picker & Chapter Matrix (click `John 1 ▾`), `Ctrl+L` Offline BYOR Pack Library with live mount toggles & `manifest.toml` provenance (click `BSB`), and `AA` Typography & Theme Popover (`A−/A+`, verse numbers toggle, Noto/Liberation Serif toggle, Warm Obsidian / Archival Linen / Written in Blood themes).
+   - Verified live on Hyprland across Greek Interlinear (`John 1:1` `G3056`), Hebrew RTL (`Gen 1:1` `H7225`), Archival Linen 3-Pane Workbench (`BSB + KJV + JFB`), 66-Book Picker, and 6-Pack Library.
 
-## Next Steps (Vertical Slice #2)
-- Multi-pack `Library` mounting in `core/` (discover `resources/*/manifest.toml` + `pack.db`).
-- Pack builders for KJV (`Parallel` tab + State 3 workbench), Treasury of Scripture Knowledge (`Refs` tab), and a classic commentary (JFB / Matthew Henry).
-- Verse-synced multi-pane Link Set A scrolling & State 3 3-column workbench (`Ctrl+\`).
+## Next Polish / Future Milestones
+- Clickable individual English word tokens inline inside the reading prose (currently clicking a verse anchors it and opens all its clickable interlinear word cards right beside it).
+- `.desktop` launcher entry + SVG/PNG app icon installation (`design/icons/graphe-icon-01-rubric-gamma-*.png`) for Omarchy's app launcher.
+- BYOR importers (USFM / Markdown / Obsidian) & `app-tui/` terminal frontend sharing `core/`.
 
 ## Key Paths
-- `docs/DESIGN_SYSTEM.md`, `design/review-board.html`, `design/concept-art/`
-- `core/src/{canon,pack,user_db,core_tests}.blood`
-- `app-gui/src/{theme,main}.blood`
-- `pack-builder/{build_bsb,verify_pack,canon}.py`
+- `core/src/{canon,pack,user_db,library,core_tests}.blood`
+- `app-gui/src/{theme,inspector,overlays,main}.blood`
+- `pack-builder/{build_starter_packs,build_bsb,verify_pack,canon}.py`
+- `docs/{DESIGN_SYSTEM,PACK_SCHEMA}.md`

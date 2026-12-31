@@ -1,0 +1,538 @@
+namespace graphe_core
+
+@derive(Eq, Show)
+pub struct PackEntry {
+    pub id: str
+    pub kind: str
+    pub name: str
+    pub short_name: str
+    pub license: str
+    pub attribution: str
+    pub version: str
+    pub db_path: str
+    pub manifest_path: str
+    pub mounted: bool
+}
+
+@derive(Eq, Show)
+pub struct CrossRefCard {
+    pub to_start_id: i64
+    pub to_end_id: i64
+    pub ref_label: str
+    pub votes: i64
+    pub text: str
+}
+
+@derive(Eq, Show)
+pub struct InterlinearWord {
+    pub word_ord: u32
+    pub lang: str
+    pub original: str
+    pub translit: str
+    pub strongs: str
+    pub morph: str
+    pub morph_desc: str
+    pub english: str
+}
+
+@derive(Eq, Show)
+pub struct FreqBar {
+    pub gloss: str
+    pub count: i64
+    pub pct: u32
+}
+
+@derive(Eq, Show)
+pub struct WordOccurrence {
+    pub verse_id: i64
+    pub book_id: u32
+    pub chapter: u32
+    pub verse: u32
+    pub ref_label: str
+    pub text: str
+}
+
+@derive(Eq, Show)
+pub struct WordStudy {
+    pub strongs: str
+    pub lang: str
+    pub lemma: str
+    pub translit: str
+    pub morph: str
+    pub short_gloss: str
+    pub definition: str
+    pub total_count: i64
+    pub freq_bars: Vec<FreqBar>
+    pub occurrences: Vec<WordOccurrence>
+}
+
+@derive(Eq, Show)
+pub struct ParallelRow {
+    pub short_name: str
+    pub name: str
+    pub text: str
+    pub is_rtl: bool
+}
+
+@derive(Eq, Show)
+pub struct CommentaryEntry {
+    pub author: str
+    pub ref_label: str
+    pub body: str
+}
+
+priv fn cell_i64(v: bsqlite.OwnedVal) -> i64 {
+    match v { .Int(n) => n, _ => 0i64 }
+}
+
+priv fn cell_str(v: bsqlite.OwnedVal) -> str {
+    match v {
+        .Text(b) => std.text.from_utf8_slice(b.view_of()) ?? "",
+        _ => "",
+    }
+}
+
+pub fn format_verse_id_ref(verse_id: i64) -> str {
+    let dec = decode_verse_id(verse_id)
+    match book_by_id(dec.book_id) {
+        .Some(b) => "${b.name} ${dec.chapter}:${dec.verse}",
+        .None => "Verse ${verse_id}",
+    }
+}
+
+pub fn format_verse_range_ref(start_id: i64, end_id: i64) -> str {
+    if start_id == end_id {
+        return format_verse_id_ref(start_id)
+    }
+    let a = decode_verse_id(start_id)
+    let b = decode_verse_id(end_id)
+    let bname = match book_by_id(a.book_id) {
+        .Some(bk) => bk.name,
+        .None => "Book ${a.book_id}",
+    }
+    if a.book_id == b.book_id && a.chapter == b.chapter {
+        "${bname} ${a.chapter}:${a.verse}-${b.verse}"
+    } else if a.book_id == b.book_id {
+        "${bname} ${a.chapter}:${a.verse}-${b.chapter}:${b.verse}"
+    } else {
+        "${format_verse_id_ref(start_id)}-${format_verse_id_ref(end_id)}"
+    }
+}
+
+// Parse a Strong's lookup token like "G3056", "g0746", "H7225" -> canonical "G3056" / "H7225".
+pub fn parse_strongs_query(raw: str) -> Option<str> {
+    let t = raw.trim()
+    if t.len() < 2u64 || t.len() > 7u64 {
+        return .None
+    }
+    let b0 = t.byte(0u64)
+    let prefix = if b0 == 71u8 || b0 == 103u8 {
+        "G"
+    } else if b0 == 72u8 || b0 == 104u8 {
+        "H"
+    } else {
+        return .None
+    }
+    let num_part: view str = t[1u64..t.len()]
+    for i in 0u64..num_part.len() {
+        let d = num_part.byte(i)
+        if d < 48u8 || d > 57u8 {
+            return .None
+        }
+    }
+    let n = std.num.parse_u64(num_part) ?? 0u64
+    if n == 0u64 || n > 99999u64 {
+        return .None
+    }
+    .Some("${prefix}${n}")
+}
+
+priv fn unquote_toml_val(raw: str) -> str {
+    let t = raw.trim()
+    if t.len() >= 2u64 && t.starts_with("\"") && t.ends_with("\"") {
+        let inner = t[1u64..t.len() - 1u64].clone()
+        return inner.replace("\\\"", "\"").replace("\\\\", "\\")
+    }
+    t
+}
+
+priv fn kind_sort_rank(kind: str) -> u32 {
+    match kind {
+        "bible" => 1u32,
+        "alignment" => 2u32,
+        "lexicon" => 3u32,
+        "xref" => 4u32,
+        "commentary" => 5u32,
+        _ => 9u32,
+    }
+}
+
+pub fn discover_packs(resources_dir: str) -> Vec<PackEntry> needs { std.sys.Fs } {
+    let out: Vec<PackEntry> = []
+    let entries = std.sys.Fs.list(resources_dir) ?? []
+    for entry in entries {
+        let folder = std.path.join(resources_dir, entry.name)
+        let manifest_path = std.path.join(folder, "manifest.toml")
+        let db_path = std.path.join(folder, "pack.db")
+        if !(std.sys.Fs.exists(manifest_path) ?? false) || !(std.sys.Fs.exists(db_path) ?? false) {
+            continue
+        }
+        let raw = std.sys.Fs.read_text(manifest_path) ?? ""
+        let id = entry.name.clone()
+        let kind = "unknown"
+        let name = entry.name.clone()
+        let short_name = entry.name.clone()
+        let license = ""
+        let attribution = ""
+        let version = ""
+        for line in raw.lines() {
+            let trimmed = line.trim()
+            if trimmed.is_empty() || trimmed.starts_with("#") { continue }
+            let eq = trimmed.find("=") ?? 999999u64
+            if eq >= trimmed.len() { continue }
+            let k = trimmed[0u64..eq].trim()
+            let v = unquote_toml_val(trimmed[eq + 1u64..trimmed.len()])
+            match k {
+                "id" => id = v,
+                "kind" => kind = v,
+                "name" => name = v,
+                "short_name" => short_name = v,
+                "license" => license = v,
+                "attribution" => attribution = v,
+                "version" => version = v,
+                _ => {},
+            }
+        }
+        out.push(PackEntry {
+            id,
+            kind,
+            name,
+            short_name,
+            license,
+            attribution,
+            version,
+            db_path,
+            manifest_path,
+            mounted: true,
+        })
+    }
+    // Sort deterministically by kind rank, with BSB before KJV
+    let sorted: Vec<PackEntry> = []
+    for rank in 1u32..=9u32 {
+        for p in out {
+            if kind_sort_rank(p.kind) == rank && p.id == "bsb" {
+                sorted.push(p.clone())
+            }
+        }
+        for p in out {
+            if kind_sort_rank(p.kind) == rank && p.id != "bsb" {
+                sorted.push(p.clone())
+            }
+        }
+    }
+    sorted
+}
+
+pub fn load_verse_xrefs(tsk_db_path: str, bible_db_path: str, verse_id: i64, limit: i64) -> Vec<CrossRefCard> needs { std.sys.Fs } fails { PackError } {
+    if !(std.sys.Fs.exists(tsk_db_path) ?? false) {
+        return []
+    }
+    let tsk = try { bsqlite.Database.open(tsk_db_path)? } catch { e => fail .Sql(e) }
+    defer tsk.close()
+    let lim = if limit <= 0i64 { 14i64 } else { limit }
+    let rs = try {
+        tsk.query_params(
+            "SELECT to_start_id, to_end_id, votes FROM xrefs WHERE from_verse_id = ? ORDER BY votes DESC LIMIT ?",
+            [bsqlite.OwnedVal.Int(verse_id), bsqlite.OwnedVal.Int(lim)],
+        )?
+    } catch { e => fail .Sql(e) }
+
+    let bible = try { bsqlite.Database.open(bible_db_path)? } catch { e => fail .Sql(e) }
+    defer bible.close()
+
+    let out = Vec.with_capacity<CrossRefCard>(rs.rows.len())
+    for row in rs.rows {
+        if row.vals.len() < 3u64 { continue }
+        let s_id = cell_i64(row.vals[0u64])
+        let e_id = cell_i64(row.vals[1u64])
+        let votes = cell_i64(row.vals[2u64])
+        let ref_label = format_verse_range_ref(s_id, e_id)
+
+        let parts: Vec<str> = []
+        let vres = try bible.query_params(
+            "SELECT text FROM verses WHERE verse_id BETWEEN ? AND ? ORDER BY verse_id ASC LIMIT 3",
+            [bsqlite.OwnedVal.Int(s_id), bsqlite.OwnedVal.Int(e_id)],
+        )
+        if vres is .Ok(vrs) {
+            for vr in vrs.rows {
+                if vr.vals.len() >= 1u64 {
+                    let t = cell_str(vr.vals[0u64])
+                    if !t.is_empty() { parts.push(move t) }
+                }
+            }
+        }
+        let preview = std.text.join(parts, " ")
+        out.push(CrossRefCard { to_start_id: s_id, to_end_id: e_id, ref_label, votes, text: preview })
+    }
+    out
+}
+
+pub fn load_verse_interlinear(int_db_path: str, verse_id: i64) -> Vec<InterlinearWord> needs { std.sys.Fs } fails { PackError } {
+    if !(std.sys.Fs.exists(int_db_path) ?? false) {
+        return []
+    }
+    let db = try { bsqlite.Database.open(int_db_path)? } catch { e => fail .Sql(e) }
+    defer db.close()
+    let rs = try {
+        db.query_params(
+            "SELECT word_ord, lang, original, translit, strongs, morph, morph_desc, english FROM words WHERE verse_id = ? ORDER BY word_ord ASC",
+            [bsqlite.OwnedVal.Int(verse_id)],
+        )?
+    } catch { e => fail .Sql(e) }
+    let out = Vec.with_capacity<InterlinearWord>(rs.rows.len())
+    for row in rs.rows {
+        if row.vals.len() < 8u64 { continue }
+        out.push(InterlinearWord {
+            word_ord: cell_i64(row.vals[0u64]).to_u32(),
+            lang: cell_str(row.vals[1u64]),
+            original: cell_str(row.vals[2u64]),
+            translit: cell_str(row.vals[3u64]),
+            strongs: cell_str(row.vals[4u64]),
+            morph: cell_str(row.vals[5u64]),
+            morph_desc: cell_str(row.vals[6u64]),
+            english: cell_str(row.vals[7u64]),
+        })
+    }
+    out
+}
+
+pub struct WordStudyQuery {
+    pub int_db_path: str
+    pub lex_db_path: str
+    pub bible_db_path: str
+    pub strongs: str
+    pub gloss_filter: str = ""
+    pub occ_limit: i64 = 14i64
+}
+
+pub fn load_word_study(q: WordStudyQuery) -> Option<WordStudy> needs { std.sys.Fs } fails { PackError } {
+    let .Some(sid) = parse_strongs_query(q.strongs) else {
+        return .None
+    }
+    let lang = if sid.starts_with("H") { "he" } else { "grc" }
+    let lemma = ""
+    let translit = ""
+    let morph = ""
+    let short_gloss = ""
+    let definition = ""
+
+    if std.sys.Fs.exists(q.lex_db_path) ?? false {
+        let lex = try { bsqlite.Database.open(q.lex_db_path)? } catch { e => fail .Sql(e) }
+        defer lex.close()
+        let lrs = try {
+            lex.query_params(
+                "SELECT lang, lemma, translit, morph, short_gloss, definition FROM entries WHERE strongs = ? LIMIT 1",
+                [bsqlite.OwnedVal.Text(std.bytes.of_str(sid))],
+            )?
+        } catch { e => fail .Sql(e) }
+        if !lrs.rows.is_empty() && lrs.rows[0u64].vals.len() >= 6u64 {
+            let r = lrs.rows[0u64]
+            lang = cell_str(r.vals[0u64])
+            lemma = cell_str(r.vals[1u64])
+            translit = cell_str(r.vals[2u64])
+            morph = cell_str(r.vals[3u64])
+            short_gloss = cell_str(r.vals[4u64])
+            definition = cell_str(r.vals[5u64])
+        }
+    }
+
+    let total_count: i64 = 0i64
+    let freq_bars: Vec<FreqBar> = []
+    let occurrences: Vec<WordOccurrence> = []
+
+    if std.sys.Fs.exists(q.int_db_path) ?? false {
+        let idb = try { bsqlite.Database.open(q.int_db_path)? } catch { e => fail .Sql(e) }
+        defer idb.close()
+
+        let trs = try {
+            idb.query_params(
+                "SELECT total_count FROM strongs_totals WHERE strongs = ? LIMIT 1",
+                [bsqlite.OwnedVal.Text(std.bytes.of_str(sid))],
+            )?
+        } catch { e => fail .Sql(e) }
+        if !trs.rows.is_empty() && trs.rows[0u64].vals.len() >= 1u64 {
+            total_count = cell_i64(trs.rows[0u64].vals[0u64])
+        }
+
+        let frs = try {
+            idb.query_params(
+                "SELECT gloss, occurrences FROM strongs_freq WHERE strongs = ? ORDER BY occurrences DESC LIMIT 5",
+                [bsqlite.OwnedVal.Text(std.bytes.of_str(sid))],
+            )?
+        } catch { e => fail .Sql(e) }
+        let denom = if total_count > 0i64 { total_count } else { 1i64 }
+        for frow in frs.rows {
+            if frow.vals.len() < 2u64 { continue }
+            let g = cell_str(frow.vals[0u64])
+            let cnt = cell_i64(frow.vals[1u64])
+            let pct_raw = (cnt * 100i64) / denom
+            let pct = std.num.clamp(pct_raw, 4i64, 100i64).to_u32()
+            freq_bars.push(FreqBar { gloss: g, count: cnt, pct })
+        }
+
+        // Pull clickable verse occurrences (optionally filtered by clicked frequency bar gloss)
+        let lim = if q.occ_limit <= 0i64 { 20i64 } else { q.occ_limit }
+        let filt = q.gloss_filter.trim()
+        let ors = if filt.is_empty() {
+            try {
+                idb.query_params(
+                    "SELECT DISTINCT verse_id FROM words WHERE strongs = ? ORDER BY verse_id ASC LIMIT ?",
+                    [bsqlite.OwnedVal.Text(std.bytes.of_str(sid)), bsqlite.OwnedVal.Int(lim)],
+                )?
+            } catch { e => fail .Sql(e) }
+        } else {
+            let pat = "%${filt}%"
+            try {
+                idb.query_params(
+                    "SELECT DISTINCT verse_id FROM words WHERE strongs = ? AND english LIKE ? ORDER BY verse_id ASC LIMIT ?",
+                    [
+                        bsqlite.OwnedVal.Text(std.bytes.of_str(sid)),
+                        bsqlite.OwnedVal.Text(std.bytes.of_str(pat)),
+                        bsqlite.OwnedVal.Int(lim),
+                    ],
+                )?
+            } catch { e => fail .Sql(e) }
+        }
+
+        if std.sys.Fs.exists(q.bible_db_path) ?? false {
+            let bdb = try { bsqlite.Database.open(q.bible_db_path)? } catch { e => fail .Sql(e) }
+            defer bdb.close()
+            for orow in ors.rows {
+                if orow.vals.len() < 1u64 { continue }
+                let vid = cell_i64(orow.vals[0u64])
+                let dec = decode_verse_id(vid)
+                let vrs = try {
+                    bdb.query_params(
+                        "SELECT ref_label, text FROM verses WHERE verse_id = ? LIMIT 1",
+                        [bsqlite.OwnedVal.Int(vid)],
+                    )?
+                } catch { e => fail .Sql(e) }
+                if !vrs.rows.is_empty() && vrs.rows[0u64].vals.len() >= 2u64 {
+                    let rlbl = cell_str(vrs.rows[0u64].vals[0u64])
+                    let txt = cell_str(vrs.rows[0u64].vals[1u64])
+                    occurrences.push(WordOccurrence {
+                        verse_id: vid,
+                        book_id: dec.book_id,
+                        chapter: dec.chapter,
+                        verse: dec.verse,
+                        ref_label: rlbl,
+                        text: txt,
+                    })
+                }
+            }
+        }
+    }
+
+    if lemma.is_empty() && total_count == 0i64 {
+        return .None
+    }
+    .Some(WordStudy {
+        strongs: sid,
+        lang,
+        lemma,
+        translit,
+        morph,
+        short_gloss,
+        definition,
+        total_count,
+        freq_bars,
+        occurrences,
+    })
+}
+
+pub fn load_parallel_verses(
+    packs: Vec<PackEntry>,
+    int_db_path: str,
+    verse_id: i64,
+) -> Vec<ParallelRow> needs { std.sys.Fs } {
+    let out: Vec<ParallelRow> = []
+    for p in packs {
+        if !p.mounted || p.kind != "bible" { continue }
+        let txt = match try bsqlite.Database.open(p.db_path) {
+            .Ok(db) => {
+                defer db.close()
+                match try db.query_params(
+                    "SELECT text FROM verses WHERE verse_id = ? LIMIT 1",
+                    [bsqlite.OwnedVal.Int(verse_id)],
+                ) {
+                    .Ok(rs) => if !rs.rows.is_empty() && rs.rows[0u64].vals.len() >= 1u64 {
+                        cell_str(rs.rows[0u64].vals[0u64])
+                    } else { "" },
+                    .Err(_) => "",
+                }
+            },
+            .Err(_) => "",
+        }
+        if !txt.is_empty() {
+            out.push(ParallelRow {
+                short_name: p.short_name.clone(),
+                name: p.name.clone(),
+                text: move txt,
+                is_rtl: false,
+            })
+        }
+    }
+
+    // Reconstruct original Greek (NT) or pointed Hebrew (OT) line from Berean Interlinear
+    if !int_db_path.is_empty() {
+        let words = load_verse_interlinear(int_db_path, verse_id) ?? []
+        if !words.is_empty() {
+            let parts: Vec<str> = []
+            let is_hebrew = words[0u64].lang == "he"
+            for w in words {
+                if !w.original.is_empty() {
+                    parts.push(w.original.clone())
+                }
+            }
+            if !parts.is_empty() {
+                out.push(ParallelRow {
+                    short_name: if is_hebrew { "WLC" } else { "SBLGNT" },
+                    name: if is_hebrew { "Westminster Leningrad Codex (Hebrew)" } else { "Nestle / SBL Greek NT" },
+                    text: std.text.join(parts, " "),
+                    is_rtl: is_hebrew,
+                })
+            }
+        }
+    }
+    out
+}
+
+pub fn load_verse_commentary(jfb_db_path: str, verse_id: i64) -> Vec<CommentaryEntry> needs { std.sys.Fs } fails { PackError } {
+    if !(std.sys.Fs.exists(jfb_db_path) ?? false) {
+        return []
+    }
+    let dec = decode_verse_id(verse_id)
+    let db = try { bsqlite.Database.open(jfb_db_path)? } catch { e => fail .Sql(e) }
+    defer db.close()
+    let rs = try {
+        db.query_params(
+            "SELECT author, ref_label, body FROM entries WHERE book_id = ? AND chapter = ? AND start_verse_id <= ? AND end_verse_id >= ? ORDER BY start_verse_id ASC LIMIT 4",
+            [
+                bsqlite.OwnedVal.Int(dec.book_id.to_i64()),
+                bsqlite.OwnedVal.Int(dec.chapter.to_i64()),
+                bsqlite.OwnedVal.Int(verse_id),
+                bsqlite.OwnedVal.Int(verse_id),
+            ],
+        )?
+    } catch { e => fail .Sql(e) }
+    let out = Vec.with_capacity<CommentaryEntry>(rs.rows.len())
+    for row in rs.rows {
+        if row.vals.len() < 3u64 { continue }
+        out.push(CommentaryEntry {
+            author: cell_str(row.vals[0u64]),
+            ref_label: cell_str(row.vals[1u64]),
+            body: cell_str(row.vals[2u64]),
+        })
+    }
+    out
+}

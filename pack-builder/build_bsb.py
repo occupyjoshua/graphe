@@ -238,9 +238,11 @@ def _parse_usfm_text(content: str, source_name: str) -> List[VerseRecord]:
                 pending_heading = heading_text
             continue
 
-        if line.startswith("\\v "):
+        # Strip leading paragraph/poetry marker if \v follows on the same line (e.g. "\p \v 1 ...")
+        line_for_v = re.sub(r"^\\(?:p|q\d?|m|mi|pi\d?|nb|pc|b|li\d?)\s+(?=\\v\s)", "", line)
+        if line_for_v.startswith("\\v "):
             flush()
-            m = re.match(r"^\\v\s+(\d+)(?:-\d+)?\s*(.*)$", line)
+            m = re.match(r"^\\v\s+(\d+)(?:-\d+)?\s*(.*)$", line_for_v)
             if not m or chapter is None:
                 raise ValueError(f"{source_name}: malformed \\v line: {line!r}")
             current_verse = int(m.group(1))

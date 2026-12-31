@@ -1,0 +1,15 @@
+schema_version = 1
+id = "tsk"
+kind = "xref"
+name = "Treasury of Scripture Knowledge"
+short_name = "TSK"
+language = "en"
+direction = "ltr"
+version = "2026.1"
+license = "CC BY 4.0 / Public Domain"
+license_url = "https://www.openbible.info/labs/cross-references/"
+attribution = "Cross-reference dataset compiled by OpenBible.info from the public-domain Treasury of Scripture Knowledge (CC BY 4.0)."
+source_url = "https://a.openbible.info/data/cross-references.zip"
+source_sha256 = "3885875828b7211fe31c3f7a08fe310a4b866e21a1a534c492b37c4882e72358"
+built_at = "2026-12-31T18:21:30Z"
+entry_count = 344799

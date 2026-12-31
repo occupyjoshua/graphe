@@ -1,0 +1,16 @@
+schema_version = 1
+id = "berean-interlinear"
+kind = "alignment"
+name = "Berean Interlinear (OT Hebrew + NT Greek)"
+short_name = "INT"
+language = "mul"
+direction = "ltr"
+version = "2024.1"
+license = "Public Domain (CC0 1.0)"
+license_url = "https://berean.bible/terms.htm"
+attribution = "Berean Standard Bible Translation Tables (WLC Hebrew OT + Nestle Greek NT aligned to BSB) — Public Domain."
+source_url = "https://bereanbible.com/bsb_tables.tsv"
+source_sha256 = "aa2a9a0f004d015738cd1839c7c56c3be2549e0d4f4537090c2017268c223c60"
+built_at = "2026-12-31T18:21:35Z"
+word_count = 443625
+strongs_count = 13876

@@ -1,0 +1,15 @@
+schema_version = 1
+id = "stepbible-lexicon"
+kind = "lexicon"
+name = "STEPBible Greek & Hebrew Lexicons"
+short_name = "LEX"
+language = "mul"
+direction = "ltr"
+version = "2024.1"
+license = "CC BY 4.0"
+license_url = "https://github.com/STEPBible/STEPBible-Data"
+attribution = "TBESG & TBESH Concise Lexicons created by www.STEPBible.org based on work at Tyndale House, Cambridge (CC BY 4.0)."
+source_url = "https://github.com/STEPBible/STEPBible-Data"
+source_sha256 = "62bfb5cab71188c285a19f156b2f5155621e608714ac25138a34251d9bd9c0db"
+built_at = "2026-12-31T18:21:37Z"
+entry_count = 19570
