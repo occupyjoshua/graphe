@@ -1,6 +1,6 @@
 # Graphe Resource Packs
 
-Every resource in Graphe—Bibles, lexicons, word alignments, cross-references, and commentaries—is a self-contained directory inside `resources/<pack-id>/`:
+Each resource pack (Bible, lexicon, word alignment, cross-references, or commentary) is a folder under `resources/<pack-id>/` with two files:
 
 ```text
 resources/<pack-id>/
@@ -8,12 +8,17 @@ resources/<pack-id>/
   pack.db         # SQLite 3 + FTS5 database (gitignored; built via pack-builder/)
 ```
 
-See [docs/PACK_SCHEMA.md](../docs/PACK_SCHEMA.md) for the exact SQLite table definitions, `verse_id` encoding (`BBCCCVVV`), and `manifest.toml` fields.
+See **[docs/IMPORT_RESOURCES.md](../docs/IMPORT_RESOURCES.md)** for the full step-by-step guide (for both humans and AI agents) to build, verify, and import custom packs of any kind (`bible`, `commentary`, `xref`, `alignment`, `lexicon`). See [docs/PACK_SCHEMA.md](../docs/PACK_SCHEMA.md) for the Bible schema and canonical passage parser contract.
 
-## Building Starter Packs
+## Importing a Pack
+- **In-app:** Press `Ctrl+L` → **+ Import pack**, enter the absolute path to a folder containing `manifest.toml` and `pack.db`, and click **Import**.
+- **Manual:** Drop the folder into `resources/<pack-id>/`, then press `Ctrl+L` → **Rescan**.
+
+## Building Starter & Commentary Packs
 
 ```sh
-python3 pack-builder/build_bsb.py
+python3 pack-builder/build_starter_packs.py --download
+python3 pack-builder/build_commentaries.py --download
 ```
 
 Built `.db` files are ignored by git; run `pack-builder/` to reproduce them locally from upstream public-domain / CC BY 4.0 sources.

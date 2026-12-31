@@ -1,0 +1,15 @@
+schema_version = 1
+id = "calvin"
+kind = "commentary"
+name = "John Calvin's Commentaries"
+short_name = "CALVIN"
+language = "en"
+direction = "ltr"
+version = "2026.1"
+license = "Public Domain"
+license_url = "https://creativecommons.org/publicdomain/mark/1.0/"
+attribution = "John Calvin's Commentaries (Calvin Translation Society, CCEL / HelloAO public-domain edition)."
+source_url = "https://github.com/SOTW-Historical-Commentaries/historical-commentary-resources/releases/download/sources-v1.0.0/helloao-historical-commentaries.zip"
+source_sha256 = "f8746a5553fdadd12cfee5004eca1c36bf3065b19cd7a5b3ab278fc188e7efbb"
+built_at = "2026-12-31T19:40:03Z"
+entry_count = 7332

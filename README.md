@@ -1,12 +1,12 @@
-# Graphe (*γραφή*) — *written in Blood*
+# Graphe (*γραφή*)
 
-An offline-first, fast, native Bible study application built in **Blood** (`anomalyco/blood` `v0.0.26`) with pure-Blood SQLite/FTS5 (`pkg/bsqlite`) and GPU-accelerated native text rendering (`pkg/ui` + HarfBuzz + FreeType + Vulkan/Wayland).
+Offline Bible study app written in **Blood** (`anomalyco/blood` `v0.0.26`), using pure-Blood SQLite/FTS5 (`pkg/bsqlite`) and GPU text rendering (`pkg/ui`, HarfBuzz, FreeType, Vulkan/Wayland).
 
-Designed for personal study and pastors who want print-grade book reading, instant passage lookup, full-text search, reverse-interlinear Greek & RTL Hebrew word study, linked parallel panes, cross-references, commentary, and local notes—with zero accounts, zero cloud lock-in, and zero in-app networking.
+Reads local Bible, interlinear, lexicon, cross-reference, and commentary packs from disk, and stores notes, highlights, and bookmarks in `user/notes.db`. No accounts or runtime network calls.
 
 ## Quick Start
 
-### 1. Build All 6 Offline Starter Packs
+### 1. Build Starter & Commentary Resource Packs
 
 Requires Python 3.10+ (stdlib only, no pip dependencies).
 
@@ -15,11 +15,16 @@ Requires Python 3.10+ (stdlib only, no pip dependencies).
 # and compile resources/<pack-id>/{manifest.toml,pack.db}
 python3 pack-builder/build_starter_packs.py --download
 
+# Optional: build historical & patristic commentary packs (Calvin, Chrysostom, Early Church Fathers, Matthew Henry)
+python3 pack-builder/build_commentaries.py --download
+
 # Verify Bible packs + run offline pack-builder tests
 python3 pack-builder/verify_pack.py --require-complete resources/bsb
 python3 pack-builder/verify_pack.py --require-complete resources/kjv
 python3 -m unittest discover -s pack-builder/tests -v
 ```
+
+To build or import custom Bibles, commentaries, cross-references, interlinears, or lexicons, see [docs/IMPORT_RESOURCES.md](docs/IMPORT_RESOURCES.md) (or [AGENTS.md](AGENTS.md) for agent setup).
 
 ### 2. Test, Build & Run Graphe (Blood `0.0.26`)
 
@@ -40,13 +45,16 @@ blood build graphe_gui.main -o ./graphe
 
 ### Keyboard Shortcuts
 
-- `Ctrl+K` or `/` — Command Palette (passage jump, Strong's `G3056`/`H7225`, FTS5 search, actions)
-- `Ctrl+G` — 66-Book Canonical Picker & Chapter Matrix (or click the chapter breadcrumb)
-- `Ctrl+L` — Offline BYOR Pack Library (or click the `BSB` badge)
-- `Ctrl+I` — Toggle Study Inspector · `Ctrl+\` — Toggle 3-Pane Workbench (`BSB | KJV | Inspector`)
-- `[` / `]` or `Alt+Left` / `Alt+Right` — Previous / Next Chapter
-- `Ctrl+Shift+T` — Cycle Theme (Warm Obsidian / Archival Linen / Written in Blood)
-- `Esc` — Layered unwind (Overlay → Workbench → Inspector → Focus)
+| Key | Action |
+| --- | --- |
+| `Ctrl+K` or `/` | Command palette (jump to passage, Strong's `G3056`/`H7225`, search, commands) |
+| `Ctrl+G` | Book picker |
+| `Ctrl+L` | Pack library |
+| `Ctrl+I` | Toggle inspector |
+| `Ctrl+\` | Toggle workbench (`BSB \| KJV \| Inspector`) |
+| `[` / `]` or `Alt+Left` / `Alt+Right` | Previous / next chapter |
+| `Ctrl+Shift+T` | Cycle theme (Obsidian, Linen, Blood) |
+| `Esc` | Close overlay or step back a layout (Workbench → Inspector → Focus) |
 
 ## Licensing
 

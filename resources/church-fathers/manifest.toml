@@ -1,0 +1,15 @@
+schema_version = 1
+id = "church-fathers"
+kind = "commentary"
+name = "Early Church Fathers (Patristic Catena)"
+short_name = "FATHERS"
+language = "en"
+direction = "ltr"
+version = "2026.1"
+license = "Public Domain"
+license_url = "https://github.com/HistoricalChristianFaith/Commentaries-Database"
+attribution = "Curated orthodox Early Church Fathers (Ignatius, Irenaeus, Athanasius, Basil, Gregory, Ambrose, Jerome, Augustine, Cyril, Leo, Bede) via HistoricalChristianFaith."
+source_url = "https://github.com/HistoricalChristianFaith/Commentaries-Database/releases/download/app-data-20261229/commentaries-20261229.sqlite.xz"
+source_sha256 = "a466967da870e52b50ac7e22e4b5b5be799661035217f67e6469752e3310c4b4"
+built_at = "2026-12-31T19:40:08Z"
+entry_count = 69959

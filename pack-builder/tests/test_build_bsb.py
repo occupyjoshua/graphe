@@ -147,6 +147,15 @@ class BuildBsbIntegrationTests(unittest.TestCase):
                 "SELECT rowid FROM notes_fts WHERE notes_fts MATCH 'sermon'"
             ).fetchall()
             self.assertEqual(hits, [(1,)])
+            conn.execute(
+                "INSERT OR REPLACE INTO workspace_state(key, value) VALUES (?, ?)",
+                ("theme", "linen"),
+            )
+            ws_val = conn.execute(
+                "SELECT value FROM workspace_state WHERE key = ?",
+                ("theme",),
+            ).fetchone()
+            self.assertEqual(ws_val, ("linen",))
         finally:
             conn.close()
 

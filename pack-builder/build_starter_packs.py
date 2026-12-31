@@ -710,7 +710,10 @@ def _strip_html(raw: str) -> str:
     s = re.sub(r"<[^>]+>", "", s)
     s = html.unescape(s)
     lines = [re.sub(r"\s+", " ", ln).strip() for ln in s.splitlines()]
-    return "\n".join(ln for ln in lines if ln)[:1200]
+    cleaned = "\n".join(ln for ln in lines if ln)
+    if cleaned.startswith(": "):
+        cleaned = cleaned[2:].lstrip()
+    return cleaned
 
 
 def _parse_stepbible_lex(path: Path, lang: str) -> Dict[str, Tuple[str, str, str, str, str, str]]:

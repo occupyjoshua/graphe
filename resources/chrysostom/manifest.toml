@@ -1,0 +1,15 @@
+schema_version = 1
+id = "chrysostom"
+kind = "commentary"
+name = "St. John Chrysostom's Homilies"
+short_name = "CHRY"
+language = "en"
+direction = "ltr"
+version = "2026.1"
+license = "Public Domain"
+license_url = "https://github.com/HistoricalChristianFaith/Commentaries-Database"
+attribution = "St. John Chrysostom (AD 347–407), Nicene & Post-Nicene Fathers via HistoricalChristianFaith Commentaries-Database."
+source_url = "https://github.com/HistoricalChristianFaith/Commentaries-Database/releases/download/app-data-20261229/commentaries-20261229.sqlite.xz"
+source_sha256 = "a466967da870e52b50ac7e22e4b5b5be799661035217f67e6469752e3310c4b4"
+built_at = "2026-12-31T19:40:04Z"
+entry_count = 11451
