@@ -1,0 +1,206 @@
+namespace graphe_core
+
+@derive(std.Json)
+priv struct GoldenValid {
+    input: str
+    book_id: u32
+    start_chapter: u32
+    start_verse: Option<u32>
+    end_chapter: u32
+    end_verse: Option<u32>
+    canonical: str
+    start_id: i64
+    end_id: i64
+}
+
+@derive(std.Json)
+priv struct GoldenSuite {
+    schema_version: u32
+    valid: Vec<GoldenValid>
+    invalid: Vec<str>
+}
+
+test "canon has 66 books and 1189 chapters" {
+    let books = all_books()
+    assert books.len() == 66u64
+    let ot_count: u64 = 0u64
+    let nt_count: u64 = 0u64
+    let ot_ch: u32 = 0u32
+    let nt_ch: u32 = 0u32
+    for b in books {
+        if b.is_nt {
+            nt_count = nt_count + 1u64
+            nt_ch = nt_ch + b.chapters
+        } else {
+            ot_count = ot_count + 1u64
+            ot_ch = ot_ch + b.chapters
+        }
+    }
+    assert ot_count == 39u64
+    assert nt_count == 27u64
+    assert ot_ch == 929u32
+    assert nt_ch == 260u32
+    assert ot_ch + nt_ch == 1189u32
+}
+
+test "parse_ref passes all golden JSON test vectors" {
+    provide { std.sys.Host } {
+        let raw = std.sys.Fs.read_text("core/tests/ref_parser_cases.json")?
+        let suite = std.json.decode<GoldenSuite>(raw)?
+        assert suite.valid.len() >= 40u64
+        assert suite.invalid.len() >= 20u64
+
+        for c in suite.valid {
+            let r = parse_ref(c.input)?
+            assert r.book_id == c.book_id
+            assert r.start_chapter == c.start_chapter
+            assert r.start_verse == c.start_verse
+            assert r.end_chapter == c.end_chapter
+            assert r.end_verse == c.end_verse
+            assert r.format() == c.canonical
+            assert r.start_verse_id() == c.start_id
+            assert r.end_verse_id() == c.end_id
+            // Round-trip idempotence
+            let again = parse_ref(r.format())?
+            assert again == r
+        }
+
+        for bad in suite.invalid {
+            let res = try parse_ref(bad)
+            assert res.is_err()
+        }
+    }
+}
+
+test "verify property: verse_id encode/decode bijection" {
+    verify.property(seed: 101u64, trials: 300u64) { mut t =>
+        let book_id = (t.pick(66u64) + 1u64).to_u32()
+        let ch = (t.pick(150u64) + 1u64).to_u32()
+        let vs = (t.pick(176u64) + 1u64).to_u32()
+        let vid = encode_verse_id(book_id, ch, vs)
+        let dec = decode_verse_id(vid)
+        dec.book_id == book_id && dec.chapter == ch && dec.verse == vs
+    }
+}
+
+test "verify property: generated canonical references round-trip and preserve bounds" {
+    verify.property(seed: 2026u64, trials: 300u64) { mut t =>
+        let book_id = (t.pick(66u64) + 1u64).to_u32()
+        let .Some(book) = book_by_id(book_id) else { return false }
+        let c1 = (t.pick(book.chapters.to_u64()) + 1u64).to_u32()
+        let span_c = (book.chapters - c1 + 1u32).to_u64()
+        let c2 = c1 + t.pick(span_c).to_u32()
+        let v1 = (t.pick(50u64) + 1u64).to_u32()
+        let v2_same = v1 + t.pick(30u64).to_u32()
+        let v2_cross = (t.pick(50u64) + 1u64).to_u32()
+
+        let kind = t.pick(4u64)
+        let name = if t.pick(2u64) == 0u64 { book.name } else { book.usfm }
+        let input = if kind == 0u64 {
+            "${name} ${c1}:${v1}"
+        } else if kind == 1u64 {
+            "${name} ${c1}:${v1}-${v2_same}"
+        } else if kind == 2u64 {
+            let vc = if c1 == c2 { v2_same } else { v2_cross }
+            "${name} ${c1}:${v1}-${c2}:${vc}"
+        } else if book.is_single_chapter() {
+            name
+        } else {
+            "${name} ${c1}-${c2}"
+        }
+
+        match try parse_ref(input) {
+            .Ok(r) => match try parse_ref(r.format()) {
+                .Ok(again) => r == again
+                    && r.book_id == book_id
+                    && r.start_chapter >= 1u32
+                    && r.end_chapter <= book.chapters
+                    && r.start_verse_id() <= r.end_verse_id(),
+                .Err(_) => false,
+            },
+            .Err(_) => false,
+        }
+    }
+}
+
+test "verify property: arbitrary strings never trap and valid parses obey invariants" {
+    verify.property(seed: 777u64, trials: 300u64) { mut t =>
+        let len = t.pick(20u64)
+        let buf = std.bytes.Bytes.with_capacity(len)
+        for _ in 0u64..len {
+            let choice = t.pick(70u64)
+            let byte: u8 = if choice < 26u64 {
+                (97u64 + choice).to_u8()
+            } else if choice < 52u64 {
+                (65u64 + (choice - 26u64)).to_u8()
+            } else if choice < 62u64 {
+                (48u64 + (choice - 52u64)).to_u8()
+            } else if choice == 62u64 {
+                32u8
+            } else if choice == 63u64 {
+                58u8
+            } else if choice == 64u64 {
+                45u8
+            } else if choice == 65u64 {
+                46u8
+            } else {
+                33u8
+            }
+            buf.push_byte(byte)
+        }
+        let s = buf.to_str() ?? ""
+        match try parse_ref(s) {
+            .Ok(r) => match try parse_ref(r.format()) {
+                .Ok(again) => {
+                    let .Some(book) = book_by_id(r.book_id) else { return false }
+                    r == again
+                        && r.start_chapter >= 1u32
+                        && r.end_chapter <= book.chapters
+                        && r.start_verse_id() <= r.end_verse_id()
+                },
+                .Err(_) => false,
+            },
+            .Err(_) => true,
+        }
+    }
+}
+
+test "bsqlite loads full BSB pack, reads chapters/passages, and runs FTS5 search" {
+    provide { std.sys.Host } {
+        let db = "resources/bsb/pack.db"
+        let info = load_pack_info(db)?
+        assert info.pack_id == "bsb"
+        assert info.short_name == "BSB"
+        assert info.book_count == 66u64
+        assert info.chapter_count == 1189u64
+        assert info.verse_count == 31102u64
+
+        // Romans 8 has 39 verses
+        let rom8 = load_chapter(db, 45u32, 8u32)?
+        assert rom8.len() == 39u64
+        assert rom8[0u64].ref_label == "Romans 8:1"
+        assert rom8[0u64].text.contains("no condemnation")
+
+        // Passage range: 1 Cor 13:4-7
+        let r = parse_ref("1 Cor 13:4-7")?
+        let love = load_passage(db, r)?
+        assert love.len() == 4u64
+        assert love[0u64].text.contains("Love is patient")
+
+        // FTS5 single-term search
+        let hits = search_pack(db, "condemnation", 20i64)?
+        assert hits.len() >= 1u64
+        let found_rom81 = false
+        for h in hits {
+            if h.verse_id == 45008001i64 {
+                found_rom81 = true
+            }
+        }
+        assert found_rom81
+
+        // FTS5 phrase search
+        let begin_hits = search_pack(db, "\"In the beginning\"", 20i64)?
+        assert begin_hits.len() >= 2u64
+        assert begin_hits[0u64].verse_id == 1001001i64
+    }
+}

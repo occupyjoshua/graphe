@@ -65,7 +65,7 @@ Defined verbatim in `pack-builder/schema.sql`. Designed for full compatibility w
 - `books (book_id INTEGER PRIMARY KEY, usfm TEXT NOT NULL UNIQUE, name TEXT NOT NULL, short_name TEXT NOT NULL, testament TEXT NOT NULL, chapter_count INTEGER NOT NULL, verse_count INTEGER NOT NULL)`
 - `chapters (book_id INTEGER NOT NULL, chapter INTEGER NOT NULL, verse_count INTEGER NOT NULL, PRIMARY KEY (book_id, chapter))`
 - `verses (verse_id INTEGER PRIMARY KEY, book_id INTEGER NOT NULL, chapter INTEGER NOT NULL, verse INTEGER NOT NULL, ref_label TEXT NOT NULL, heading TEXT, text TEXT NOT NULL)`
-- `verses_fts`: standalone FTS5 virtual table (`CREATE VIRTUAL TABLE verses_fts USING fts5(ref_label UNINDEXED, text)`), populated with explicit `rowid = verse_id` so joins (`JOIN verses v ON v.verse_id = verses_fts.rowid`) and `MATCH` queries work cleanly without external-content trigger dependencies.
+- `verses_fts`: standalone FTS5 virtual table (`CREATE VIRTUAL TABLE verses_fts USING fts5(text)`), populated with explicit `rowid = verse_id` (avoids `UNINDEXED`, which `bsqlite` v0.0.26 does not parse in FTS5 DDL). Joins (`JOIN verses v ON v.verse_id = verses_fts.rowid`) and direct `SELECT rowid, text FROM verses_fts WHERE verses_fts MATCH ?` queries both work cleanly.
 
 ## 5. Passage Reference Parser Contract (`core/`)
 

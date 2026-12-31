@@ -1,0 +1,4 @@
+Workspace {
+    members: ["core", "app-gui"]
+    toolchain: "0.0.26"
+}

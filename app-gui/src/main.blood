@@ -1,0 +1,607 @@
+namespace graphe_gui
+
+@derive(Copy, Eq)
+pub enum PaletteMode {
+    Dark
+    Blood
+}
+
+priv struct Palette {
+    bg: ui.Color
+    surface: ui.Color
+    surface_alt: ui.Color
+    border: ui.Color
+    text: ui.Color
+    muted: ui.Color
+    accent: ui.Color
+    accent_soft: ui.Color
+    highlight_bg: ui.Color
+    highlight_border: ui.Color
+    error_text: ui.Color
+}
+
+priv fn palette_for(mode: PaletteMode) -> Palette {
+    match mode {
+        .Dark => Palette {
+            bg: ui.Color.srgb(18u8, 19u8, 22u8, 1.0),
+            surface: ui.Color.srgb(26u8, 28u8, 33u8, 1.0),
+            surface_alt: ui.Color.srgb(33u8, 36u8, 43u8, 1.0),
+            border: ui.Color.srgb(52u8, 56u8, 66u8, 1.0),
+            text: ui.Color.srgb(236u8, 234u8, 228u8, 1.0),
+            muted: ui.Color.srgb(154u8, 160u8, 172u8, 1.0),
+            accent: ui.Color.srgb(212u8, 168u8, 92u8, 1.0),
+            accent_soft: ui.Color.srgb(68u8, 54u8, 32u8, 1.0),
+            highlight_bg: ui.Color.srgb(42u8, 37u8, 28u8, 1.0),
+            highlight_border: ui.Color.srgb(212u8, 168u8, 92u8, 0.85),
+            error_text: ui.Color.srgb(235u8, 118u8, 112u8, 1.0),
+        },
+        .Blood => Palette {
+            bg: ui.Color.srgb(15u8, 11u8, 12u8, 1.0),
+            surface: ui.Color.srgb(25u8, 17u8, 19u8, 1.0),
+            surface_alt: ui.Color.srgb(35u8, 22u8, 25u8, 1.0),
+            border: ui.Color.srgb(74u8, 34u8, 40u8, 1.0),
+            text: ui.Color.srgb(240u8, 228u8, 222u8, 1.0),
+            muted: ui.Color.srgb(176u8, 134u8, 138u8, 1.0),
+            accent: ui.Color.srgb(198u8, 42u8, 56u8, 1.0),
+            accent_soft: ui.Color.srgb(72u8, 20u8, 26u8, 1.0),
+            highlight_bg: ui.Color.srgb(48u8, 18u8, 22u8, 1.0),
+            highlight_border: ui.Color.srgb(198u8, 42u8, 56u8, 0.9),
+            error_text: ui.Color.srgb(255u8, 138u8, 128u8, 1.0),
+        },
+    }
+}
+
+pub enum Msg {
+    JumpInput(str)
+    JumpSubmit
+    SearchInput(str)
+    SearchSubmit
+    ClearSearch
+    ToggleSearchPanel
+    PrevChapter
+    NextChapter
+    SelectVerse(u32)
+    OpenHit { book_id: u32, chapter: u32, verse: u32 }
+    ToggleTheme
+    Quit
+}
+
+pub struct AppState {
+    db_path: str
+    pack_short: str
+    pack_name: str
+    pack_license: str
+    book_id: u32
+    chapter: u32
+    highlight_start: Option<u32>
+    highlight_end: Option<u32>
+    verses: Vec<graphe_core.Verse>
+    jump_input: str
+    search_input: str
+    last_search: str
+    search_hits: Vec<graphe_core.SearchHit>
+    show_search: bool
+    status: str
+    is_error: bool
+    palette: PaletteMode
+}
+
+priv fn chapter_title(book_id: u32, chapter: u32) -> str {
+    match graphe_core.book_by_id(book_id) {
+        .Some(b) => if b.is_single_chapter() { b.name } else { "${b.name} ${chapter}" },
+        .None => "Chapter ${chapter}",
+    }
+}
+
+priv fn chapter_meta_line(book_id: u32, chapter: u32, verse_count: u64, pack_name: str) -> str {
+    match graphe_core.book_by_id(book_id) {
+        .Some(b) => {
+            let test_label = if b.is_nt { "New Testament" } else { "Old Testament" }
+            "${pack_name} · ${test_label} · Chapter ${chapter} of ${b.chapters} · ${verse_count} verses"
+        },
+        .None => "${pack_name} · ${verse_count} verses",
+    }
+}
+
+priv fn load_chapter_into(mut s: AppState, book_id: u32, chapter: u32, hl_start: Option<u32>, hl_end: Option<u32>) needs { std.sys.Fs } {
+    try {
+        let vs = graphe_core.load_chapter(s.db_path, book_id, chapter)?
+        s.book_id = book_id
+        s.chapter = chapter
+        s.highlight_start = hl_start
+        s.highlight_end = hl_end
+        s.verses = move vs
+        let title = chapter_title(book_id, chapter)
+        s.jump_input = match (hl_start, hl_end) {
+            (.Some(a), .Some(b)) if a == b => "${title}:${a}",
+            (.Some(a), .Some(b)) => "${title}:${a}-${b}",
+            (.Some(a), .None) => "${title}:${a}",
+            _ => title.clone(),
+        }
+        s.status = "Loaded ${s.jump_input} (${s.verses.len()} verses)"
+        s.is_error = false
+    } catch {
+        e => {
+            s.status = "Failed to load chapter: ${e}"
+            s.is_error = true
+        }
+    }
+}
+
+priv fn step_chapter(mut s: AppState, delta: i32) needs { std.sys.Fs } {
+    let .Some(cur_book) = graphe_core.book_by_id(s.book_id) else { return }
+    if delta < 0i32 {
+        if s.chapter > 1u32 {
+            load_chapter_into(mut s, s.book_id, s.chapter - 1u32, .None, .None)
+        } else if s.book_id > 1u32 {
+            let prev_id = s.book_id - 1u32
+            if graphe_core.book_by_id(prev_id) is .Some(pb) {
+                load_chapter_into(mut s, prev_id, pb.chapters, .None, .None)
+            }
+        }
+    } else if delta > 0i32 {
+        if s.chapter < cur_book.chapters {
+            load_chapter_into(mut s, s.book_id, s.chapter + 1u32, .None, .None)
+        } else if s.book_id < 66u32 {
+            load_chapter_into(mut s, s.book_id + 1u32, 1u32, .None, .None)
+        }
+    }
+}
+
+priv fn run_jump(mut s: AppState) needs { std.sys.Fs } {
+    let q = s.jump_input.trim()
+    if q.is_empty() {
+        return
+    }
+    try {
+        let parsed = graphe_core.parse_ref(q)?
+        let hl_end: Option<u32> = if parsed.start_chapter == parsed.end_chapter {
+            parsed.end_verse
+        } else {
+            .Some(999u32)
+        }
+        load_chapter_into(mut s, parsed.book_id, parsed.start_chapter, parsed.start_verse, hl_end)
+        s.status = "Jumped to ${parsed.format()}"
+        s.is_error = false
+    } catch {
+        err => {
+            s.status = match err {
+                .Empty => "Enter a reference such as Rom 8:1 or 1 Cor 13:4-7",
+                .UnknownBook => "Unknown Bible book in \"${q}\"",
+                .MissingChapter => "Add a chapter or verse (e.g. \"${q} 1\")",
+                .OutOfBounds => "Chapter or verse out of range in \"${q}\"",
+                .InvertedRange => "Range end precedes start in \"${q}\"",
+                .InvalidFormat => "Could not parse reference \"${q}\"",
+            }
+            s.is_error = true
+        }
+    }
+}
+
+priv fn run_search(mut s: AppState) needs { std.sys.Fs } {
+    let q = s.search_input.trim()
+    if q.is_empty() {
+        s.search_hits = []
+        s.last_search = ""
+        s.status = "Search cleared"
+        s.is_error = false
+        return
+    }
+    try {
+        let hits = graphe_core.search_pack(s.db_path, q, 100i64)?
+        let count = hits.len()
+        s.search_hits = move hits
+        s.last_search = q.clone()
+        s.show_search = true
+        s.status = if count == 100u64 {
+            "FTS5: showing first 100 hits for \"${q}\""
+        } else {
+            "FTS5: ${count} hit(s) for \"${q}\""
+        }
+        s.is_error = false
+    } catch {
+        e => {
+            s.status = "Search error: ${e}"
+            s.is_error = true
+        }
+    }
+}
+
+priv fn is_highlighted(s: AppState, verse: u32) -> bool {
+    match (s.highlight_start, s.highlight_end) {
+        (.Some(a), .Some(b)) => verse >= a && verse <= b,
+        (.Some(a), .None) => verse == a,
+        _ => false,
+    }
+}
+
+priv fn draw(s: AppState, mut v: ui.View<Msg>) {
+    let p = palette_for(s.palette)
+
+    let root_st = v.style(ui.Style { bg: .Some(p.bg) })
+    let topbar_st = v.style(ui.Style {
+        bg: .Some(p.surface),
+        border: .Some(p.border),
+        border_w: 1.0,
+        pad: ui.Insets.xy(16.0, 10.0),
+    })
+    let statusbar_st = v.style(ui.Style {
+        bg: .Some(p.surface),
+        border: .Some(p.border),
+        border_w: 1.0,
+        pad: ui.Insets.xy(16.0, 7.0),
+    })
+    let brand_st = v.style(ui.Style {
+        color: .Some(p.accent),
+        font: ui.Font { size_pt: 17.0, face: ui.FACE_BOLD },
+    })
+    let badge_st = v.style(ui.Style {
+        bg: .Some(p.accent_soft),
+        color: .Some(p.accent),
+        radius: 6.0,
+        pad: ui.Insets.xy(8.0, 3.0),
+        font: ui.Font { size_pt: 11.5, face: ui.FACE_SEMIBOLD },
+    })
+    let field_st = v.style(ui.Style {
+        bg: .Some(p.bg),
+        border: .Some(p.border),
+        border_w: 1.0,
+        radius: 7.0,
+        color: .Some(p.text),
+        pad: ui.Insets.xy(10.0, 6.0),
+        font: ui.Font { size_pt: 13.5, face: ui.FACE_REGULAR },
+    })
+    let title_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: ui.Font { size_pt: 28.0, face: ui.FACE_BOLD },
+    })
+    let subtitle_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: ui.Font { size_pt: 12.5, face: ui.FACE_REGULAR },
+    })
+    let vnum_st = v.style(ui.Style {
+        color: .Some(p.accent),
+        font: ui.Font { size_pt: 12.5, face: ui.FACE_SEMIBOLD, line_height: 26.0 },
+    })
+    let vtext_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: ui.Font { size_pt: 16.5, face: ui.FACE_REGULAR, line_height: 26.0 },
+    })
+    let vrow_st = v.style(ui.Style {
+        radius: 8.0,
+        hover_bg: .Some(p.surface),
+        pad: ui.Insets.xy(10.0, 6.0),
+    })
+    let vrow_hl_st = v.style(ui.Style {
+        bg: .Some(p.highlight_bg),
+        hover_bg: .Some(p.highlight_bg),
+        border: .Some(p.highlight_border),
+        border_w: 1.0,
+        radius: 8.0,
+        pad: ui.Insets.xy(10.0, 6.0),
+    })
+    let omitted_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: ui.Font { size_pt: 14.0, face: ui.FACE_REGULAR, line_height: 24.0 },
+    })
+    let sidebar_st = v.style(ui.Style {
+        bg: .Some(p.surface),
+        border: .Some(p.border),
+        border_w: 1.0,
+        pad: ui.Insets.all(14.0),
+    })
+    let side_hdr_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: ui.Font { size_pt: 14.5, face: ui.FACE_SEMIBOLD },
+    })
+    let hit_card_st = v.style(ui.Style {
+        bg: .Some(p.surface_alt),
+        hover_bg: .Some(p.highlight_bg),
+        border: .Some(p.border),
+        border_w: 1.0,
+        radius: 8.0,
+        pad: ui.Insets.xy(10.0, 8.0),
+    })
+    let hit_ref_st = v.style(ui.Style {
+        color: .Some(p.accent),
+        font: ui.Font { size_pt: 12.5, face: ui.FACE_SEMIBOLD },
+    })
+    let hit_txt_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: ui.Font { size_pt: 13.0, face: ui.FACE_REGULAR, line_height: 19.0 },
+    })
+    let status_st = v.style(ui.Style {
+        color: .Some(if s.is_error { p.error_text } else { p.muted }),
+        font: ui.Font { size_pt: 12.0, face: ui.FACE_REGULAR },
+    })
+    let hint_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: ui.Font { size_pt: 11.5, face: ui.FACE_MONO },
+    })
+
+    let btn_sec = ui.kit.ButtonStyle { kind: .Secondary, size: .Sm, radius: 7.0 }
+    let btn_pri = ui.kit.ButtonStyle { kind: .Primary, size: .Sm, radius: 7.0 }
+    let btn_ghost = ui.kit.ButtonStyle { kind: .Ghost, size: .Sm, radius: 7.0 }
+
+    v.col("root", ui.Box { w: .Fill, h: .Fill, style: root_st }) { mut v =>
+        // Global keyboard shortcuts
+        v.key(ui.KeyIn.Left, ui.Mods { opt: true }, Msg.PrevChapter)
+        v.key(ui.KeyIn.Right, ui.Mods { opt: true }, Msg.NextChapter)
+        v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.ClearSearch)
+        v.key(ui.KeyIn.Char { ch: 113u32 }, ui.Mods { ctrl: true }, Msg.Quit)
+
+        // Top toolbar
+        v.row("topbar", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center, style: topbar_st }) { mut v =>
+            v.text("brand", "Graphe", brand_st)
+            v.text("pack_badge", s.pack_short, badge_st)
+
+            // Reference jump group
+            v.row("jump_grp", ui.Box { w: .Fixed { pt: 270.0 }, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                v.key(ui.KeyIn.Enter, ui.Mods {}, Msg.JumpSubmit)
+                v.field(
+                    "jump_field",
+                    "Jump: Rom 8:1, 1 Cor 13:4-7",
+                    s.jump_input,
+                    ui.FieldSpec { w: .Fill, h: .Fixed { pt: 32.0 }, style: field_st },
+                    { move txt => Msg.JumpInput(move txt) },
+                )
+                ui.kit.button(mut v, "jump_go", "Go", btn_pri, .Dark, Msg.JumpSubmit)
+            }
+
+            // Chapter navigation
+            ui.kit.button(mut v, "prev_ch", "< Prev", btn_sec, .Dark, Msg.PrevChapter)
+            ui.kit.button(mut v, "next_ch", "Next >", btn_sec, .Dark, Msg.NextChapter)
+
+            // FTS5 Search group
+            v.row("search_grp", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                v.key(ui.KeyIn.Enter, ui.Mods {}, Msg.SearchSubmit)
+                v.field(
+                    "search_field",
+                    "Search BSB (FTS5: condemnation, \"In the beginning\", sheph*)",
+                    s.search_input,
+                    ui.FieldSpec { w: .Fill, h: .Fixed { pt: 32.0 }, style: field_st },
+                    { move txt => Msg.SearchInput(move txt) },
+                )
+                ui.kit.button(mut v, "search_go", "Search", btn_pri, .Dark, Msg.SearchSubmit)
+            }
+
+            let search_toggle_label = if s.show_search { "Hide Hits" } else { "Hits (${s.search_hits.len()})" }
+            ui.kit.button(mut v, "toggle_hits", search_toggle_label, btn_ghost, .Dark, Msg.ToggleSearchPanel)
+
+            let theme_label = if s.palette is .Blood { "Theme: Blood" } else { "Theme: Ink" }
+            ui.kit.button(mut v, "toggle_theme", theme_label, btn_ghost, .Dark, Msg.ToggleTheme)
+        }
+
+        // Main workspace row: reading pane + optional FTS5 search drawer
+        v.row("workspace", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+            // Primary chapter reader
+            v.scroll("reader_scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.xy(28.0, 24.0) }) { mut v =>
+                v.col("reader_center", ui.Box { w: .Fill, h: .Hug, align: .Center }) { mut v =>
+                    v.col("chapter_col", ui.Box { w: .Fill, max_w: 760.0, h: .Hug, gap: 4.0 }) { mut v =>
+                        let heading = chapter_title(s.book_id, s.chapter)
+                        v.text("ch_title", heading, title_st)
+                        v.text(
+                            "ch_meta",
+                            chapter_meta_line(s.book_id, s.chapter, s.verses.len(), s.pack_name),
+                            subtitle_st,
+                        )
+                        ui.kit.divider_h(mut v, "ch_div", .Dark)
+
+                        for verse in s.verses {
+                            let hl = is_highlighted(s, verse.verse)
+                            let row_st = if hl { vrow_hl_st } else { vrow_st }
+                            v.row("v_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Start, style: row_st }) { mut v =>
+                                v.on_click(Msg.SelectVerse(verse.verse))
+                                v.text_box(
+                                    "vn_${verse.verse_id}",
+                                    "${verse.verse}",
+                                    ui.Sizing.Fixed { pt: 28.0 },
+                                    ui.Sizing.Hug,
+                                    vnum_st,
+                                )
+                                if verse.text.is_empty() {
+                                    v.text_box(
+                                        "vt_${verse.verse_id}",
+                                        "[Omitted in critical text / BSB]",
+                                        ui.Sizing.Fill,
+                                        ui.Sizing.Hug,
+                                        omitted_st,
+                                    )
+                                } else {
+                                    v.text_box(
+                                        "vt_${verse.verse_id}",
+                                        verse.text,
+                                        ui.Sizing.Fill,
+                                        ui.Sizing.Hug,
+                                        vtext_st,
+                                    )
+                                }
+                            }
+                        }
+
+                        // Bottom chapter pager
+                        v.row("bottom_nav", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, pad: ui.Insets.xy(0.0, 20.0) }) { mut v =>
+                            ui.kit.button(mut v, "prev_ch_btm", "← Previous Chapter", btn_sec, .Dark, Msg.PrevChapter)
+                            ui.kit.button(mut v, "next_ch_btm", "Next Chapter →", btn_sec, .Dark, Msg.NextChapter)
+                        }
+                    }
+                }
+            }
+
+            // Right FTS5 search results drawer
+            if s.show_search {
+                v.col("search_sidebar", ui.Box { w: .Fixed { pt: 380.0 }, h: .Fill, gap: 10.0, style: sidebar_st }) { mut v =>
+                    v.row("side_hdr_row", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                        let hdr = if s.last_search.is_empty() {
+                            "FTS5 Search"
+                        } else {
+                            "\"${s.last_search}\" (${s.search_hits.len()})"
+                        }
+                        v.text("side_hdr", hdr, side_hdr_st)
+                        ui.kit.button(mut v, "clear_search_btn", "Clear", btn_ghost, .Dark, Msg.ClearSearch)
+                    }
+                    ui.kit.divider_h(mut v, "side_div", .Dark)
+                    v.scroll("hits_scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                        v.col("hits_col", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+                            if s.search_hits.is_empty() {
+                                v.text_box(
+                                    "no_hits",
+                                    "Type a word, phrase (\"living water\"), or prefix (sheph*) in the search bar and press Enter.",
+                                    ui.Sizing.Fill,
+                                    ui.Sizing.Hug,
+                                    subtitle_st,
+                                )
+                            } else {
+                                for hit in s.search_hits {
+                                    v.col("hit_${hit.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: hit_card_st }) { mut v =>
+                                        v.on_click(Msg.OpenHit {
+                                            book_id: hit.book_id,
+                                            chapter: hit.chapter,
+                                            verse: hit.verse,
+                                        })
+                                        v.text("hr_${hit.verse_id}", hit.ref_label, hit_ref_st)
+                                        v.text_box("ht_${hit.verse_id}", hit.text, ui.Sizing.Fill, ui.Sizing.Hug, hit_txt_st)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Bottom status bar
+        v.row("statusbar", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, style: statusbar_st }) { mut v =>
+            v.text("status_msg", s.status, status_st)
+            v.text("status_hint", "${s.pack_short} · ${s.pack_license} · Enter: jump/search · Esc: clear", hint_st)
+        }
+    }
+}
+
+priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs } {
+    match move msg {
+        .JumpInput(txt) => s.jump_input = move txt,
+        .JumpSubmit => run_jump(mut s),
+        .SearchInput(txt) => s.search_input = move txt,
+        .SearchSubmit => run_search(mut s),
+        .ClearSearch => {
+            s.search_input = ""
+            s.last_search = ""
+            s.search_hits = []
+            s.show_search = false
+            s.status = "Search cleared"
+            s.is_error = false
+        },
+        .ToggleSearchPanel => s.show_search = !s.show_search,
+        .PrevChapter => step_chapter(mut s, -1i32),
+        .NextChapter => step_chapter(mut s, 1i32),
+        .SelectVerse(vnum) => {
+            s.highlight_start = .Some(vnum)
+            s.highlight_end = .Some(vnum)
+            let title = chapter_title(s.book_id, s.chapter)
+            s.jump_input = "${title}:${vnum}"
+            s.status = "Selected ${s.jump_input}"
+            s.is_error = false
+        },
+        .OpenHit { book_id, chapter, verse } => {
+            load_chapter_into(mut s, book_id, chapter, .Some(verse), .Some(verse))
+            s.status = "Jumped from FTS5 hit to ${s.jump_input}"
+            s.is_error = false
+        },
+        .ToggleTheme => {
+            s.palette = if s.palette is .Dark { .Blood } else { .Dark }
+            s.status = if s.palette is .Blood { "Theme: Written in Blood" } else { "Theme: Ink (Dark)" }
+            s.is_error = false
+        },
+        .Quit => cmds.quit(),
+    }
+}
+
+priv fn resolve_db_path() -> str needs { std.sys.Fs, std.sys.Env } {
+    let args = std.os.args()
+    if args.len() > 0u64 && !args[0u64].starts_with("--") && (std.sys.Fs.exists(args[0u64]) ?? false) {
+        return args[0u64].clone()
+    }
+    if std.sys.Fs.exists("resources/bsb/pack.db") ?? false {
+        return "resources/bsb/pack.db"
+    }
+    if std.sys.Fs.exists("../resources/bsb/pack.db") ?? false {
+        return "../resources/bsb/pack.db"
+    }
+    "resources/bsb/pack.db"
+}
+
+pub fn main() -> u8 {
+    provide { std.sys.Host, ui.WindowHost } {
+        let db_path = resolve_db_path()
+        let info = graphe_core.load_pack_info(db_path) ?? graphe_core.PackInfo {
+            pack_id: "bsb",
+            name: "Berean Standard Bible",
+            short_name: "BSB",
+            language: "en",
+            direction: "ltr",
+            license: "Public Domain",
+            book_count: 0u64,
+            chapter_count: 0u64,
+            verse_count: 0u64,
+        }
+
+        let state = AppState {
+            db_path,
+            pack_short: info.short_name,
+            pack_name: info.name,
+            pack_license: info.license,
+            book_id: 43u32,
+            chapter: 1u32,
+            highlight_start: .Some(1u32),
+            highlight_end: .Some(1u32),
+            verses: [],
+            jump_input: "John 1:1",
+            search_input: "",
+            last_search: "",
+            search_hits: [],
+            show_search: false,
+            status: "Ready",
+            is_error: false,
+            palette: .Dark,
+        }
+
+        // Support optional CLI args: --jump "Rom 8:1" --search "condemnation" --theme blood
+        let args = std.os.args()
+        let start_jump = "John 1:1"
+        let start_search = ""
+        let i: u64 = 0u64
+        while i < args.len() {
+            if args[i] == "--jump" && i + 1u64 < args.len() {
+                start_jump = args[i + 1u64].clone()
+                i = i + 2u64
+            } else if args[i] == "--search" && i + 1u64 < args.len() {
+                start_search = args[i + 1u64].clone()
+                i = i + 2u64
+            } else if args[i] == "--theme" && i + 1u64 < args.len() {
+                if args[i + 1u64] == "blood" {
+                    state.palette = .Blood
+                }
+                i = i + 2u64
+            } else {
+                i = i + 1u64
+            }
+        }
+
+        state.jump_input = start_jump
+        run_jump(mut state)
+        if !start_search.is_empty() {
+            state.search_input = start_search
+            run_search(mut state)
+        }
+
+        ui.app.run(
+            "Graphe — written in Blood",
+            1180.0,
+            780.0,
+            move state,
+            draw,
+            { mut s, move msg, mut cmds => on(mut s, move msg, mut cmds) },
+        )
+    }
+}

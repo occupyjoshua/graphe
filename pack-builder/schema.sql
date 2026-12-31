@@ -38,8 +38,9 @@ CREATE TABLE verses (
 
 CREATE INDEX idx_verses_book_chapter ON verses(book_id, chapter, verse);
 
--- Standalone FTS5 table keyed by rowid = verses.verse_id for maximum bsqlite compatibility.
+-- Standalone FTS5 table keyed by rowid = verses.verse_id.
+-- Note: bsqlite 0.0.26 does not accept column-level UNINDEXED modifiers,
+-- so verses_fts indexes only `text`; ref labels derive from rowid = BBCCCVVV.
 CREATE VIRTUAL TABLE verses_fts USING fts5(
-    ref_label UNINDEXED,
     text
 );

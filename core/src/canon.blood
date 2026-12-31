@@ -1,0 +1,523 @@
+namespace graphe_core
+
+@derive(Eq, Show)
+pub struct Book {
+    pub book_id: u32
+    pub usfm: str
+    pub name: str
+    pub short_name: str
+    pub is_nt: bool
+    pub chapters: u32
+}
+
+pub fn Book.is_single_chapter(b: Book) -> bool { b.chapters == 1u32 }
+
+@derive(Copy, Eq, Show)
+pub struct DecodedVerseId {
+    pub book_id: u32
+    pub chapter: u32
+    pub verse: u32
+}
+
+@derive(Copy, Eq, Show)
+pub enum RefError {
+    Empty
+    InvalidFormat
+    UnknownBook
+    MissingChapter
+    OutOfBounds
+    InvertedRange
+}
+
+@derive(Copy, Eq, Show)
+pub struct PassageRef {
+    pub book_id: u32
+    pub start_chapter: u32
+    pub start_verse: Option<u32>
+    pub end_chapter: u32
+    pub end_verse: Option<u32>
+}
+
+pub fn encode_verse_id(book_id: u32, chapter: u32, verse: u32) -> i64 {
+    book_id.to_i64() * 1000000i64 + chapter.to_i64() * 1000i64 + verse.to_i64()
+}
+
+pub fn decode_verse_id(id: i64) -> DecodedVerseId {
+    let safe = std.num.max(id, 0i64)
+    let book_id = (safe / 1000000i64).to_u32()
+    let chapter = ((safe / 1000i64) % 1000i64).to_u32()
+    let verse = (safe % 1000i64).to_u32()
+    DecodedVerseId { book_id, chapter, verse }
+}
+
+pub fn PassageRef.start_verse_id(r: PassageRef) -> i64 {
+    let sv = r.start_verse ?? 1u32
+    encode_verse_id(r.book_id, r.start_chapter, sv)
+}
+
+pub fn PassageRef.end_verse_id(r: PassageRef) -> i64 {
+    let ev = r.end_verse ?? 999u32
+    encode_verse_id(r.book_id, r.end_chapter, ev)
+}
+
+pub fn PassageRef.format(r: PassageRef) -> str {
+    let b = book_by_id(r.book_id) ?? Book {
+        book_id: r.book_id,
+        usfm: "UNK",
+        name: "Unknown",
+        short_name: "Unk",
+        is_nt: false,
+        chapters: 1u32,
+    }
+    if r.start_verse is .None && r.end_verse is .None {
+        if b.is_single_chapter() {
+            return b.name
+        }
+        if r.start_chapter == r.end_chapter {
+            return "${b.name} ${r.start_chapter}"
+        }
+        return "${b.name} ${r.start_chapter}-${r.end_chapter}"
+    }
+    let sv = r.start_verse ?? 1u32
+    let ev = r.end_verse ?? sv
+    if r.start_chapter == r.end_chapter {
+        if sv == ev {
+            return "${b.name} ${r.start_chapter}:${sv}"
+        }
+        return "${b.name} ${r.start_chapter}:${sv}-${ev}"
+    }
+    "${b.name} ${r.start_chapter}:${sv}-${r.end_chapter}:${ev}"
+}
+
+pub fn book_by_id(id: u32) -> Option<Book> {
+    match id {
+        1u32  => .Some(Book { book_id: 1u32,  usfm: "GEN", name: "Genesis",         short_name: "Gen",     is_nt: false, chapters: 50u32 }),
+        2u32  => .Some(Book { book_id: 2u32,  usfm: "EXO", name: "Exodus",          short_name: "Exod",    is_nt: false, chapters: 40u32 }),
+        3u32  => .Some(Book { book_id: 3u32,  usfm: "LEV", name: "Leviticus",       short_name: "Lev",     is_nt: false, chapters: 27u32 }),
+        4u32  => .Some(Book { book_id: 4u32,  usfm: "NUM", name: "Numbers",         short_name: "Num",     is_nt: false, chapters: 36u32 }),
+        5u32  => .Some(Book { book_id: 5u32,  usfm: "DEU", name: "Deuteronomy",     short_name: "Deut",    is_nt: false, chapters: 34u32 }),
+        6u32  => .Some(Book { book_id: 6u32,  usfm: "JOS", name: "Joshua",          short_name: "Josh",    is_nt: false, chapters: 24u32 }),
+        7u32  => .Some(Book { book_id: 7u32,  usfm: "JDG", name: "Judges",          short_name: "Judg",    is_nt: false, chapters: 21u32 }),
+        8u32  => .Some(Book { book_id: 8u32,  usfm: "RUT", name: "Ruth",            short_name: "Ruth",    is_nt: false, chapters: 4u32 }),
+        9u32  => .Some(Book { book_id: 9u32,  usfm: "1SA", name: "1 Samuel",        short_name: "1 Sam",   is_nt: false, chapters: 31u32 }),
+        10u32 => .Some(Book { book_id: 10u32, usfm: "2SA", name: "2 Samuel",        short_name: "2 Sam",   is_nt: false, chapters: 24u32 }),
+        11u32 => .Some(Book { book_id: 11u32, usfm: "1KI", name: "1 Kings",         short_name: "1 Kgs",   is_nt: false, chapters: 22u32 }),
+        12u32 => .Some(Book { book_id: 12u32, usfm: "2KI", name: "2 Kings",         short_name: "2 Kgs",   is_nt: false, chapters: 25u32 }),
+        13u32 => .Some(Book { book_id: 13u32, usfm: "1CH", name: "1 Chronicles",    short_name: "1 Chr",   is_nt: false, chapters: 29u32 }),
+        14u32 => .Some(Book { book_id: 14u32, usfm: "2CH", name: "2 Chronicles",    short_name: "2 Chr",   is_nt: false, chapters: 36u32 }),
+        15u32 => .Some(Book { book_id: 15u32, usfm: "EZR", name: "Ezra",            short_name: "Ezra",    is_nt: false, chapters: 10u32 }),
+        16u32 => .Some(Book { book_id: 16u32, usfm: "NEH", name: "Nehemiah",        short_name: "Neh",     is_nt: false, chapters: 13u32 }),
+        17u32 => .Some(Book { book_id: 17u32, usfm: "EST", name: "Esther",          short_name: "Esth",    is_nt: false, chapters: 10u32 }),
+        18u32 => .Some(Book { book_id: 18u32, usfm: "JOB", name: "Job",             short_name: "Job",     is_nt: false, chapters: 42u32 }),
+        19u32 => .Some(Book { book_id: 19u32, usfm: "PSA", name: "Psalms",          short_name: "Ps",      is_nt: false, chapters: 150u32 }),
+        20u32 => .Some(Book { book_id: 20u32, usfm: "PRO", name: "Proverbs",        short_name: "Prov",    is_nt: false, chapters: 31u32 }),
+        21u32 => .Some(Book { book_id: 21u32, usfm: "ECC", name: "Ecclesiastes",    short_name: "Eccl",    is_nt: false, chapters: 12u32 }),
+        22u32 => .Some(Book { book_id: 22u32, usfm: "SNG", name: "Song of Solomon", short_name: "Song",    is_nt: false, chapters: 8u32 }),
+        23u32 => .Some(Book { book_id: 23u32, usfm: "ISA", name: "Isaiah",          short_name: "Isa",     is_nt: false, chapters: 66u32 }),
+        24u32 => .Some(Book { book_id: 24u32, usfm: "JER", name: "Jeremiah",        short_name: "Jer",     is_nt: false, chapters: 52u32 }),
+        25u32 => .Some(Book { book_id: 25u32, usfm: "LAM", name: "Lamentations",    short_name: "Lam",     is_nt: false, chapters: 5u32 }),
+        26u32 => .Some(Book { book_id: 26u32, usfm: "EZK", name: "Ezekiel",         short_name: "Ezek",    is_nt: false, chapters: 48u32 }),
+        27u32 => .Some(Book { book_id: 27u32, usfm: "DAN", name: "Daniel",          short_name: "Dan",     is_nt: false, chapters: 12u32 }),
+        28u32 => .Some(Book { book_id: 28u32, usfm: "HOS", name: "Hosea",           short_name: "Hos",     is_nt: false, chapters: 14u32 }),
+        29u32 => .Some(Book { book_id: 29u32, usfm: "JOL", name: "Joel",            short_name: "Joel",    is_nt: false, chapters: 3u32 }),
+        30u32 => .Some(Book { book_id: 30u32, usfm: "AMO", name: "Amos",            short_name: "Amos",    is_nt: false, chapters: 9u32 }),
+        31u32 => .Some(Book { book_id: 31u32, usfm: "OBA", name: "Obadiah",         short_name: "Obad",    is_nt: false, chapters: 1u32 }),
+        32u32 => .Some(Book { book_id: 32u32, usfm: "JON", name: "Jonah",           short_name: "Jonah",   is_nt: false, chapters: 4u32 }),
+        33u32 => .Some(Book { book_id: 33u32, usfm: "MIC", name: "Micah",           short_name: "Mic",     is_nt: false, chapters: 7u32 }),
+        34u32 => .Some(Book { book_id: 34u32, usfm: "NAM", name: "Nahum",           short_name: "Nah",     is_nt: false, chapters: 3u32 }),
+        35u32 => .Some(Book { book_id: 35u32, usfm: "HAB", name: "Habakkuk",        short_name: "Hab",     is_nt: false, chapters: 3u32 }),
+        36u32 => .Some(Book { book_id: 36u32, usfm: "ZEP", name: "Zephaniah",       short_name: "Zeph",    is_nt: false, chapters: 3u32 }),
+        37u32 => .Some(Book { book_id: 37u32, usfm: "HAG", name: "Haggai",          short_name: "Hag",     is_nt: false, chapters: 2u32 }),
+        38u32 => .Some(Book { book_id: 38u32, usfm: "ZEC", name: "Zechariah",       short_name: "Zech",    is_nt: false, chapters: 14u32 }),
+        39u32 => .Some(Book { book_id: 39u32, usfm: "MAL", name: "Malachi",         short_name: "Mal",     is_nt: false, chapters: 4u32 }),
+        40u32 => .Some(Book { book_id: 40u32, usfm: "MAT", name: "Matthew",         short_name: "Matt",    is_nt: true,  chapters: 28u32 }),
+        41u32 => .Some(Book { book_id: 41u32, usfm: "MRK", name: "Mark",            short_name: "Mark",    is_nt: true,  chapters: 16u32 }),
+        42u32 => .Some(Book { book_id: 42u32, usfm: "LUK", name: "Luke",            short_name: "Luke",    is_nt: true,  chapters: 24u32 }),
+        43u32 => .Some(Book { book_id: 43u32, usfm: "JHN", name: "John",            short_name: "John",    is_nt: true,  chapters: 21u32 }),
+        44u32 => .Some(Book { book_id: 44u32, usfm: "ACT", name: "Acts",            short_name: "Acts",    is_nt: true,  chapters: 28u32 }),
+        45u32 => .Some(Book { book_id: 45u32, usfm: "ROM", name: "Romans",          short_name: "Rom",     is_nt: true,  chapters: 16u32 }),
+        46u32 => .Some(Book { book_id: 46u32, usfm: "1CO", name: "1 Corinthians",   short_name: "1 Cor",   is_nt: true,  chapters: 16u32 }),
+        47u32 => .Some(Book { book_id: 47u32, usfm: "2CO", name: "2 Corinthians",   short_name: "2 Cor",   is_nt: true,  chapters: 13u32 }),
+        48u32 => .Some(Book { book_id: 48u32, usfm: "GAL", name: "Galatians",       short_name: "Gal",     is_nt: true,  chapters: 6u32 }),
+        49u32 => .Some(Book { book_id: 49u32, usfm: "EPH", name: "Ephesians",       short_name: "Eph",     is_nt: true,  chapters: 6u32 }),
+        50u32 => .Some(Book { book_id: 50u32, usfm: "PHP", name: "Philippians",     short_name: "Phil",    is_nt: true,  chapters: 4u32 }),
+        51u32 => .Some(Book { book_id: 51u32, usfm: "COL", name: "Colossians",      short_name: "Col",     is_nt: true,  chapters: 4u32 }),
+        52u32 => .Some(Book { book_id: 52u32, usfm: "1TH", name: "1 Thessalonians", short_name: "1 Thess", is_nt: true,  chapters: 5u32 }),
+        53u32 => .Some(Book { book_id: 53u32, usfm: "2TH", name: "2 Thessalonians", short_name: "2 Thess", is_nt: true,  chapters: 3u32 }),
+        54u32 => .Some(Book { book_id: 54u32, usfm: "1TI", name: "1 Timothy",       short_name: "1 Tim",   is_nt: true,  chapters: 6u32 }),
+        55u32 => .Some(Book { book_id: 55u32, usfm: "2TI", name: "2 Timothy",       short_name: "2 Tim",   is_nt: true,  chapters: 4u32 }),
+        56u32 => .Some(Book { book_id: 56u32, usfm: "TIT", name: "Titus",           short_name: "Titus",   is_nt: true,  chapters: 3u32 }),
+        57u32 => .Some(Book { book_id: 57u32, usfm: "PHM", name: "Philemon",        short_name: "Phlm",    is_nt: true,  chapters: 1u32 }),
+        58u32 => .Some(Book { book_id: 58u32, usfm: "HEB", name: "Hebrews",         short_name: "Heb",     is_nt: true,  chapters: 13u32 }),
+        59u32 => .Some(Book { book_id: 59u32, usfm: "JAS", name: "James",           short_name: "Jas",     is_nt: true,  chapters: 5u32 }),
+        60u32 => .Some(Book { book_id: 60u32, usfm: "1PE", name: "1 Peter",         short_name: "1 Pet",   is_nt: true,  chapters: 5u32 }),
+        61u32 => .Some(Book { book_id: 61u32, usfm: "2PE", name: "2 Peter",         short_name: "2 Pet",   is_nt: true,  chapters: 3u32 }),
+        62u32 => .Some(Book { book_id: 62u32, usfm: "1JN", name: "1 John",          short_name: "1 John",  is_nt: true,  chapters: 5u32 }),
+        63u32 => .Some(Book { book_id: 63u32, usfm: "2JN", name: "2 John",          short_name: "2 John",  is_nt: true,  chapters: 1u32 }),
+        64u32 => .Some(Book { book_id: 64u32, usfm: "3JN", name: "3 John",          short_name: "3 John",  is_nt: true,  chapters: 1u32 }),
+        65u32 => .Some(Book { book_id: 65u32, usfm: "JUD", name: "Jude",            short_name: "Jude",    is_nt: true,  chapters: 1u32 }),
+        66u32 => .Some(Book { book_id: 66u32, usfm: "REV", name: "Revelation",      short_name: "Rev",     is_nt: true,  chapters: 22u32 }),
+        _ => .None,
+    }
+}
+
+pub fn all_books() -> Vec<Book> {
+    let out = Vec.with_capacity<Book>(66u64)
+    for id in 1u32..=66u32 {
+        if book_by_id(id) is .Some(b) {
+            out.push(move b)
+        }
+    }
+    out
+}
+
+priv fn is_ascii_alpha(b: u8) -> bool {
+    (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)
+}
+
+priv fn is_ascii_digit(b: u8) -> bool {
+    b >= 48u8 && b <= 57u8
+}
+
+priv fn is_ascii_space(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8
+}
+
+priv fn to_ascii_lower(b: u8) -> u8 {
+    if b >= 65u8 && b <= 90u8 { b + 32u8 } else { b }
+}
+
+priv fn normalize_book_key(raw: str) -> str {
+    let trimmed = raw.trim()
+    let buf = std.bytes.Bytes.with_capacity(trimmed.len())
+    let n = trimmed.len()
+    // Normalize leading 1st/2nd/3rd ordinal words before collapsing whitespace/dots
+    let start: u64 = 0u64
+    if n >= 3u64 {
+        let b0 = trimmed.byte(0u64)
+        let b1 = to_ascii_lower(trimmed.byte(1u64))
+        let b2 = to_ascii_lower(trimmed.byte(2u64))
+        let has_boundary = n == 3u64 || !is_ascii_alpha(trimmed.byte(3u64))
+        if has_boundary && ((b0 == 49u8 && b1 == 115u8 && b2 == 116u8) || (b0 == 50u8 && b1 == 110u8 && b2 == 100u8) || (b0 == 51u8 && b1 == 114u8 && b2 == 100u8)) {
+            buf.push_byte(b0)
+            start = 3u64
+        }
+    }
+    for i in start..n {
+        let b = trimmed.byte(i)
+        if is_ascii_space(b) || b == 46u8 {
+            continue
+        }
+        buf.push_byte(to_ascii_lower(b))
+    }
+    buf.to_str() ?? ""
+}
+
+pub fn lookup_book(name_or_alias: str) -> Option<Book> {
+    let key = normalize_book_key(name_or_alias)
+    if key.is_empty() {
+        return .None
+    }
+    let id: u32 = match key {
+        "gen" | "ge" | "gn" | "genesis" => 1u32,
+        "exo" | "exod" | "ex" | "exodus" => 2u32,
+        "lev" | "le" | "lv" | "leviticus" => 3u32,
+        "num" | "nu" | "nm" | "nb" | "numbers" => 4u32,
+        "deu" | "deut" | "dt" | "deuteronomy" => 5u32,
+        "jos" | "josh" | "jsh" | "joshua" => 6u32,
+        "jdg" | "judg" | "jg" | "jdgs" | "judges" => 7u32,
+        "rut" | "rth" | "ru" | "ruth" => 8u32,
+        "1sa" | "1sam" | "1sm" | "1samuel" | "isam" | "isamuel" | "firstsamuel" => 9u32,
+        "2sa" | "2sam" | "2sm" | "2samuel" | "iisam" | "iisamuel" | "secondsamuel" => 10u32,
+        "1ki" | "1kgs" | "1kg" | "1k" | "1kings" | "ikgs" | "ikings" | "firstkings" => 11u32,
+        "2ki" | "2kgs" | "2kg" | "2k" | "2kings" | "iikgs" | "iikings" | "secondkings" => 12u32,
+        "1ch" | "1chr" | "1chron" | "1chronicles" | "ichr" | "ichronicles" | "firstchronicles" => 13u32,
+        "2ch" | "2chr" | "2chron" | "2chronicles" | "iichr" | "iichronicles" | "secondchronicles" => 14u32,
+        "ezr" | "ezra" => 15u32,
+        "neh" | "ne" | "nehemiah" => 16u32,
+        "est" | "esth" | "es" | "esther" => 17u32,
+        "job" | "jb" => 18u32,
+        "psa" | "ps" | "psalm" | "psalms" | "pss" | "psm" => 19u32,
+        "pro" | "prov" | "pr" | "prv" | "proverbs" => 20u32,
+        "ecc" | "eccl" | "eccles" | "ec" | "qoh" | "qoheleth" | "ecclesiastes" => 21u32,
+        "sng" | "song" | "sos" | "sg" | "cant" | "canticles" | "songofsolomon" | "songofsongs" => 22u32,
+        "isa" | "is" | "isaiah" => 23u32,
+        "jer" | "je" | "jr" | "jeremiah" => 24u32,
+        "lam" | "la" | "lamentations" => 25u32,
+        "ezk" | "ezek" | "eze" | "ez" | "ezekiel" => 26u32,
+        "dan" | "da" | "dn" | "daniel" => 27u32,
+        "hos" | "ho" | "hosea" => 28u32,
+        "jol" | "jl" | "joe" | "joel" => 29u32,
+        "amo" | "am" | "amos" => 30u32,
+        "oba" | "obad" | "ob" | "obadiah" => 31u32,
+        "jon" | "jnh" | "jonah" => 32u32,
+        "mic" | "mc" | "micah" => 33u32,
+        "nam" | "nah" | "na" | "nahum" => 34u32,
+        "hab" | "hb" | "habakkuk" => 35u32,
+        "zep" | "zeph" | "zp" | "zephaniah" => 36u32,
+        "hag" | "hg" | "haggai" => 37u32,
+        "zec" | "zech" | "zc" | "zechariah" => 38u32,
+        "mal" | "ml" | "malachi" => 39u32,
+        "mat" | "matt" | "mt" | "matthew" => 40u32,
+        "mrk" | "mk" | "mr" | "mar" | "mark" => 41u32,
+        "luk" | "lk" | "lu" | "luke" => 42u32,
+        "jhn" | "jn" | "joh" | "john" => 43u32,
+        "act" | "ac" | "acts" => 44u32,
+        "rom" | "ro" | "rm" | "romans" => 45u32,
+        "1co" | "1cor" | "1corinthians" | "icor" | "icorinthians" | "firstcorinthians" => 46u32,
+        "2co" | "2cor" | "2corinthians" | "iicor" | "iicorinthians" | "secondcorinthians" => 47u32,
+        "gal" | "ga" | "galatians" => 48u32,
+        "eph" | "ephes" | "ephesians" => 49u32,
+        "php" | "phil" | "pp" | "philippians" => 50u32,
+        "col" | "cl" | "colossians" => 51u32,
+        "1th" | "1thess" | "1thes" | "1thessalonians" | "ithess" | "ithessalonians" | "firstthessalonians" => 52u32,
+        "2th" | "2thess" | "2thes" | "2thessalonians" | "iithess" | "iithessalonians" | "secondthessalonians" => 53u32,
+        "1ti" | "1tim" | "1tm" | "1timothy" | "itim" | "itimothy" | "firsttimothy" => 54u32,
+        "2ti" | "2tim" | "2tm" | "2timothy" | "iitim" | "iitimothy" | "secondtimothy" => 55u32,
+        "tit" | "ti" | "titus" => 56u32,
+        "phm" | "phlm" | "philem" | "pm" | "philemon" => 57u32,
+        "heb" | "he" | "hebrews" => 58u32,
+        "jas" | "jm" | "jam" | "james" => 59u32,
+        "1pe" | "1pet" | "1pt" | "1p" | "1peter" | "ipet" | "ipeter" | "firstpeter" => 60u32,
+        "2pe" | "2pet" | "2pt" | "2p" | "2peter" | "iipet" | "iipeter" | "secondpeter" => 61u32,
+        "1jn" | "1jhn" | "1joh" | "1jo" | "1john" | "ijohn" | "ijn" | "firstjohn" => 62u32,
+        "2jn" | "2jhn" | "2joh" | "2jo" | "2john" | "iijohn" | "iijn" | "secondjohn" => 63u32,
+        "3jn" | "3jhn" | "3joh" | "3jo" | "3john" | "iiijohn" | "iiijn" | "thirdjohn" => 64u32,
+        "jud" | "jde" | "jude" => 65u32,
+        "rev" | "re" | "rv" | "apoc" | "revelation" | "revelations" => 66u32,
+        _ => 0u32,
+    }
+    if id == 0u32 { .None } else { book_by_id(id) }
+}
+
+priv fn check_positive(v: u32) fails { RefError } {
+    if v == 0u32 || v > 999u32 {
+        fail .OutOfBounds
+    }
+}
+
+priv fn check_chapter(book: Book, ch: u32) fails { RefError } {
+    check_positive(ch)?
+    if ch > book.chapters {
+        fail .OutOfBounds
+    }
+}
+
+priv fn parse_u32_strict(s: str) -> u32 fails { RefError } {
+    let t = s.trim()
+    if t.is_empty() {
+        fail .InvalidFormat
+    }
+    for i in 0u64..t.len() {
+        if !is_ascii_digit(t.byte(i)) {
+            fail .InvalidFormat
+        }
+    }
+    let v = try { std.num.parse_u64(t)? } catch { _ => fail .OutOfBounds }
+    if v > 999u64 {
+        fail .OutOfBounds
+    }
+    v.to_u32()
+}
+
+priv fn normalize_dashes(s: str) -> str {
+    let s1 = s.replace("–", "-")
+    s1.replace("—", "-")
+}
+
+// Split a normalized reference string into (book_part, optional spec_part).
+priv fn split_book_and_spec(s: str) -> (str, str) fails { RefError } {
+    let n = s.len()
+    let i: u64 = 0u64
+
+    // Optional leading 1/2/3 (with optional st/nd/rd)
+    if i < n && (s.byte(i) == 49u8 || s.byte(i) == 50u8 || s.byte(i) == 51u8) {
+        i = i + 1u64
+        if i + 2u64 <= n {
+            let a = to_ascii_lower(s.byte(i))
+            let b = to_ascii_lower(s.byte(i + 1u64))
+            if (a == 115u8 && b == 116u8) || (a == 110u8 && b == 100u8) || (a == 114u8 && b == 100u8) {
+                i = i + 2u64
+            }
+        }
+        while i < n && is_ascii_space(s.byte(i)) {
+            i = i + 1u64
+        }
+    }
+
+    // Must have at least one ASCII letter for the book name
+    if i >= n || !is_ascii_alpha(s.byte(i)) {
+        fail .InvalidFormat
+    }
+
+    // Scan book letters, spaces, and periods until first digit (or end)
+    while i < n {
+        let b = s.byte(i)
+        if is_ascii_alpha(b) || is_ascii_space(b) || b == 46u8 {
+            i = i + 1u64
+        } else if is_ascii_digit(b) {
+            break
+        } else {
+            fail .InvalidFormat
+        }
+    }
+
+    let book_part = s[0u64..i].trim()
+    let spec_part = if i < n { s[i..n].trim() } else { "" }
+    (book_part, spec_part)
+}
+
+pub fn parse_ref(raw: str) -> PassageRef fails { RefError } {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() {
+        fail .Empty
+    }
+    let cleaned = normalize_dashes(trimmed)
+    let parts = split_book_and_spec(cleaned)?
+    let book_part = parts.0
+    let spec = parts.1
+
+    let .Some(book) = lookup_book(book_part) else {
+        fail .UnknownBook
+    }
+
+    if spec.is_empty() {
+        if book.is_single_chapter() {
+            return PassageRef {
+                book_id: book.book_id,
+                start_chapter: 1u32,
+                start_verse: .None,
+                end_chapter: 1u32,
+                end_verse: .None,
+            }
+        }
+        fail .MissingChapter
+    }
+
+    // Split on '-' (at most 1 dash allowed)
+    let dash_parts = spec.split("-")
+    if dash_parts.len() == 1u64 {
+        let lhs = dash_parts[0u64].trim()
+        let colons = lhs.split(":")
+        if colons.len() == 1u64 {
+            let num = parse_u32_strict(colons[0u64])?
+            if book.is_single_chapter() {
+                check_positive(num)?
+                return PassageRef {
+                    book_id: book.book_id,
+                    start_chapter: 1u32,
+                    start_verse: .Some(num),
+                    end_chapter: 1u32,
+                    end_verse: .Some(num),
+                }
+            }
+            check_chapter(book, num)?
+            return PassageRef {
+                book_id: book.book_id,
+                start_chapter: num,
+                start_verse: .None,
+                end_chapter: num,
+                end_verse: .None,
+            }
+        }
+        if colons.len() == 2u64 {
+            let ch = parse_u32_strict(colons[0u64])?
+            let v = parse_u32_strict(colons[1u64])?
+            check_chapter(book, ch)?
+            check_positive(v)?
+            return PassageRef {
+                book_id: book.book_id,
+                start_chapter: ch,
+                start_verse: .Some(v),
+                end_chapter: ch,
+                end_verse: .Some(v),
+            }
+        }
+        fail .InvalidFormat
+    }
+
+    if dash_parts.len() == 2u64 {
+        let lhs = dash_parts[0u64].trim()
+        let rhs = dash_parts[1u64].trim()
+        let lcol = lhs.split(":")
+        let rcol = rhs.split(":")
+
+        // C1:V1 - C2:V2
+        if lcol.len() == 2u64 && rcol.len() == 2u64 {
+            let c1 = parse_u32_strict(lcol[0u64])?
+            let v1 = parse_u32_strict(lcol[1u64])?
+            let c2 = parse_u32_strict(rcol[0u64])?
+            let v2 = parse_u32_strict(rcol[1u64])?
+            check_chapter(book, c1)?
+            check_chapter(book, c2)?
+            check_positive(v1)?
+            check_positive(v2)?
+            if c2 < c1 || (c2 == c1 && v2 < v1) {
+                fail .InvertedRange
+            }
+            return PassageRef {
+                book_id: book.book_id,
+                start_chapter: c1,
+                start_verse: .Some(v1),
+                end_chapter: c2,
+                end_verse: .Some(v2),
+            }
+        }
+
+        // C1:V1 - V2
+        if lcol.len() == 2u64 && rcol.len() == 1u64 {
+            let c1 = parse_u32_strict(lcol[0u64])?
+            let v1 = parse_u32_strict(lcol[1u64])?
+            let v2 = parse_u32_strict(rcol[0u64])?
+            check_chapter(book, c1)?
+            check_positive(v1)?
+            check_positive(v2)?
+            if v2 < v1 {
+                fail .InvertedRange
+            }
+            return PassageRef {
+                book_id: book.book_id,
+                start_chapter: c1,
+                start_verse: .Some(v1),
+                end_chapter: c1,
+                end_verse: .Some(v2),
+            }
+        }
+
+        // A - B (chapter range, or verse range for single-chapter books)
+        if lcol.len() == 1u64 && rcol.len() == 1u64 {
+            let a = parse_u32_strict(lcol[0u64])?
+            let b = parse_u32_strict(rcol[0u64])?
+            if book.is_single_chapter() {
+                check_positive(a)?
+                check_positive(b)?
+                if b < a {
+                    fail .InvertedRange
+                }
+                return PassageRef {
+                    book_id: book.book_id,
+                    start_chapter: 1u32,
+                    start_verse: .Some(a),
+                    end_chapter: 1u32,
+                    end_verse: .Some(b),
+                }
+            }
+            check_chapter(book, a)?
+            check_chapter(book, b)?
+            if b < a {
+                fail .InvertedRange
+            }
+            return PassageRef {
+                book_id: book.book_id,
+                start_chapter: a,
+                start_verse: .None,
+                end_chapter: b,
+                end_verse: .None,
+            }
+        }
+
+        fail .InvalidFormat
+    }
+
+    fail .InvalidFormat
+}

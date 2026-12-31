@@ -118,7 +118,11 @@ def parse_bsb_tsv(path: Path) -> List[VerseRecord]:
                 continue
             ref_str, text_raw = line.split("\t", 1)
             ref_str = ref_str.strip()
-            if ref_str.lower() in ("verse", "ref", "reference"):
+            if not records and (
+                not text_raw.strip()
+                or ref_str.lower() in ("verse", "ref", "reference")
+            ):
+                # Skip official bsb.txt title/attribution/column-header lines
                 continue
 
             parsed = parse_ref(ref_str)
@@ -132,9 +136,6 @@ def parse_bsb_tsv(path: Path) -> List[VerseRecord]:
                 )
 
             text = _clean_text(text_raw)
-            if not text:
-                raise ValueError(f"{path}:{line_no}: empty verse text for {ref_str!r}")
-
             vid = encode_verse_id(
                 parsed.book_id, parsed.start_chapter, parsed.start_verse
             )
@@ -410,8 +411,8 @@ def build_bible_pack(
             )
 
             conn.executemany(
-                "INSERT INTO verses_fts(rowid, ref_label, text) VALUES (?, ?, ?)",
-                [(r.verse_id, r.ref_label, r.text) for r in verse_list],
+                "INSERT INTO verses_fts(rowid, text) VALUES (?, ?)",
+                [(r.verse_id, r.text) for r in verse_list],
             )
 
             meta_entries = {
