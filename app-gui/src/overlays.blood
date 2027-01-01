@@ -4,6 +4,7 @@ pub enum PaletteAction {
     Jump(str)
     OpenHit { book_id: u32, chapter: u32, verse: u32 }
     OpenStrongs(str)
+    OpenDictEntry { pack_id: str, entry_id: i64 }
     OpenNote { verse_id: i64 }
     SearchText(str)
     SetTheme(ThemeMode)
@@ -126,12 +127,32 @@ pub fn build_palette_rows(s: AppState) -> Vec<PaletteRow> {
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "library packs resources import", title: "Pack library", badge: "Ctrl+L" }, .OpenLibrary)
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "picker books chapters goto", title: "Book picker", badge: "Ctrl+G" }, .OpenPicker)
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "bookmarks highlights saved", title: "Bookmarks and highlights", badge: "Saved" }, .OpenSavedHub)
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "tyndale open study notes commentary", title: "Commentary: Tyndale Open Study Notes", badge: "Comm" }, .OpenCommentary("tyndale-notes"))
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "calvin commentary john reformation", title: "Commentary: John Calvin", badge: "Comm" }, .OpenCommentary("calvin"))
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "chrysostom homilies commentary golden mouth", title: "Commentary: St. John Chrysostom", badge: "Comm" }, .OpenCommentary("chrysostom"))
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "fathers church patristic augustine athanasius basil jerome ambrose irenaeus cyril", title: "Commentary: Early Church Fathers", badge: "Comm" }, .OpenCommentary("church-fathers"))
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "aquinas thomas catena aurea commentary", title: "Commentary: Thomas Aquinas", badge: "Comm" }, .OpenCommentary("aquinas"))
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "theophylact ohrid commentary", title: "Commentary: Theophylact of Ohrid", badge: "Comm" }, .OpenCommentary("theophylact"))
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "keil delitzsch ot old testament commentary", title: "Commentary: Keil & Delitzsch", badge: "Comm" }, .OpenCommentary("keil-delitzsch"))
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "matthew henry commentary", title: "Commentary: Matthew Henry", badge: "Comm" }, .OpenCommentary("matthew-henry"))
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "john gill exposition commentary", title: "Commentary: John Gill", badge: "Comm" }, .OpenCommentary("john-gill"))
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "adam clarke commentary", title: "Commentary: Adam Clarke", badge: "Comm" }, .OpenCommentary("adam-clarke"))
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "albert barnes notes commentary", title: "Commentary: Barnes' Notes", badge: "Comm" }, .OpenCommentary("barnes"))
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "geneva 1599 study notes commentary", title: "Commentary: Geneva Bible Notes (1599)", badge: "Comm" }, .OpenCommentary("geneva"))
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "spurgeon treasury david psalms commentary", title: "Commentary: Spurgeon (Treasury of David)", badge: "Comm" }, .OpenCommentary("spurgeon-psalms"))
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "jfb jamieson fausset brown commentary", title: "Commentary: Jamieson-Fausset-Brown", badge: "Comm" }, .OpenCommentary("jfb"))
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "bookmark toggle save verse", title: "Toggle bookmark", badge: "Ctrl+B" }, .ToggleBookmark)
+
+    // 4. Topical & Bible Dictionary hits
+    for dh in s.palette_dict_hits {
+        let badge = if dh.category.is_empty() { dh.pack_short.clone() } else { "${dh.pack_short} · ${dh.category}" }
+        rows.push(PaletteRow {
+            title: dh.headword.clone(),
+            subtitle: dh.summary.clone(),
+            badge,
+            action: .OpenDictEntry { pack_id: dh.pack_id.clone(), entry_id: dh.entry_id },
+        })
+    }
 
     // 4. Greek/Hebrew transliteration matches (e.g. logos, agape, chesed)
     for lh in s.palette_lex_hits {
@@ -629,6 +650,7 @@ priv fn pack_matches_filter(kind: str, filter: str) -> bool {
         "language" => kind == "alignment" || kind == "lexicon",
         "xref" => kind == "xref",
         "commentary" => kind == "commentary",
+        "dictionary" => kind == "dictionary",
         _ => true,
     }
 }
@@ -785,6 +807,7 @@ pub fn draw_pack_library(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                     draw_lib_nav_item(mut v, "lf_lang", "Languages", s.pack_filter == "language", p, Msg.SetPackFilter("language"))
                     draw_lib_nav_item(mut v, "lf_xref", "Cross-refs", s.pack_filter == "xref", p, Msg.SetPackFilter("xref"))
                     draw_lib_nav_item(mut v, "lf_comm", "Commentaries", s.pack_filter == "commentary", p, Msg.SetPackFilter("commentary"))
+                    draw_lib_nav_item(mut v, "lf_dict", "Dictionaries", s.pack_filter == "dictionary", p, Msg.SetPackFilter("dictionary"))
                 }
                 v.rect("lib_vrule", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: vrule_st })
 

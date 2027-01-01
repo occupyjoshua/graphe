@@ -119,6 +119,38 @@ pub struct CommentaryEntry {
     pub body: str
 }
 
+@derive(Eq, Show)
+pub struct DictHit {
+    pub pack_id: str
+    pub pack_short: str
+    pub db_path: str
+    pub entry_id: i64
+    pub headword: str
+    pub category: str
+    pub summary: str
+}
+
+@derive(Eq, Show)
+pub struct DictRef {
+    pub verse_id: i64
+    pub end_verse_id: i64
+    pub ref_label: str
+    pub preview: str
+}
+
+@derive(Eq, Show)
+pub struct DictEntry {
+    pub pack_id: str
+    pub pack_short: str
+    pub pack_name: str
+    pub entry_id: i64
+    pub headword: str
+    pub category: str
+    pub summary: str
+    pub body: str
+    pub refs: Vec<DictRef>
+}
+
 priv fn cell_i64(v: bsqlite.OwnedVal) -> i64 {
     match v { .Int(n) => n, _ => 0i64 }
 }
@@ -212,11 +244,23 @@ priv fn pack_sub_rank(id: str) -> u32 {
     match id {
         "bsb" => 1u32,
         "kjv" => 2u32,
-        "calvin" => 1u32,
-        "chrysostom" => 2u32,
-        "church-fathers" => 3u32,
-        "matthew-henry" => 4u32,
-        "jfb" => 5u32,
+        "web" => 3u32,
+        "asv" => 4u32,
+        "lsv" => 5u32,
+        "sblgnt" => 6u32,
+        "gnt" => 7u32,
+        "wlc" => 8u32,
+        "tyndale-notes" => 1u32,
+        "calvin" => 2u32,
+        "chrysostom" => 3u32,
+        "church-fathers" => 4u32,
+        "aquinas" => 5u32,
+        "theophylact" => 6u32,
+        "keil-delitzsch" => 7u32,
+        "matthew-henry" => 8u32,
+        "tyndale-dict" => 1u32,
+        "eastons-dict" => 2u32,
+        "naves-topical" => 3u32,
         _ => 9u32,
     }
 }
@@ -228,6 +272,7 @@ priv fn kind_sort_rank(kind: str) -> u32 {
         "lexicon" => 3u32,
         "xref" => 4u32,
         "commentary" => 5u32,
+        "dictionary" => 6u32,
         _ => 9u32,
     }
 }
@@ -571,6 +616,48 @@ priv fn is_orig_lang_token(s: str) -> bool {
     false
 }
 
+priv fn strip_orig_punct(s: str) -> str {
+    let cleaned = s
+        .replace("·", "")
+        .replace(";", "")
+        .replace("—", "")
+        .replace("–", "")
+        .replace("“", "")
+        .replace("”", "")
+        .replace("‘", "")
+        .replace("’", "")
+        .replace("«", "")
+        .replace("»", "")
+        .replace("⸂", "")
+        .replace("⸃", "")
+        .replace("⸀", "")
+        .replace("⸁", "")
+        // Fold Greek uppercase initials & common acute/grave variants so SBLGNT matches Berean interlinear
+        .replace("Α", "α").replace("Β", "β").replace("Γ", "γ").replace("Δ", "δ")
+        .replace("Ε", "ε").replace("Ζ", "ζ").replace("Η", "η").replace("Θ", "θ")
+        .replace("Ι", "ι").replace("Κ", "κ").replace("Λ", "λ").replace("Μ", "μ")
+        .replace("Ν", "ν").replace("Ξ", "ξ").replace("Ο", "ο").replace("Π", "π")
+        .replace("Ρ", "ρ").replace("Σ", "σ").replace("Τ", "τ").replace("Υ", "υ")
+        .replace("Φ", "φ").replace("Χ", "χ").replace("Ψ", "ψ").replace("Ω", "ω")
+        .replace("Ἀ", "ἀ").replace("Ἁ", "ἁ").replace("Ἐ", "ἐ").replace("Ἑ", "ἑ")
+        .replace("Ἠ", "ἠ").replace("Ἡ", "ἡ").replace("Ἰ", "ἰ").replace("Ἱ", "ἱ")
+        .replace("Ὀ", "ὀ").replace("Ὁ", "ὁ").replace("Ὑ", "ὑ").replace("Ὠ", "ὠ").replace("Ὡ", "ὡ")
+        .replace("ὰ", "ά").replace("ὲ", "έ").replace("ὴ", "ή").replace("ὶ", "ί")
+        .replace("ὸ", "ό").replace("ὺ", "ύ").replace("ὼ", "ώ")
+        .replace("ά", "ά").replace("έ", "έ").replace("ή", "ή").replace("ί", "ί")
+        .replace("ό", "ό").replace("ύ", "ύ").replace("ώ", "ώ")
+    let n = cleaned.len()
+    let lo: u64 = 0u64
+    while lo < n && is_ascii_trim_punct(cleaned.byte(lo)) {
+        lo = lo + 1u64
+    }
+    let hi = n
+    while hi > lo && is_ascii_trim_punct(cleaned.byte(hi - 1u64)) {
+        hi = hi - 1u64
+    }
+    cleaned[lo..hi].clone()
+}
+
 // Align every whitespace-separated word (English, polytonic Greek, or pointed Hebrew) in each verse
 // to its Strong's ID from berean-interlinear/pack.db in one single range query (<2ms per chapter).
 pub fn load_chapter_tokens(int_db_path: str, verses: Vec<Verse>) -> Map<i64, Vec<InlineToken>> needs { std.sys.Fs } {
@@ -622,11 +709,23 @@ pub fn load_chapter_tokens(int_db_path: str, verses: Vec<Verse>) -> Map<i64, Vec
                 let matched_sid = ""
                 if n_pairs > 0u64 {
                     if is_orig_lang_token(piece) {
-                        // Direct exact match for Greek NT (GNT) and Hebrew/Aramaic OT (WLC)
+                        // Direct exact match for Greek NT (GNT / SBLGNT) and Hebrew/Aramaic OT (WLC),
+                        // with punctuation-stripped fallback for critical texts like SBLGNT.
                         for j in 0u64..n_pairs {
                             if pairs[j].original == piece {
                                 matched_sid = pairs[j].strongs.clone()
                                 break
+                            }
+                        }
+                        if matched_sid.is_empty() {
+                            let bare = strip_orig_punct(piece)
+                            if !bare.is_empty() {
+                                for j in 0u64..n_pairs {
+                                    if strip_orig_punct(pairs[j].original) == bare {
+                                        matched_sid = pairs[j].strongs.clone()
+                                        break
+                                    }
+                                }
                             }
                         }
                     } else {
@@ -1126,6 +1225,315 @@ pub fn load_all_commentaries(packs: Vec<PackEntry>, verse_id: i64) -> Vec<Commen
         }
     }
     out
+}
+
+// ============================================================================
+// TOPICAL INDEXES & BIBLE DICTIONARIES (kind = "dictionary")
+// ============================================================================
+priv fn ascii_lower_trim(raw: str) -> str {
+    let t = raw.trim()
+    let buf = std.bytes.Bytes.with_capacity(t.len())
+    for i in 0u64..t.len() {
+        let b = t.byte(i)
+        if b >= 65u8 && b <= 90u8 {
+            buf.push_byte(b + 32u8)
+        } else {
+            buf.push_byte(b)
+        }
+    }
+    buf.to_str() ?? ""
+}
+
+priv fn quote_dict_fts(raw: str) -> str {
+    let escaped = raw.replace("\"", "\"\"")
+    "\"${escaped}\""
+}
+
+pub fn search_dictionary_pack(p: PackEntry, query: str, limit: i64) -> Vec<DictHit> needs { std.sys.Fs } {
+    let out: Vec<DictHit> = []
+    let q_norm = ascii_lower_trim(query)
+    if q_norm.len() < 2u64 || p.db_path.is_empty() || !(std.sys.Fs.exists(p.db_path) ?? false) {
+        return out
+    }
+    let lim = if limit <= 0i64 { 12i64 } else { limit }
+    let open_res = try bsqlite.Database.open(p.db_path)
+    let db = match move open_res {
+        .Ok(d) => move d,
+        .Err(_) => return out,
+    }
+    defer db.close()
+
+    let seen = Map.new<i64, bool>()
+    let pat_pre = "${q_norm}%"
+    let pat_mid = "%${q_norm}%"
+    let qres = try db.query_params(
+        "SELECT id, headword, category, summary FROM entries WHERE headword_norm = ? OR headword_norm LIKE ? OR headword_norm LIKE ? ORDER BY CASE WHEN headword_norm = ? THEN 0 WHEN headword_norm LIKE ? THEN 1 ELSE 2 END, length(headword_norm) ASC, headword ASC LIMIT ?",
+        [
+            bsqlite.OwnedVal.Text(std.bytes.of_str(q_norm)),
+            bsqlite.OwnedVal.Text(std.bytes.of_str(pat_pre)),
+            bsqlite.OwnedVal.Text(std.bytes.of_str(pat_mid)),
+            bsqlite.OwnedVal.Text(std.bytes.of_str(q_norm)),
+            bsqlite.OwnedVal.Text(std.bytes.of_str(pat_pre)),
+            bsqlite.OwnedVal.Int(lim),
+        ],
+    )
+    if qres is .Ok(rs) {
+        for row in rs.rows {
+            if row.vals.len() < 4u64 { continue }
+            let eid = cell_i64(row.vals[0u64])
+            if seen.lookup(eid) ?? false { continue }
+            seen.insert(eid, true)
+            out.push(DictHit {
+                pack_id: p.id.clone(),
+                pack_short: p.short_name.clone(),
+                db_path: p.db_path.clone(),
+                entry_id: eid,
+                headword: cell_str(row.vals[1u64]),
+                category: cell_str(row.vals[2u64]),
+                summary: cell_str(row.vals[3u64]),
+            })
+        }
+    }
+
+    if out.len().to_i64() < lim {
+        let rem = lim - out.len().to_i64()
+        let fts_sql = "SELECT rowid FROM entries_fts WHERE entries_fts MATCH ? LIMIT ?"
+        let raw_q = query.trim()
+        let fres = try db.query_params(
+            fts_sql,
+            [bsqlite.OwnedVal.Text(std.bytes.of_str(raw_q)), bsqlite.OwnedVal.Int(rem + 6i64)],
+        )
+        let fts_rows: Option<bsqlite.RowSet> = match move fres {
+            .Ok(rs) => .Some(move rs),
+            .Err(_) => {
+                let safe = quote_dict_fts(raw_q)
+                match try db.query_params(
+                    fts_sql,
+                    [bsqlite.OwnedVal.Text(std.bytes.of_str(safe)), bsqlite.OwnedVal.Int(rem + 6i64)],
+                ) {
+                    .Ok(rs2) => .Some(move rs2),
+                    .Err(_) => .None,
+                }
+            },
+        }
+        if fts_rows is .Some(frs) {
+            for frow in frs.rows {
+                if out.len().to_i64() >= lim { break }
+                if frow.vals.is_empty() { continue }
+                let eid = cell_i64(frow.vals[0u64])
+                if seen.lookup(eid) ?? false { continue }
+                seen.insert(eid, true)
+                let eres = try db.query_params(
+                    "SELECT headword, category, summary FROM entries WHERE id = ? LIMIT 1",
+                    [bsqlite.OwnedVal.Int(eid)],
+                )
+                if eres is .Ok(ers) && !ers.rows.is_empty() && ers.rows[0u64].vals.len() >= 3u64 {
+                    out.push(DictHit {
+                        pack_id: p.id.clone(),
+                        pack_short: p.short_name.clone(),
+                        db_path: p.db_path.clone(),
+                        entry_id: eid,
+                        headword: cell_str(ers.rows[0u64].vals[0u64]),
+                        category: cell_str(ers.rows[0u64].vals[1u64]),
+                        summary: cell_str(ers.rows[0u64].vals[2u64]),
+                    })
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn search_dictionaries(packs: Vec<PackEntry>, pack_filter: str, query: str, limit: i64) -> Vec<DictHit> needs { std.sys.Fs } {
+    let exact: Vec<DictHit> = []
+    let rest: Vec<DictHit> = []
+    let q_norm = ascii_lower_trim(query)
+    if q_norm.len() < 2u64 {
+        return exact
+    }
+    let lim = if limit <= 0i64 { 24i64 } else { limit }
+    let per_pack = if pack_filter == "all" || pack_filter.is_empty() {
+        std.num.max(8i64, lim / 2i64)
+    } else {
+        lim
+    }
+    for p in packs {
+        if !p.mounted || p.kind != "dictionary" { continue }
+        if !pack_filter.is_empty() && pack_filter != "all" && p.id != pack_filter { continue }
+        let hits = search_dictionary_pack(p, query, per_pack)
+        for h in hits {
+            if ascii_lower_trim(h.headword) == q_norm {
+                exact.push(h.clone())
+            } else {
+                rest.push(h.clone())
+            }
+        }
+    }
+    let out: Vec<DictHit> = []
+    for h in exact {
+        if out.len().to_i64() >= lim { break }
+        out.push(h.clone())
+    }
+    for h in rest {
+        if out.len().to_i64() >= lim { break }
+        out.push(h.clone())
+    }
+    out
+}
+
+pub fn load_verse_dictionary_hits(packs: Vec<PackEntry>, pack_filter: str, verse_id: i64, limit: i64) -> Vec<DictHit> needs { std.sys.Fs } {
+    let out: Vec<DictHit> = []
+    if verse_id <= 0i64 {
+        return out
+    }
+    let lim = if limit <= 0i64 { 24i64 } else { limit }
+    let dec = decode_verse_id(verse_id)
+    let book_lo = dec.book_id.to_i64() * 1000000i64
+    let per_pack = if pack_filter == "all" || pack_filter.is_empty() { 10i64 } else { lim }
+    for p in packs {
+        if !p.mounted || p.kind != "dictionary" { continue }
+        if !pack_filter.is_empty() && pack_filter != "all" && p.id != pack_filter { continue }
+        if !(std.sys.Fs.exists(p.db_path) ?? false) { continue }
+        let open_res = try bsqlite.Database.open(p.db_path)
+        let db = match move open_res {
+            .Ok(d) => move d,
+            .Err(_) => continue,
+        }
+        defer db.close()
+        let qres = try db.query_params(
+            "SELECT entry_id FROM entry_refs WHERE verse_id BETWEEN ? AND ? AND end_verse_id >= ? ORDER BY entry_id ASC LIMIT ?",
+            [
+                bsqlite.OwnedVal.Int(book_lo),
+                bsqlite.OwnedVal.Int(verse_id),
+                bsqlite.OwnedVal.Int(verse_id),
+                bsqlite.OwnedVal.Int(per_pack * 3i64),
+            ],
+        )
+        if qres is .Ok(rs) {
+            let seen = Map.new<i64, bool>()
+            let added: i64 = 0i64
+            for row in rs.rows {
+                if added >= per_pack || out.len().to_i64() >= lim { break }
+                if row.vals.is_empty() { continue }
+                let eid = cell_i64(row.vals[0u64])
+                if seen.lookup(eid) ?? false { continue }
+                seen.insert(eid, true)
+                let eres = try db.query_params(
+                    "SELECT headword, category, summary FROM entries WHERE id = ? LIMIT 1",
+                    [bsqlite.OwnedVal.Int(eid)],
+                )
+                if eres is .Ok(ers) && !ers.rows.is_empty() && ers.rows[0u64].vals.len() >= 3u64 {
+                    out.push(DictHit {
+                        pack_id: p.id.clone(),
+                        pack_short: p.short_name.clone(),
+                        db_path: p.db_path.clone(),
+                        entry_id: eid,
+                        headword: cell_str(ers.rows[0u64].vals[0u64]),
+                        category: cell_str(ers.rows[0u64].vals[1u64]),
+                        summary: cell_str(ers.rows[0u64].vals[2u64]),
+                    })
+                    added = added + 1i64
+                }
+            }
+        }
+    }
+    out
+}
+
+pub struct DictEntryQuery {
+    pub pack_id: str
+    pub pack_short: str
+    pub pack_name: str
+    pub db_path: str
+    pub entry_id: i64
+    pub bible_db_path: str
+    pub max_refs: i64 = 32i64
+}
+
+pub fn load_dictionary_entry(q: DictEntryQuery) -> Option<DictEntry> needs { std.sys.Fs } {
+    if q.db_path.is_empty() || q.entry_id <= 0i64 || !(std.sys.Fs.exists(q.db_path) ?? false) {
+        return .None
+    }
+    let open_res = try bsqlite.Database.open(q.db_path)
+    let db = match move open_res {
+        .Ok(d) => move d,
+        .Err(_) => return .None,
+    }
+    defer db.close()
+
+    let eres = try db.query_params(
+        "SELECT headword, category, summary, body FROM entries WHERE id = ? LIMIT 1",
+        [bsqlite.OwnedVal.Int(q.entry_id)],
+    )
+    let (headword, category, summary, body) = match move eres {
+        .Ok(rs) => {
+            if rs.rows.is_empty() || rs.rows[0u64].vals.len() < 4u64 {
+                return .None
+            }
+            (
+                cell_str(rs.rows[0u64].vals[0u64]),
+                cell_str(rs.rows[0u64].vals[1u64]),
+                cell_str(rs.rows[0u64].vals[2u64]),
+                cell_str(rs.rows[0u64].vals[3u64]),
+            )
+        },
+        .Err(_) => return .None,
+    }
+
+    let rlim = if q.max_refs <= 0i64 { 32i64 } else { q.max_refs }
+    let refs: Vec<DictRef> = []
+    let rres = try db.query_params(
+        "SELECT verse_id, end_verse_id, ref_label FROM entry_refs WHERE entry_id = ? ORDER BY id ASC LIMIT ?",
+        [bsqlite.OwnedVal.Int(q.entry_id), bsqlite.OwnedVal.Int(rlim)],
+    )
+    if rres is .Ok(rrs) {
+        for rrow in rrs.rows {
+            if rrow.vals.len() < 3u64 { continue }
+            let vid = cell_i64(rrow.vals[0u64])
+            let evid = cell_i64(rrow.vals[1u64])
+            let rlbl = cell_str(rrow.vals[2u64])
+            refs.push(DictRef {
+                verse_id: vid,
+                end_verse_id: evid,
+                ref_label: if rlbl.is_empty() { format_verse_range_ref(vid, evid) } else { move rlbl },
+                preview: "",
+            })
+        }
+    }
+
+    if !refs.is_empty() && !q.bible_db_path.is_empty() && (std.sys.Fs.exists(q.bible_db_path) ?? false) {
+        let bopen = try bsqlite.Database.open(q.bible_db_path)
+        match move bopen {
+            .Ok(bdb) => {
+                defer bdb.close()
+                let limit_prev = std.num.min(refs.len(), 16u64)
+                let ri: u64 = 0u64
+                while ri < limit_prev {
+                    let vres = try bdb.query_params(
+                        "SELECT text FROM verses WHERE verse_id = ? LIMIT 1",
+                        [bsqlite.OwnedVal.Int(refs[ri].verse_id)],
+                    )
+                    if vres is .Ok(vrs) && !vrs.rows.is_empty() && !vrs.rows[0u64].vals.is_empty() {
+                        refs[ri].preview = cell_str(vrs.rows[0u64].vals[0u64])
+                    }
+                    ri = ri + 1u64
+                }
+            },
+            .Err(_) => {},
+        }
+    }
+
+    .Some(DictEntry {
+        pack_id: q.pack_id.clone(),
+        pack_short: q.pack_short.clone(),
+        pack_name: q.pack_name.clone(),
+        entry_id: q.entry_id,
+        headword,
+        category,
+        summary,
+        body,
+        refs,
+    })
 }
 
 // ============================================================================

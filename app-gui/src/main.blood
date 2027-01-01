@@ -15,6 +15,7 @@ pub enum PaneRole {
     Greek
     CrossRefs
     Commentary
+    Topics
     Notes
 }
 
@@ -24,6 +25,7 @@ pub enum InspectorTab {
     CrossRefs
     Parallel
     Commentary
+    Topics
     Notes
     Search
 }
@@ -134,6 +136,13 @@ pub enum Msg {
     LoadMoreOccurrences
     SetCommPackFilter(str)
     ToggleCommExpand(str)
+    // Topics & Bible Dictionaries
+    DictSearchInput(str)
+    SetDictPackFilter(str)
+    OpenDictEntry { pack_id: str, entry_id: i64 }
+    CloseDictEntry
+    DictQuickQuery(str)
+    JumpVerseId(i64)
     // Notes persistence, multi-line editor, & Bookmarks/Highlights hub
     SetNotesSubTab(NotesSubTab)
     StepNoteEndVerse(i32)
@@ -240,6 +249,12 @@ pub struct AppState {
     commentaries: Vec<graphe_core.CommentaryEntry>
     comm_pack_filter: str
     expanded_comm_keys: Map<str, bool>
+    // Topics & Bible Dictionaries
+    dict_query: str = ""
+    dict_pack_filter: str = "all"
+    dict_hits: Vec<graphe_core.DictHit> = []
+    dict_verse_hits: Vec<graphe_core.DictHit> = []
+    active_dict_entry: Option<graphe_core.DictEntry> = .None
     // Layout, flexible 1-3 columns, drag-resize, workspaces, & customization prefs
     layout: LayoutState
     active_workspace: str = "focus"
@@ -270,7 +285,7 @@ pub struct AppState {
     use_alt_serif: bool
     scroll_speed: u32 = 1u32
     zen_mode: bool = false
-    enabled_tabs: str = "greek,xrefs,parallel,comm,notes,search"
+    enabled_tabs: str = "greek,xrefs,parallel,comm,topics,notes,search"
     show_gutter_rail: bool = true
     inline_word_clicks: bool = true
     startup_workspace: str = "last"
@@ -290,6 +305,7 @@ pub struct AppState {
     palette_sel: u64
     palette_hits: Vec<graphe_core.SearchHit>
     palette_lex_hits: Vec<graphe_core.LexiconHit>
+    palette_dict_hits: Vec<graphe_core.DictHit> = []
     palette_note_hits: Vec<graphe_core.UserNote>
     // Book Picker
     picker_filter: str
@@ -327,6 +343,7 @@ pub struct AppState {
     loaded_xrefs_vid: i64 = 0i64
     loaded_par_vid: i64 = 0i64
     loaded_comm_vid: i64 = 0i64
+    loaded_dict_vid: i64 = 0i64
     loaded_notes_vid: i64 = 0i64
     loaded_secondary_pack: str = ""
 }
@@ -338,6 +355,7 @@ pub fn parse_pane_role(raw: str) -> PaneRole {
         "greek" => .Greek,
         "xrefs" => .CrossRefs,
         "commentary" | "comm" => .Commentary,
+        "topics" | "dict" | "dictionary" => .Topics,
         "notes" => .Notes,
         _ => .None,
     }
@@ -351,6 +369,7 @@ pub fn pane_role_id(r: PaneRole) -> str {
         .Greek => "greek",
         .CrossRefs => "xrefs",
         .Commentary => "commentary",
+        .Topics => "topics",
         .Notes => "notes",
     }
 }
@@ -363,6 +382,7 @@ pub fn pane_role_label(r: PaneRole) -> str {
         .Greek => "Greek/Heb",
         .CrossRefs => "Refs",
         .Commentary => "Comm",
+        .Topics => "Topics",
         .Notes => "Notes",
     }
 }
@@ -372,6 +392,7 @@ pub fn parse_inspector_tab(raw: str) -> InspectorTab {
         "xrefs" | "refs" => .CrossRefs,
         "parallel" => .Parallel,
         "comm" | "commentary" => .Commentary,
+        "topics" | "dict" | "dictionary" => .Topics,
         "notes" => .Notes,
         "search" => .Search,
         _ => .Greek,
@@ -384,6 +405,7 @@ pub fn inspector_tab_id(t: InspectorTab) -> str {
         .CrossRefs => "xrefs",
         .Parallel => "parallel",
         .Commentary => "comm",
+        .Topics => "topics",
         .Notes => "notes",
         .Search => "search",
     }
@@ -529,7 +551,7 @@ priv fn ensure_enabled_inspector_tab(mut s: AppState) {
     if graphe_core.csv_has_token(s.enabled_tabs, cur_id) {
         return
     }
-    let order: Vec<str> = ["greek", "xrefs", "parallel", "comm", "notes", "search"]
+    let order: Vec<str> = ["greek", "xrefs", "parallel", "comm", "topics", "notes", "search"]
     for tok in order {
         if graphe_core.csv_has_token(s.enabled_tabs, tok) {
             s.inspector_tab = parse_inspector_tab(tok)
@@ -555,22 +577,25 @@ priv fn find_workspace_by_id(s: AppState, id: str) -> Option<graphe_core.SavedWo
 priv fn sync_orig_testament_packs(mut s: AppState, book_id: u32) {
     let changed = false
     if book_id <= 39u32 {
-        if s.primary_pack_id == "gnt" && pack_is_mounted(s, "wlc") {
+        if (s.primary_pack_id == "gnt" || s.primary_pack_id == "sblgnt") && pack_is_mounted(s, "wlc") {
             s.primary_pack_id = "wlc"
             changed = true
         }
-        if s.secondary_pack_id == "gnt" && pack_is_mounted(s, "wlc") {
+        if (s.secondary_pack_id == "gnt" || s.secondary_pack_id == "sblgnt") && pack_is_mounted(s, "wlc") {
             s.secondary_pack_id = "wlc"
             changed = true
         }
     } else {
-        if s.primary_pack_id == "wlc" && pack_is_mounted(s, "gnt") {
-            s.primary_pack_id = "gnt"
-            changed = true
-        }
-        if s.secondary_pack_id == "wlc" && pack_is_mounted(s, "gnt") {
-            s.secondary_pack_id = "gnt"
-            changed = true
+        let greek_target = if pack_is_mounted(s, "sblgnt") { "sblgnt" } else if pack_is_mounted(s, "gnt") { "gnt" } else { "" }
+        if !greek_target.is_empty() {
+            if s.primary_pack_id == "wlc" {
+                s.primary_pack_id = greek_target.clone()
+                changed = true
+            }
+            if s.secondary_pack_id == "wlc" {
+                s.secondary_pack_id = greek_target.clone()
+                changed = true
+            }
         }
     }
     if changed {
@@ -899,6 +924,7 @@ priv fn invalidate_study_cache(mut s: AppState) {
     s.loaded_xrefs_vid = 0i64
     s.loaded_par_vid = 0i64
     s.loaded_comm_vid = 0i64
+    s.loaded_dict_vid = 0i64
     s.loaded_notes_vid = 0i64
 }
 
@@ -921,6 +947,7 @@ priv fn refresh_anchored_study(mut s: AppState) needs { std.sys.Fs } {
     let need_xrefs = pane_needs_role(s, .CrossRefs) || (insp_vis && (s.inspector_tab is .CrossRefs))
     let need_par = insp_vis && (s.inspector_tab is .Parallel)
     let need_comm = pane_needs_role(s, .Commentary) || (insp_vis && (s.inspector_tab is .Commentary))
+    let need_topics = pane_needs_role(s, .Topics) || (insp_vis && (s.inspector_tab is .Topics))
 
     // 1. Notes & Saved Hub (lazy-loaded only when Notes pane/tab is visible)
     if need_notes && s.loaded_notes_vid != vid {
@@ -1000,6 +1027,33 @@ priv fn refresh_anchored_study(mut s: AppState) needs { std.sys.Fs } {
         s.commentaries = graphe_core.load_all_commentaries(s.packs, vid)
         s.expanded_comm_keys = Map.new<str, bool>()
         s.loaded_comm_vid = vid
+    }
+
+    // 6. Verse-Linked Topics & Bible Dictionaries (lazy-loaded)
+    if need_topics && s.loaded_dict_vid != vid {
+        s.dict_verse_hits = graphe_core.load_verse_dictionary_hits(s.packs, s.dict_pack_filter, vid, 24i64)
+        s.loaded_dict_vid = vid
+    }
+}
+
+priv fn open_dict_entry_into(mut s: AppState, pack_id: str, entry_id: i64) needs { std.sys.Fs } {
+    for pk in s.packs {
+        if pk.id == pack_id && pk.kind == "dictionary" {
+            let loaded = graphe_core.load_dictionary_entry(graphe_core.DictEntryQuery {
+                pack_id: pk.id.clone(),
+                pack_short: pk.short_name.clone(),
+                pack_name: pk.name.clone(),
+                db_path: pk.db_path.clone(),
+                entry_id,
+                bible_db_path: s.db_path.clone(),
+                max_refs: 40i64,
+            })
+            if loaded is .Some(entry) {
+                s.active_dict_entry = .Some(move entry)
+                ensure_study_pane_open(mut s, .Topics)
+            }
+            return
+        }
     }
 }
 
@@ -1201,6 +1255,10 @@ priv fn refresh_inspector_on_scroll(mut s: AppState) needs { std.sys.Fs } {
             s.commentaries = graphe_core.load_all_commentaries(s.packs, vid)
             s.expanded_comm_keys = Map.new<str, bool>()
         },
+        .Topics => {
+            s.dict_verse_hits = graphe_core.load_verse_dictionary_hits(s.packs, s.dict_pack_filter, vid, 24i64)
+            s.loaded_dict_vid = vid
+        },
         _ => {},
     }
 }
@@ -1323,6 +1381,7 @@ priv fn execute_jump_or_search(mut s: AppState, raw: str) needs { std.sys.Fs } {
         s.palette_query = ""
         s.palette_hits = []
         s.palette_lex_hits = []
+        s.palette_dict_hits = []
         s.palette_note_hits = []
         persist_workspace(mut s)
         return
@@ -1364,6 +1423,7 @@ priv fn run_palette_action(mut s: AppState, move act: PaletteAction, mut cmds: u
     s.palette_sel = 0u64
     s.palette_hits = []
     s.palette_lex_hits = []
+    s.palette_dict_hits = []
     s.palette_note_hits = []
     match move act {
         .Jump(ref_s) => execute_jump_or_search(mut s, ref_s),
@@ -1378,6 +1438,10 @@ priv fn run_palette_action(mut s: AppState, move act: PaletteAction, mut cmds: u
             s.word_study_usage_mode = true
             refresh_word_study(mut s, sid, "", 0u32)
             ensure_study_pane_open(mut s, .Greek)
+            persist_workspace(mut s)
+        },
+        .OpenDictEntry { pack_id, entry_id } => {
+            open_dict_entry_into(mut s, pack_id, entry_id)
             persist_workspace(mut s)
         },
         .OpenNote { verse_id } => {
@@ -3389,7 +3453,7 @@ priv fn draw_pane_for_role(s: AppState, p: Palette, role: PaneRole, pane_slot: u
     match role {
         .Parallel => draw_parallel_sheet(s, p, mut v),
         .Inspector => draw_inspector_sheet(s, p, pane_slot, mut v),
-        .Greek | .CrossRefs | .Commentary | .Notes => draw_tool_pane(s, p, role, pane_slot, mut v),
+        .Greek | .CrossRefs | .Commentary | .Topics | .Notes => draw_tool_pane(s, p, role, pane_slot, mut v),
         .None => {},
     }
 }
@@ -3837,7 +3901,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         },
         .SetPrefsTab(tab) => s.prefs_tab = tab,
         .ToggleCapabilityTab(tok) => {
-            let order: Vec<str> = ["greek", "xrefs", "parallel", "comm", "notes", "search"]
+            let order: Vec<str> = ["greek", "xrefs", "parallel", "comm", "topics", "notes", "search"]
             let next_csv = graphe_core.csv_toggle_token(s.enabled_tabs, tok, order)
             if next_csv == s.enabled_tabs {
                 s.toast = "Keep at least one tab enabled"
@@ -4600,6 +4664,47 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             let cur = s.expanded_comm_keys.lookup(ckey) ?? false
             s.expanded_comm_keys.insert(move ckey, !cur)
         },
+        .DictSearchInput(txt) => {
+            s.dict_query = move txt
+            s.active_dict_entry = .None
+            let q = s.dict_query.trim()
+            if q.len() >= 2u64 {
+                s.dict_hits = graphe_core.search_dictionaries(s.packs, s.dict_pack_filter, q, 28i64)
+            } else {
+                s.dict_hits = []
+            }
+        },
+        .SetDictPackFilter(pid) => {
+            s.dict_pack_filter = move pid
+            let q = s.dict_query.trim()
+            if q.len() >= 2u64 {
+                s.dict_hits = graphe_core.search_dictionaries(s.packs, s.dict_pack_filter, q, 28i64)
+            }
+            let vid = active_verse_id(s)
+            s.dict_verse_hits = graphe_core.load_verse_dictionary_hits(s.packs, s.dict_pack_filter, vid, 24i64)
+            s.loaded_dict_vid = vid
+        },
+        .OpenDictEntry { pack_id, entry_id } => {
+            open_dict_entry_into(mut s, pack_id, entry_id)
+        },
+        .CloseDictEntry => {
+            s.active_dict_entry = .None
+        },
+        .DictQuickQuery(q) => {
+            s.dict_query = q.clone()
+            s.active_dict_entry = .None
+            s.dict_hits = graphe_core.search_dictionaries(s.packs, s.dict_pack_filter, q, 28i64)
+            if !s.dict_hits.is_empty() {
+                let first_pid = s.dict_hits[0u64].pack_id.clone()
+                let first_eid = s.dict_hits[0u64].entry_id
+                open_dict_entry_into(mut s, first_pid, first_eid)
+            }
+        },
+        .JumpVerseId(vid) => {
+            let dec = graphe_core.decode_verse_id(vid)
+            load_chapter_into(mut s, dec.book_id, dec.chapter, .Some(dec.verse), .Some(dec.verse))
+            persist_workspace(mut s)
+        },
         .SetNotesSubTab(sub) => {
             s.notes_sub_tab = sub
             if sub is .Saved { refresh_saved_hub(mut s) }
@@ -4731,9 +4836,11 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             if q.len() >= 2u64 {
                 s.palette_hits = graphe_core.search_pack(s.db_path, q, 6i64) ?? []
                 s.palette_note_hits = graphe_core.search_notes(s.user_db_path, q, 4i64)
+                s.palette_dict_hits = graphe_core.search_dictionaries(s.packs, "all", q, 5i64)
             } else {
                 s.palette_hits = []
                 s.palette_note_hits = []
+                s.palette_dict_hits = []
             }
             if q.len() >= 3u64 && pack_is_mounted(s, "stepbible-lexicon") {
                 s.palette_lex_hits = graphe_core.search_lexicon_translit(s.lex_db_path, q, 4i64)
@@ -5356,6 +5463,7 @@ pub fn main() -> u8 {
                 else if tb == "xrefs" || tb == "refs" { state.inspector_tab = .CrossRefs }
                 else if tb == "parallel" { state.inspector_tab = .Parallel }
                 else if tb == "comm" || tb == "commentary" { state.inspector_tab = .Commentary }
+                else if tb == "topics" || tb == "dict" || tb == "dictionary" { state.inspector_tab = .Topics }
                 else if tb == "search" { state.inspector_tab = .Search }
                 else { state.inspector_tab = .Greek }
                 i = i + 2u64

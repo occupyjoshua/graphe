@@ -888,10 +888,19 @@ priv fn draw_comm_tab(s: AppState, p: Palette, show_hdr: bool, mut v: ui.View<Ms
         }
         if cnt == 0u64 && s.comm_pack_filter != pk.id { continue }
         let short_lbl = match pk.id {
+            "tyndale-notes" => "Tyndale",
             "calvin" => "Calvin",
             "chrysostom" => "Chrysostom",
             "church-fathers" => "Fathers",
+            "aquinas" => "Aquinas",
+            "theophylact" => "Theophylact",
+            "keil-delitzsch" => "K&D",
             "matthew-henry" => "Henry",
+            "john-gill" => "Gill",
+            "adam-clarke" => "Clarke",
+            "barnes" => "Barnes",
+            "geneva" => "Geneva",
+            "spurgeon-psalms" => "Spurgeon",
             _ => pk.short_name.clone(),
         }
         cf_ids.push(pk.id.clone())
@@ -948,6 +957,227 @@ priv fn draw_comm_tab(s: AppState, p: Palette, show_hdr: bool, mut v: ui.View<Ms
         if shown_cnt == 0u64 {
             v.text_box("comm_fempty", "No entries from this source for ${active_verse_ref(s)}.", ui.Sizing.Fill, ui.Sizing.Hug, body_st)
         }
+    }
+}
+
+priv fn draw_topics_tab(s: AppState, p: Palette, show_hdr: bool, mut v: ui.View<Msg>) {
+    let sec_lbl_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: ui_font(10.5, ui.FACE_SEMIBOLD),
+    })
+    let body_st = v.style(ui.Style {
+        color: .Some(p.secondary),
+        font: ui_font(13.0, ui.FACE_REGULAR),
+    })
+    let input_st = v.style(ui.Style {
+        bg: .Some(p.elevated),
+        border: .Some(p.hairline),
+        hover_border: .Some(p.border_strong),
+        border_w: 1.0,
+        radius: 4.0,
+        color: .Some(p.text),
+        caret_ink: .Some(p.rubric),
+        font: ui_font(12.5, ui.FACE_REGULAR),
+        pad: ui.Insets.xy(10.0, 6.0),
+    })
+    let card_st = v.style(ui.Style {
+        bg: .Some(p.elevated),
+        hover_bg: .Some(p.hover),
+        border: .Some(p.hairline),
+        hover_border: .Some(p.border_strong),
+        border_w: 1.0,
+        radius: 3.0,
+        pad: ui.Insets.xy(12.0, 9.0),
+    })
+    let head_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: ui_font(13.0, ui.FACE_SEMIBOLD),
+    })
+    let art_title_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: serif_display_font(22.0, 28.0),
+    })
+    let art_body_st = v.style(ui.Style {
+        color: .Some(p.secondary),
+        font: serif_font(14.0, 23.0),
+    })
+    let badge_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: mono_font(10.0),
+    })
+    let ref_st = v.style(ui.Style {
+        color: .Some(p.brass),
+        font: mono_font(11.5),
+    })
+    let ref_txt_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: serif_font(13.0, 20.0),
+    })
+
+    if show_hdr {
+        v.text("dict_sec", "Topics & dictionaries", sec_lbl_st)
+    }
+
+    // Mounted dictionary pack filter chips
+    let dict_packs: Vec<graphe_core.PackEntry> = []
+    for pk in s.packs {
+        if pk.mounted && pk.kind == "dictionary" {
+            dict_packs.push(pk.clone())
+        }
+    }
+
+    if dict_packs.is_empty() {
+        v.text_box(
+            "dict_no_packs",
+            "No topical or Bible dictionary packs mounted. Open Pack library (Ctrl+L) to enable or import one.",
+            ui.Sizing.Fill,
+            ui.Sizing.Hug,
+            body_st,
+        )
+        return
+    }
+
+    // Inline search field
+    v.row("dict_search_row", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+        v.field(
+            "dict_search_input",
+            "Search topics, people, places…",
+            s.dict_query,
+            ui.FieldSpec { w: .Fill, h: .Fixed { pt: 30.0 }, style: input_st },
+            { move txt => Msg.DictSearchInput(move txt) },
+        )
+        if !s.dict_query.is_empty() {
+            ghost_btn(mut v, "dict_clear", "Clear", p, false, Msg.DictSearchInput(""))
+        }
+    }
+
+    // Pack source filter chips (All + each mounted dictionary/topical pack, 3 per row)
+    if dict_packs.len() > 1u64 {
+        let df_ids: Vec<str> = ["all"]
+        let df_lbls: Vec<str> = ["All"]
+        for dp in dict_packs {
+            let lbl = match dp.id {
+                "tyndale-dict" => "Tyndale",
+                "eastons-dict" => "Easton",
+                "naves-topical" => "Nave",
+                _ => dp.short_name.clone(),
+            }
+            df_ids.push(dp.id.clone())
+            df_lbls.push(move lbl)
+        }
+        v.col("dict_filters", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+            let ri: u64 = 0u64
+            while ri < df_ids.len() {
+                let row_end = std.num.min(ri + 3u64, df_ids.len())
+                v.row("df_r_${ri}", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+                    for ci_f in ri..row_end {
+                        let fid = df_ids[ci_f]
+                        let flbl = df_lbls[ci_f]
+                        ghost_btn(mut v, "df_${fid}", flbl, p, s.dict_pack_filter == fid, Msg.SetDictPackFilter(fid.clone()))
+                    }
+                }
+                ri = row_end
+            }
+        }
+    }
+
+    // 1. Active Article View
+    match s.active_dict_entry {
+        .Some(entry) => {
+            v.row("dict_art_bar", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, gap: 8.0 }) { mut v =>
+                ghost_btn(mut v, "dict_back", "← Back", p, false, Msg.CloseDictEntry)
+                let meta_lbl = if entry.category.is_empty() {
+                    entry.pack_short.clone()
+                } else {
+                    "${entry.pack_short} · ${entry.category}"
+                }
+                v.text("dict_art_meta", meta_lbl, badge_st)
+            }
+            v.text_box("dict_art_title", entry.headword, ui.Sizing.Fill, ui.Sizing.Hug, art_title_st)
+            if !entry.body.is_empty() {
+                v.text_box("dict_art_body", entry.body, ui.Sizing.Fill, ui.Sizing.Hug, art_body_st)
+            }
+            if !entry.refs.is_empty() {
+                hairline_h(mut v, "dict_art_div", p.hairline)
+                v.text("dict_refs_hdr", "Scripture references (${entry.refs.len()})", sec_lbl_st)
+                let ri: u64 = 0u64
+                for rf in entry.refs {
+                    v.col("dr_${ri}_${rf.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 3.0, style: card_st }) { mut v =>
+                        v.on_click(Msg.JumpVerseId(rf.verse_id))
+                        v.text("drr_${ri}", rf.ref_label, ref_st)
+                        if !rf.preview.is_empty() {
+                            v.text_box("drp_${ri}", rf.preview, ui.Sizing.Fill, ui.Sizing.Hug, ref_txt_st)
+                        }
+                    }
+                    ri = ri + 1u64
+                }
+            }
+        },
+        .None => {
+            let q = s.dict_query.trim()
+            if q.len() >= 2u64 {
+                v.text("dict_res_hdr", "\"${q}\" · ${s.dict_hits.len()} entries", sec_lbl_st)
+                if s.dict_hits.is_empty() {
+                    v.text_box("dict_res_empty", "No matching dictionary or topical entries.", ui.Sizing.Fill, ui.Sizing.Hug, body_st)
+                } else {
+                    let hi: u64 = 0u64
+                    for hit in s.dict_hits {
+                        let meta = if hit.category.is_empty() { hit.pack_short.clone() } else { "${hit.pack_short} · ${hit.category}" }
+                        v.col("dh_${hi}_${hit.pack_id}_${hit.entry_id}", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: card_st }) { mut v =>
+                            v.on_click(Msg.OpenDictEntry { pack_id: hit.pack_id.clone(), entry_id: hit.entry_id })
+                            v.row("dhh_${hi}", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, gap: 8.0 }) { mut v =>
+                                v.text_box("dht_${hi}", hit.headword, ui.Sizing.Fill, ui.Sizing.Hug, head_st)
+                                v.text("dhb_${hi}", meta, badge_st)
+                            }
+                            if !hit.summary.is_empty() {
+                                v.text_box("dhs_${hi}", hit.summary, ui.Sizing.Fill, ui.Sizing.Hug, body_st)
+                            }
+                        }
+                        hi = hi + 1u64
+                    }
+                }
+            } else {
+                v.text("dict_rel_hdr", "Related to ${inspector_verse_ref(s)}", sec_lbl_st)
+                if s.dict_verse_hits.is_empty() {
+                    v.text_box(
+                        "dict_rel_empty",
+                        "No topical or dictionary entries cite ${inspector_verse_ref(s)}. Search above or pick a topic below.",
+                        ui.Sizing.Fill,
+                        ui.Sizing.Hug,
+                        body_st,
+                    )
+                } else {
+                    let vi: u64 = 0u64
+                    for hit in s.dict_verse_hits {
+                        let meta = if hit.category.is_empty() { hit.pack_short.clone() } else { "${hit.pack_short} · ${hit.category}" }
+                        v.col("dvh_${vi}_${hit.pack_id}_${hit.entry_id}", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: card_st }) { mut v =>
+                            v.on_click(Msg.OpenDictEntry { pack_id: hit.pack_id.clone(), entry_id: hit.entry_id })
+                            v.row("dvhh_${vi}", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, gap: 8.0 }) { mut v =>
+                                v.text_box("dvht_${vi}", hit.headword, ui.Sizing.Fill, ui.Sizing.Hug, head_st)
+                                v.text("dvhb_${vi}", meta, badge_st)
+                            }
+                            if !hit.summary.is_empty() {
+                                v.text_box("dvhs_${vi}", hit.summary, ui.Sizing.Fill, ui.Sizing.Hug, body_st)
+                            }
+                        }
+                        vi = vi + 1u64
+                    }
+                }
+
+                hairline_h(mut v, "dict_quick_div", p.hairline)
+                v.text("dict_quick_hdr", "Quick lookup", sec_lbl_st)
+                v.row("dict_q_r1", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+                    ghost_btn(mut v, "dq_grace", "Grace", p, false, Msg.DictQuickQuery("Grace"))
+                    ghost_btn(mut v, "dq_cov", "Covenant", p, false, Msg.DictQuickQuery("Covenant"))
+                    ghost_btn(mut v, "dq_just", "Justification", p, false, Msg.DictQuickQuery("Justification"))
+                }
+                v.row("dict_q_r2", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+                    ghost_btn(mut v, "dq_faith", "Faith", p, false, Msg.DictQuickQuery("Faith"))
+                    ghost_btn(mut v, "dq_jer", "Jerusalem", p, false, Msg.DictQuickQuery("Jerusalem"))
+                    ghost_btn(mut v, "dq_mel", "Melchizedek", p, false, Msg.DictQuickQuery("Melchizedek"))
+                }
+            }
+        },
     }
 }
 
@@ -1070,6 +1300,7 @@ pub fn draw_tool_pane(s: AppState, p: Palette, role: PaneRole, pane_slot: u8, mu
         .Greek => if s.book_id <= 39u32 { "Hebrew" } else { "Greek" },
         .CrossRefs => "Cross-references",
         .Commentary => "Commentary",
+        .Topics => "Topics & Dictionaries",
         .Notes => "Notes",
         _ => "Study",
     }
@@ -1092,6 +1323,7 @@ pub fn draw_tool_pane(s: AppState, p: Palette, role: PaneRole, pane_slot: u8, mu
                         .Greek => draw_greek_tab(s, p, mut v),
                         .CrossRefs => draw_xrefs_tab(s, p, false, mut v),
                         .Commentary => draw_comm_tab(s, p, false, mut v),
+                        .Topics => draw_topics_tab(s, p, false, mut v),
                         .Notes => draw_notes_tab(s, p, mut v),
                         _ => draw_greek_tab(s, p, mut v),
                     }
@@ -1149,6 +1381,9 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, pane_slot: u8, mut v: ui.Vi
     if graphe_core.csv_has_token(s.enabled_tabs, "comm") {
         tabs.push(("tab_comm", comm_lbl, .Commentary))
     }
+    if graphe_core.csv_has_token(s.enabled_tabs, "topics") {
+        tabs.push(("tab_topics", "Topics", .Topics))
+    }
     if graphe_core.csv_has_token(s.enabled_tabs, "notes") {
         tabs.push(("tab_notes", "Notes", .Notes))
     }
@@ -1201,6 +1436,7 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, pane_slot: u8, mut v: ui.Vi
                         .CrossRefs => draw_xrefs_tab(s, p, false, mut v),
                         .Parallel => draw_parallel_tab(s, p, mut v),
                         .Commentary => draw_comm_tab(s, p, false, mut v),
+                        .Topics => draw_topics_tab(s, p, false, mut v),
                         .Notes => draw_notes_tab(s, p, mut v),
                         .Search => draw_search_tab(s, p, mut v),
                     }

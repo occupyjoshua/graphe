@@ -14,11 +14,12 @@ See **[docs/IMPORT_RESOURCES.md](../docs/IMPORT_RESOURCES.md)** for the full ste
 - **In-app:** Press `Ctrl+L` → **+ Import pack**, enter the absolute path to a folder containing `manifest.toml` and `pack.db`, and click **Import**.
 - **Manual:** Drop the folder into `resources/<pack-id>/`, then press `Ctrl+L` → **Rescan**.
 
-## Building Starter & Commentary Packs
+## Building Starter, Commentary & Extra Packs
 
 ```sh
 python3 pack-builder/build_starter_packs.py --download
 python3 pack-builder/build_commentaries.py --download
+python3 pack-builder/build_extra_packs.py --download
 ```
 
 Built `.db` files are ignored by git; run `pack-builder/` to reproduce them locally from upstream public-domain / CC BY 4.0 sources.

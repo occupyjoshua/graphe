@@ -1,0 +1,15 @@
+schema_version = 1
+id = "aquinas"
+kind = "commentary"
+name = "St. Thomas Aquinas Commentaries"
+short_name = "AQUINAS"
+language = "en"
+direction = "ltr"
+version = "2026.1"
+license = "Public Domain"
+license_url = "https://github.com/HistoricalChristianFaith/Commentaries-Database"
+attribution = "St. Thomas Aquinas (AD 1225–1274), Biblical Commentaries & Catena Aurea via HistoricalChristianFaith."
+source_url = "https://github.com/HistoricalChristianFaith/Commentaries-Database/releases/download/app-data-20261229/commentaries-20261229.sqlite.xz"
+source_sha256 = "a466967da870e52b50ac7e22e4b5b5be799661035217f67e6469752e3310c4b4"
+built_at = "2027-01-01T21:29:05Z"
+entry_count = 9476

@@ -1,6 +1,6 @@
 # Importing & Building Custom Resource Packs (BYOR Guide)
 
-Graphe is **Bring Your Own Resource (BYOR)**. Every Bible, commentary, cross-reference set, interlinear alignment, and lexicon is a folder under `resources/<pack-id>/` containing exactly two files:
+Graphe is **Bring Your Own Resource (BYOR)**. Every Bible, commentary, cross-reference set, interlinear alignment, lexicon, and topical/Bible dictionary is a folder under `resources/<pack-id>/` containing exactly two files:
 
 ```text
 resources/<pack-id>/
@@ -27,11 +27,16 @@ Personal notes, highlights, bookmarks, and preferences live separately in `user/
 
 ### Rebuilding the bundled open-licensed packs
 ```sh
-# 6 starter packs: BSB, KJV, TSK, Berean Interlinear, STEPBible Lexicon, JFB
+# 8 starter packs: BSB, KJV, GNT, WLC, TSK, Berean Interlinear, STEPBible Lexicon, JFB
 python3 pack-builder/build_starter_packs.py --download
 
-# 4 historical commentary packs: Calvin, Chrysostom, Early Church Fathers, Matthew Henry
+# 9 historical commentary packs: Calvin, Chrysostom, Early Church Fathers, Matthew Henry,
+# Keil & Delitzsch, John Gill, Adam Clarke, Thomas Aquinas, Theophylact
 python3 pack-builder/build_commentaries.py --download
+
+# 11 extra packs: SBLGNT, WEB, ASV, LSV, Tyndale Open Study Notes, Barnes, Geneva,
+# Spurgeon's Treasury of David, Tyndale Open Bible Dictionary, Easton's, Nave's Topical
+python3 pack-builder/build_extra_packs.py --download
 ```
 
 ---
@@ -74,12 +79,12 @@ verse_id = book_id * 1_000_000 + chapter * 1_000 + verse
 - For single-chapter books (`Obadiah` 31, `Philemon` 57, `2 John` 63, `3 John` 64, `Jude` 65), `chapter` is always `1`.
 
 ### Required `manifest.toml` Format
-All 5 pack kinds require these 10 keys:
+All 6 pack kinds require these 10 keys:
 
 ```toml
 schema_version = 1
 id = "my-pack"                      # Lowercase kebab-case; match folder name
-kind = "bible"                      # bible | commentary | xref | alignment | lexicon
+kind = "bible"                      # bible | commentary | xref | alignment | lexicon | dictionary
 name = "My Custom Resource"         # Full display title
 short_name = "MCR"                  # Short badge shown in chrome/tabs (2-6 chars)
 language = "en"                     # BCP-47 code (en, grc, he, la, mul, ...)
@@ -241,6 +246,40 @@ CREATE TABLE entries (
 ```
 
 > **Note:** Strong's IDs in both `alignment` and `lexicon` strip leading zeros (`G0746` → `G746`, `H07225` → `H7225`).
+
+### Kind 6: `dictionary` (Topical Indexes & Bible Dictionaries)
+```sql
+PRAGMA page_size = 4096;
+PRAGMA journal_mode = DELETE;
+
+CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+
+CREATE TABLE entries (
+    id            INTEGER PRIMARY KEY,
+    headword      TEXT NOT NULL,
+    headword_norm TEXT NOT NULL,              -- lowercase ASCII trimmed for exact/prefix lookup
+    category      TEXT NOT NULL DEFAULT '',   -- e.g. "Dictionary", "Topical", "Person", "Place"
+    summary       TEXT NOT NULL DEFAULT '',   -- short 1-2 line blurb shown in search results
+    body          TEXT NOT NULL               -- full plain-text article or topical outline
+);
+CREATE INDEX idx_dict_norm ON entries(headword_norm);
+
+CREATE TABLE entry_refs (
+    id           INTEGER PRIMARY KEY AUTOINCREMENT,
+    entry_id     INTEGER NOT NULL REFERENCES entries(id),
+    verse_id     INTEGER NOT NULL,
+    end_verse_id INTEGER NOT NULL,
+    ref_label    TEXT NOT NULL
+);
+CREATE INDEX idx_dict_refs_entry ON entry_refs(entry_id, id);
+CREATE INDEX idx_dict_refs_verse ON entry_refs(verse_id, end_verse_id);
+
+CREATE VIRTUAL TABLE entries_fts USING fts5(headword, summary, body);
+```
+
+- `entries_fts` must be standalone FTS5 (no `UNINDEXED` or `content=...`) with explicit `rowid = entries.id`.
+- `entry_refs` powers both clickable Scripture links inside articles and live verse-linked topics in the **Topics** tab.
+- Multiple `dictionary` packs can be mounted simultaneously; Graphe searches and aggregates them in the **Topics** tab and `Ctrl+K`.
 
 ---
 

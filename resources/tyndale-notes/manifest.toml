@@ -1,0 +1,15 @@
+schema_version = 1
+id = "tyndale-notes"
+kind = "commentary"
+name = "Tyndale Open Study Notes"
+short_name = "TYNDALE"
+language = "en"
+direction = "ltr"
+version = "2026.1"
+license = "CC BY-SA 4.0"
+license_url = "https://creativecommons.org/licenses/by-sa/4.0/"
+attribution = "Tyndale Open Study Notes, Tyndale House Publishers (CC BY-SA 4.0 via HelloAO Free Use Bible API)."
+source_url = "https://bible.helloao.org/api/c/tyndale/books.json"
+source_sha256 = "af419d44ec46bf5a149ee5474ddb4957bccb74a10be33073c324671be53aa5e9"
+built_at = "2027-01-01T21:33:37Z"
+entry_count = 15169

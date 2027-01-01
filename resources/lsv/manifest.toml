@@ -1,0 +1,17 @@
+schema_version = 1
+id = "lsv"
+kind = "bible"
+name = "Literal Standard Version"
+short_name = "LSV"
+language = "en"
+direction = "ltr"
+version = "2020"
+license = "CC BY-SA 4.0"
+license_url = "https://creativecommons.org/licenses/by-sa/4.0/"
+attribution = "The Holy Bible, Literal Standard Version (LSV), Covenant Press (CC BY-SA 4.0 via eBible.org)."
+source_url = "https://ebible.org/Scriptures/englsv_usfm.zip"
+source_sha256 = "d0bfa67de6fae31941eaa147c0887632e479bbbd87e68cca35f114a5569bccfc"
+built_at = "2027-01-01T21:33:35Z"
+book_count = 66
+chapter_count = 1189
+verse_count = 31104

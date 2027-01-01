@@ -1,0 +1,15 @@
+schema_version = 1
+id = "eastons-dict"
+kind = "dictionary"
+name = "Easton's Bible Dictionary"
+short_name = "EASTON"
+language = "en"
+direction = "ltr"
+version = "1897"
+license = "Public Domain"
+license_url = "https://creativecommons.org/publicdomain/mark/1.0/"
+attribution = "Illustrated Bible Dictionary (1897) by Matthew George Easton — Public Domain via Theographic Bible Metadata."
+source_url = "https://raw.githubusercontent.com/robertrouse/theographic-bible-metadata/master/json/easton.json"
+source_sha256 = "7cb128e76fc942f368dd0f2aeb9ff95f6345295f35b6e03c784ba909191c3cf6"
+built_at = "2027-01-01T21:33:44Z"
+entry_count = 3962

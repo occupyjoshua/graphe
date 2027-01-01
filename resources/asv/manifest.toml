@@ -1,0 +1,17 @@
+schema_version = 1
+id = "asv"
+kind = "bible"
+name = "American Standard Version (1901)"
+short_name = "ASV"
+language = "en"
+direction = "ltr"
+version = "1901"
+license = "Public Domain"
+license_url = "https://ebible.org/asv/"
+attribution = "American Standard Version (1901) — Public Domain via eBible.org."
+source_url = "https://ebible.org/Scriptures/eng-asv_usfm.zip"
+source_sha256 = "63ca0576725ac651e2d5cb0d3d048e9cabb82864d539e79540fbbbcb85d293de"
+built_at = "2027-01-01T21:33:33Z"
+book_count = 66
+chapter_count = 1189
+verse_count = 31086

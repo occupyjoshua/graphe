@@ -1,0 +1,15 @@
+schema_version = 1
+id = "geneva"
+kind = "commentary"
+name = "Geneva Bible Study Notes (1599)"
+short_name = "GENEVA"
+language = "en"
+direction = "ltr"
+version = "2026.1"
+license = "Public Domain"
+license_url = "https://creativecommons.org/publicdomain/mark/1.0/"
+attribution = "1599 Geneva Bible Translation & Study Notes — Public Domain via HelloAO."
+source_url = "https://bible.helloao.org/api/c/geneva/books.json"
+source_sha256 = "8fc1dd26e9a3bea99f5f47e41492f1ae9bed4cc5efc5e8a636a6b182886af4b7"
+built_at = "2027-01-01T21:33:39Z"
+entry_count = 14680

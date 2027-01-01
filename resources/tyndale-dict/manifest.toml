@@ -1,0 +1,15 @@
+schema_version = 1
+id = "tyndale-dict"
+kind = "dictionary"
+name = "Tyndale Open Bible Dictionary"
+short_name = "TYNDALE"
+language = "en"
+direction = "ltr"
+version = "2025.1"
+license = "CC BY-SA 4.0"
+license_url = "https://creativecommons.org/licenses/by-sa/4.0/"
+attribution = "Tyndale Open Bible Dictionary, Tyndale House Publishers (CC BY-SA 4.0 via BibleAquifer)."
+source_url = "https://github.com/BibleAquifer/AquiferOpenBibleDictionary"
+source_sha256 = "0bf1ccf4a6148c3b1438d98ae7b1c338f21ce72cc36a894e144d64f527b5feba"
+built_at = "2027-01-01T21:33:42Z"
+entry_count = 5914

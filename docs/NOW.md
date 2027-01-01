@@ -4,19 +4,28 @@
 - **Milestone:** **Public GitHub Repo Polish & 1080p60 Trailer Ready**
 
 ## Current State (Verified)
-1. **Offline Resource Packs (`pack-builder/` -> `resources/*/pack.db`):**
-   - `resources/bsb/` (12.5 MB): 66 books, 1,189 chapters, 31,102 verses, 3,104 pericope headings (HTML entities unescaped), 6,085 USFM paragraph starts, 8,908 poetry verses, 4,270 translation footnotes, FTS5 (`verify_pack.py --require-complete` passed).
-   - `resources/kjv/` (12.8 MB): 66 books, 1,189 chapters, 31,102 verses, FTS5 (`verify_pack.py --require-complete` passed; Psalm 119 acrostics cleaned to keep LTR shaping).
-   - `resources/gnt/` (4.7 MB): Nestle 1904 Greek New Testament — 27 NT books, 260 chapters, 7,941 verses in canonical Greek manuscript order, FTS5 verified, every word linked 1-to-1 to Strong's IDs.
-   - `resources/wlc/` (15.0 MB): Westminster Leningrad Codex Hebrew & Aramaic Old Testament — 39 OT books, 929 chapters, 23,144 verses in canonical Hebrew manuscript order, RTL pointed Hebrew, FTS5 verified, every word linked 1-to-1 to Strong's IDs.
-   - `resources/berean-interlinear/` (66.8 MB): 443,625 OT Hebrew + NT Greek aligned words, 13,876 Strong's lemmas, BSB frequency tables.
-   - `resources/stepbible-lexicon/` (5.0 MB): 19,570 Greek & Hebrew lexicon entries (searchable by Strong's ID and normalized transliteration such as `logos`, `agape`, `chesed`).
-   - `resources/tsk/` (12.9 MB): 344,799 ranked cross-references.
-   - `resources/calvin/` (50.4 MB): 7,332 John Calvin commentary entries (Public Domain / CCEL).
-   - `resources/chrysostom/` (19.2 MB): 11,451 St. John Chrysostom homily entries (AD 407, Public Domain / HCF).
-   - `resources/church-fathers/` (113.0 MB): 69,959 curated orthodox Early Church Fathers catena entries across 23 Fathers (Ignatius, Polycarp, Justin Martyr, Irenaeus, Clement of Alexandria, Hippolytus, Cyprian, Athanasius, Hilary, Ephrem, Basil, Cyril of Jerusalem, Gregory of Nazianzus, Gregory of Nyssa, Ambrose, Jerome, Augustine, Cyril of Alexandria, Theodoret, Leo the Great, Gregory the Great, Bede, John of Damascus).
-   - `resources/matthew-henry/` (32.8 MB): 4,124 Matthew Henry Complete Commentary entries (Public Domain / HelloAO).
-   - `resources/jfb/` (12.9 MB): 19,464 Jamieson–Fausset–Brown commentary entries.
+1. **Offline Resource Packs (`pack-builder/` -> `resources/*/pack.db`, 28 local packs):**
+   - **Bibles (8):**
+     - `resources/bsb/` (12.5 MB): Berean Standard Bible — 66 books, 31,102 verses, headings/paragraphs/poetry/footnotes, FTS5 (`--require-complete` passed).
+     - `resources/web/` (12.6 MB): World English Bible (Public Domain / eBible.org USFM) — 66 books, 31,098 verses, headings/paragraphs/poetry/footnotes, FTS5 (`--require-complete` passed).
+     - `resources/asv/` (12.9 MB): American Standard Version 1901 (Public Domain / eBible.org USFM) — 66 books, 31,086 verses, FTS5 (`--require-complete` passed).
+     - `resources/lsv/` (12.8 MB): Literal Standard Version (CC BY-SA 4.0 / eBible.org USFM) — 66 books, 31,104 verses, FTS5 (`--require-complete` passed).
+     - `resources/kjv/` (12.8 MB): King James Version 1769 — 66 books, 31,102 verses, FTS5 (`--require-complete` passed).
+     - `resources/sblgnt/` (4.7 MB): SBL Greek New Testament (CC BY 4.0 / Faithlife) — 27 NT books, 7,927 verses, clickable Strong's alignment with punctuation-stripped fallback.
+     - `resources/gnt/` (4.7 MB): Nestle 1904 Greek New Testament — 27 NT books, 7,941 verses, Strong's aligned.
+     - `resources/wlc/` (15.0 MB): Westminster Leningrad Codex Hebrew & Aramaic OT — 39 OT books, 23,144 verses, RTL pointed Hebrew, Strong's aligned.
+   - **Languages & Cross-References (3):**
+     - `resources/berean-interlinear/` (66.8 MB): 443,625 OT Hebrew + NT Greek aligned words, 13,876 Strong's lemmas, BSB frequency tables.
+     - `resources/stepbible-lexicon/` (5.0 MB): 19,570 Greek & Hebrew lexicon entries.
+     - `resources/tsk/` (12.9 MB): 344,799 ranked cross-references.
+   - **Commentaries & Study Notes (14):**
+     - `resources/tyndale-notes/` (5.7 MB): 15,169 Tyndale Open Study Notes entries (CC BY-SA 4.0 / HelloAO).
+     - `resources/calvin/` (50.4 MB): 7,332 John Calvin entries; `resources/chrysostom/` (19.2 MB): 11,451 Chrysostom homilies; `resources/church-fathers/` (113.0 MB): 69,959 Early Church Fathers catena entries; `resources/aquinas/` (17.7 MB): 9,476 St. Thomas Aquinas entries; `resources/theophylact/` (5.8 MB): 6,355 Theophylact of Ohrid entries.
+     - `resources/keil-delitzsch/` (24.8 MB): 6,515 Keil & Delitzsch OT entries; `resources/matthew-henry/` (32.8 MB): 4,124 Matthew Henry entries; `resources/john-gill/` (56.3 MB): 29,707 John Gill entries; `resources/adam-clarke/` (14.7 MB): 13,318 Adam Clarke entries; `resources/barnes/` (17.5 MB): 7,431 Albert Barnes NT entries; `resources/geneva/` (5.6 MB): 14,680 Geneva Bible (1599) study notes; `resources/spurgeon-psalms/` (8.9 MB): 2,662 Spurgeon *Treasury of David* entries; `resources/jfb/` (12.9 MB): 19,464 Jamieson–Fausset–Brown entries.
+   - **Topical Indexes & Bible Dictionaries (`kind = "dictionary"`, 3):**
+     - `resources/tyndale-dict/` (28.9 MB): 5,914 Tyndale Open Bible Dictionary articles, 45,580 verse links (CC BY-SA 4.0 / BibleAquifer).
+     - `resources/eastons-dict/` (10.7 MB): 3,962 Easton's Bible Dictionary articles, 22,900 verse links (Public Domain).
+     - `resources/naves-topical/` (10.0 MB): 5,319 Nave's Topical Bible outlines, 68,595 verse links (Public Domain).
    - Python tests: `python3 -m unittest discover -s pack-builder/tests -v` (`12/12 OK`).
 2. **Core Engine (`core/src/{canon,pack,user_db,library,core_tests}.blood`):**
    - `blood check` (`ok`), `blood lint` (`0 lint findings`), `blood test` (`13/13 passed`).
@@ -53,6 +62,6 @@
 ## Key Paths
 - `core/src/{canon,pack,user_db,library,core_tests}.blood`
 - `app-gui/src/{theme,inspector,overlays,prefs,main}.blood`
-- `pack-builder/{build_commentaries,build_starter_packs,build_bsb,verify_pack,canon,schema.sql}`
+- `pack-builder/{build_commentaries,build_extra_packs,build_starter_packs,build_bsb,verify_pack,canon,schema.sql}`
 - `packaging/graphe.desktop`
 - `docs/{DESIGN_SYSTEM,PACK_SCHEMA,IMPORT_RESOURCES}.md`

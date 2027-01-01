@@ -681,3 +681,115 @@ test "customization: saved workspaces, extended prefs, resource priority, capabi
         }
     }
 }
+
+test "dictionary packs: discovery, headword + FTS5 search, verse links, and full article load" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("graphe-dict-")?
+        defer { let _ = try tmp.close() }
+        let res_dir = tmp.join("resources")?
+        let pack_dir = std.path.join(res_dir, "test-dict")
+        std.sys.Fs.make_dir_all(pack_dir)?
+        let db_path = std.path.join(pack_dir, "pack.db")
+        let manifest_path = std.path.join(pack_dir, "manifest.toml")
+
+        std.sys.Fs.write(
+            manifest_path,
+            std.bytes.of_str("schema_version = 1\nid = \"test-dict\"\nkind = \"dictionary\"\nname = \"Test Bible Dictionary\"\nshort_name = \"TBD\"\nlanguage = \"en\"\ndirection = \"ltr\"\nversion = \"1.0\"\nlicense = \"Public Domain\"\nattribution = \"Test\"\n"),
+        )?
+
+        {
+            let db = bsqlite.Database.open_rw(db_path)?
+            defer db.close()
+            db.exec("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)")?
+            db.exec("CREATE TABLE entries (id INTEGER PRIMARY KEY, headword TEXT NOT NULL, headword_norm TEXT NOT NULL, category TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '', body TEXT NOT NULL)")?
+            db.exec("CREATE INDEX idx_dict_norm ON entries(headword_norm)")?
+            db.exec("CREATE TABLE entry_refs (id INTEGER PRIMARY KEY AUTOINCREMENT, entry_id INTEGER NOT NULL, verse_id INTEGER NOT NULL, end_verse_id INTEGER NOT NULL, ref_label TEXT NOT NULL)")?
+            db.exec("CREATE INDEX idx_dict_refs_entry ON entry_refs(entry_id, id)")?
+            db.exec("CREATE INDEX idx_dict_refs_verse ON entry_refs(verse_id, end_verse_id)")?
+            db.exec("CREATE VIRTUAL TABLE entries_fts USING fts5(headword, summary, body)")?
+
+            db.exec("INSERT INTO entries(id, headword, headword_norm, category, summary, body) VALUES (1, 'Melchizedek', 'melchizedek', 'Person', 'King of Salem and priest of the Most High God.', 'King of Salem who blessed Abraham and typifies the eternal priesthood of Christ.')")?
+            db.exec("INSERT INTO entries(id, headword, headword_norm, category, summary, body) VALUES (2, 'Grace', 'grace', 'Topic', 'Unmerited favor of God toward sinners.', 'Divine favor freely given in Christ, sustaining believers from justification to glory.')")?
+            db.exec("INSERT INTO entries_fts(rowid, headword, summary, body) VALUES (1, 'Melchizedek', 'King of Salem and priest of the Most High God.', 'King of Salem who blessed Abraham and typifies the eternal priesthood of Christ.')")?
+            db.exec("INSERT INTO entries_fts(rowid, headword, summary, body) VALUES (2, 'Grace', 'Unmerited favor of God toward sinners.', 'Divine favor freely given in Christ, sustaining believers from justification to glory.')")?
+            db.exec("INSERT INTO entry_refs(entry_id, verse_id, end_verse_id, ref_label) VALUES (1, 1014018, 1014020, 'Genesis 14:18-20')")?
+            db.exec("INSERT INTO entry_refs(entry_id, verse_id, end_verse_id, ref_label) VALUES (1, 58007001, 58007003, 'Hebrews 7:1-3')")?
+            db.exec("INSERT INTO entry_refs(entry_id, verse_id, end_verse_id, ref_label) VALUES (2, 43001014, 43001014, 'John 1:14')")?
+        }
+
+        let packs = discover_packs(res_dir)
+        assert packs.len() == 1u64
+        assert packs[0u64].kind == "dictionary"
+        assert packs[0u64].short_name == "TBD"
+
+        // Headword prefix/exact search
+        let hits = search_dictionaries(packs, "all", "melch", 10i64)
+        assert hits.len() == 1u64
+        assert hits[0u64].headword == "Melchizedek"
+
+        // Body FTS5 search
+        let fts_hits = search_dictionaries(packs, "all", "justification", 10i64)
+        assert fts_hits.len() == 1u64
+        assert fts_hits[0u64].headword == "Grace"
+
+        // Verse-range linked lookup (Genesis 14:19 falls inside 14:18-20)
+        let v_hits = load_verse_dictionary_hits(packs, "all", encode_verse_id(1u32, 14u32, 19u32), 10i64)
+        assert v_hits.len() == 1u64
+        assert v_hits[0u64].entry_id == 1i64
+
+        // Full entry load with refs
+        let .Some(art) = load_dictionary_entry(DictEntryQuery {
+            pack_id: packs[0u64].id.clone(),
+            pack_short: packs[0u64].short_name.clone(),
+            pack_name: packs[0u64].name.clone(),
+            db_path: packs[0u64].db_path.clone(),
+            entry_id: 1i64,
+            bible_db_path: "",
+            max_refs: 10i64,
+        }) else {
+            assert false
+            return
+        }
+        assert art.headword == "Melchizedek"
+        assert art.refs.len() == 2u64
+        assert art.refs[0u64].ref_label == "Genesis 14:18-20"
+
+        // Real built packs smoke verification (when present locally)
+        if std.sys.Fs.exists("resources/sblgnt/pack.db") ?? false {
+            let sbl_ch = load_chapter("resources/sblgnt/pack.db", 43u32, 1u32)?
+            assert !sbl_ch.is_empty()
+            let sbl_toks = load_chapter_tokens("resources/berean-interlinear/pack.db", sbl_ch)
+            let j1_id = encode_verse_id(43u32, 1u32, 1u32)
+            let .Some(j1_toks) = sbl_toks.lookup(j1_id) else {
+                assert false
+                return
+            }
+            let saw_logos = false
+            for tk in j1_toks {
+                if tk.strongs == "G3056" { saw_logos = true }
+            }
+            assert saw_logos
+        }
+        if std.sys.Fs.exists("resources/naves-topical/pack.db") ?? false {
+            let real_packs = discover_packs("resources")
+            let d_hits = search_dictionaries(real_packs, "all", "Melchizedek", 10i64)
+            assert !d_hits.is_empty()
+            let v_rel = load_verse_dictionary_hits(real_packs, "all", encode_verse_id(43u32, 1u32, 1u32), 10i64)
+            assert !v_rel.is_empty()
+            let first = d_hits[0u64]
+            let .Some(full_art) = load_dictionary_entry(DictEntryQuery {
+                pack_id: first.pack_id.clone(),
+                pack_short: first.pack_short.clone(),
+                pack_name: first.pack_short.clone(),
+                db_path: first.db_path.clone(),
+                entry_id: first.entry_id,
+                bible_db_path: "resources/bsb/pack.db",
+                max_refs: 10i64,
+            }) else {
+                assert false
+                return
+            }
+            assert !full_art.body.is_empty()
+        }
+    }
+}

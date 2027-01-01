@@ -172,6 +172,7 @@ pub fn draw_workspace_popover(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                             v.row("ws_p2_r2", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
                                 draw_pane_role_chip(mut v, "p2_ref", "Refs", .CrossRefs, s.pane2_role, 2u8, p)
                                 draw_pane_role_chip(mut v, "p2_com", "Comm", .Commentary, s.pane2_role, 2u8, p)
+                                draw_pane_role_chip(mut v, "p2_top", "Topics", .Topics, s.pane2_role, 2u8, p)
                                 draw_pane_role_chip(mut v, "p2_not", "Notes", .Notes, s.pane2_role, 2u8, p)
                             }
                         }
@@ -189,6 +190,7 @@ pub fn draw_workspace_popover(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                             v.row("ws_p3_r2", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
                                 draw_pane_role_chip(mut v, "p3_ref", "Refs", .CrossRefs, s.pane3_role, 3u8, p)
                                 draw_pane_role_chip(mut v, "p3_com", "Comm", .Commentary, s.pane3_role, 3u8, p)
+                                draw_pane_role_chip(mut v, "p3_top", "Topics", .Topics, s.pane3_role, 3u8, p)
                                 draw_pane_role_chip(mut v, "p3_not", "Notes", .Notes, s.pane3_role, 3u8, p)
                             }
                         }
@@ -399,6 +401,7 @@ pub fn draw_prefs_modal(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                 draw_pref_toggle_row(mut v, "pt_ref", "Cross-references", "Ranked Scripture cross-references (TSK)", graphe_core.csv_has_token(s.enabled_tabs, "xrefs"), p, Msg.ToggleCapabilityTab("xrefs"))
                                 draw_pref_toggle_row(mut v, "pt_par", "Parallel", "Verse comparison across mounted Bibles and original text", graphe_core.csv_has_token(s.enabled_tabs, "parallel"), p, Msg.ToggleCapabilityTab("parallel"))
                                 draw_pref_toggle_row(mut v, "pt_com", "Commentary", "Synced commentary excerpts from mounted packs", graphe_core.csv_has_token(s.enabled_tabs, "comm"), p, Msg.ToggleCapabilityTab("comm"))
+                                draw_pref_toggle_row(mut v, "pt_top", "Topics & dictionaries", "Topical indexes and Bible dictionary articles linked to verses", graphe_core.csv_has_token(s.enabled_tabs, "topics"), p, Msg.ToggleCapabilityTab("topics"))
                                 draw_pref_toggle_row(mut v, "pt_not", "Notes & saved", "Personal verse-range notes, bookmarks, and highlights", graphe_core.csv_has_token(s.enabled_tabs, "notes"), p, Msg.ToggleCapabilityTab("notes"))
                                 draw_pref_toggle_row(mut v, "pt_src", "Search", "Full-text Bible search results panel", graphe_core.csv_has_token(s.enabled_tabs, "search"), p, Msg.ToggleCapabilityTab("search"))
 
@@ -767,6 +770,7 @@ pub fn draw_context_menu(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     let show_greek = graphe_core.csv_has_token(s.enabled_tabs, "greek")
     let show_xrefs = graphe_core.csv_has_token(s.enabled_tabs, "xrefs")
     let show_comm = graphe_core.csv_has_token(s.enabled_tabs, "comm")
+    let show_topics = graphe_core.csv_has_token(s.enabled_tabs, "topics")
     let show_par = graphe_core.csv_has_token(s.enabled_tabs, "parallel")
 
     v.col("ctx_scrim", ui.Box { w: .Fill, h: .Fill, align: .Start, justify: .Start, style: scrim_st }) { mut v =>
@@ -822,13 +826,16 @@ pub fn draw_context_menu(s: AppState, p: Palette, mut v: ui.View<Msg>) {
             draw_ctx_row(mut v, "ctx_bm", if has_bm { "Remove bookmark" } else { "Bookmark" }, "Ctrl+B", p, Msg.CtxToggleBookmark)
 
             // Study panels (only enabled capabilities)
-            if show_xrefs || show_comm || show_par {
+            if show_xrefs || show_comm || show_topics || show_par {
                 hairline_h(mut v, "ctx_d1", p.hairline)
                 if show_xrefs {
                     draw_ctx_row(mut v, "ctx_ref_tab", "Cross-references", "", p, Msg.CtxOpenTab(.CrossRefs))
                 }
                 if show_comm {
                     draw_ctx_row(mut v, "ctx_comm_tab", "Commentary", "", p, Msg.CtxOpenTab(.Commentary))
+                }
+                if show_topics {
+                    draw_ctx_row(mut v, "ctx_topics_tab", "Topics & dictionaries", "", p, Msg.CtxOpenTab(.Topics))
                 }
                 if show_par {
                     draw_ctx_row(mut v, "ctx_par_tab", "Parallel verses", "", p, Msg.CtxOpenTab(.Parallel))

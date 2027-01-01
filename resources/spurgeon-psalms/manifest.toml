@@ -1,0 +1,15 @@
+schema_version = 1
+id = "spurgeon-psalms"
+kind = "commentary"
+name = "Spurgeon's Treasury of David (Psalms)"
+short_name = "SPURGEON"
+language = "en"
+direction = "ltr"
+version = "2026.1"
+license = "Public Domain"
+license_url = "https://github.com/lyteword/chspurgeon-tod"
+attribution = "The Treasury of David (1869–1885) by Charles H. Spurgeon — Public Domain via LyteWord."
+source_url = "https://github.com/lyteword/chspurgeon-tod/archive/refs/heads/main.zip"
+source_sha256 = "4402ef7b6076ec9d20cf9dfc5e0949202cd51a1aeaf5ad2305a36fca619f5f1c"
+built_at = "2027-01-01T21:33:40Z"
+entry_count = 2662

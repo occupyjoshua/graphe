@@ -1,0 +1,15 @@
+schema_version = 1
+id = "john-gill"
+kind = "commentary"
+name = "John Gill's Exposition of the Entire Bible"
+short_name = "GILL"
+language = "en"
+direction = "ltr"
+version = "2026.1"
+license = "Public Domain"
+license_url = "https://creativecommons.org/publicdomain/mark/1.0/"
+attribution = "Exposition of the Old and New Testaments (1746–1766) by John Gill — Public Domain via HelloAO."
+source_url = "https://github.com/SOTW-Historical-Commentaries/historical-commentary-resources/releases/download/sources-v1.0.0/helloao-historical-commentaries.zip"
+source_sha256 = "f8746a5553fdadd12cfee5004eca1c36bf3065b19cd7a5b3ab278fc188e7efbb"
+built_at = "2027-01-01T21:29:02Z"
+entry_count = 29707

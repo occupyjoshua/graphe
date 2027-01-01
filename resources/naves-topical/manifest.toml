@@ -1,0 +1,15 @@
+schema_version = 1
+id = "naves-topical"
+kind = "dictionary"
+name = "Nave's Topical Bible"
+short_name = "NAVE"
+language = "en"
+direction = "ltr"
+version = "1897"
+license = "Public Domain"
+license_url = "https://creativecommons.org/publicdomain/mark/1.0/"
+attribution = "Nave's Topical Bible (1897) by Orville J. Nave — Public Domain via BradyStephenson/bible-data."
+source_url = "https://raw.githubusercontent.com/BradyStephenson/bible-data/main/NavesTopicalDictionary.csv"
+source_sha256 = "2be2fa7b1552810667153decf9dd9528f4c886528b9d4ca3ee8be4b5b55dea0b"
+built_at = "2027-01-01T21:33:45Z"
+entry_count = 5319

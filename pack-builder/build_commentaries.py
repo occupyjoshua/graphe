@@ -393,74 +393,158 @@ def _build_hcf_subset(
     return entries
 
 
-def build_all_commentaries(download: bool) -> None:
+def build_all_commentaries(download: bool, only: Optional[Sequence[str]] = None) -> None:
+    wanted = set(only) if only else None
     sotw_zip = ensure_sotw_zip(download)
     hcf_db = ensure_hcf_db(download)
     sotw_sha = sha256_file(sotw_zip)
     hcf_sha = sha256_file(CACHE_DIR / "hcf-commentaries.sqlite.xz") if (CACHE_DIR / "hcf-commentaries.sqlite.xz").is_file() else sha256_file(hcf_db)
 
+    def want(pid: str) -> bool:
+        return wanted is None or pid in wanted
+
     # 1. John Calvin's Commentaries
-    calvin_entries = _extract_helloao_commentary(sotw_zip, "john-calvin", "John Calvin")
-    write_commentary_pack(
-        "calvin",
-        name="John Calvin's Commentaries",
-        short_name="CALVIN",
-        license_str="Public Domain",
-        license_url="https://creativecommons.org/publicdomain/mark/1.0/",
-        attribution="John Calvin's Commentaries (Calvin Translation Society, CCEL / HelloAO public-domain edition).",
-        source_url=SOTW_URL,
-        source_sha256=sotw_sha,
-        entries=calvin_entries,
-    )
+    if want("calvin"):
+        calvin_entries = _extract_helloao_commentary(sotw_zip, "john-calvin", "John Calvin")
+        write_commentary_pack(
+            "calvin",
+            name="John Calvin's Commentaries",
+            short_name="CALVIN",
+            license_str="Public Domain",
+            license_url="https://creativecommons.org/publicdomain/mark/1.0/",
+            attribution="John Calvin's Commentaries (Calvin Translation Society, CCEL / HelloAO public-domain edition).",
+            source_url=SOTW_URL,
+            source_sha256=sotw_sha,
+            entries=calvin_entries,
+        )
 
     # 2. St. John Chrysostom's Homilies
-    chry_entries = _build_hcf_subset(hcf_db, {"John Chrysostom": "John Chrysostom (AD 407)"})
-    write_commentary_pack(
-        "chrysostom",
-        name="St. John Chrysostom's Homilies",
-        short_name="CHRY",
-        license_str="Public Domain",
-        license_url="https://github.com/HistoricalChristianFaith/Commentaries-Database",
-        attribution="St. John Chrysostom (AD 347–407), Nicene & Post-Nicene Fathers via HistoricalChristianFaith Commentaries-Database.",
-        source_url=HCF_URL,
-        source_sha256=hcf_sha,
-        entries=chry_entries,
-    )
+    if want("chrysostom"):
+        chry_entries = _build_hcf_subset(hcf_db, {"John Chrysostom": "John Chrysostom (AD 407)"})
+        write_commentary_pack(
+            "chrysostom",
+            name="St. John Chrysostom's Homilies",
+            short_name="CHRY",
+            license_str="Public Domain",
+            license_url="https://github.com/HistoricalChristianFaith/Commentaries-Database",
+            attribution="St. John Chrysostom (AD 347–407), Nicene & Post-Nicene Fathers via HistoricalChristianFaith Commentaries-Database.",
+            source_url=HCF_URL,
+            source_sha256=hcf_sha,
+            entries=chry_entries,
+        )
 
     # 3. Early Church Fathers Patristic Catena (Augustine, Athanasius, Basil, Jerome, Ambrose, Irenaeus, Cyril, Gregory, Hilary, Bede, etc.)
-    fathers_entries = _build_hcf_subset(hcf_db, SOLID_CHURCH_FATHERS)
-    write_commentary_pack(
-        "church-fathers",
-        name="Early Church Fathers (Patristic Catena)",
-        short_name="FATHERS",
-        license_str="Public Domain",
-        license_url="https://github.com/HistoricalChristianFaith/Commentaries-Database",
-        attribution="Curated orthodox Early Church Fathers (Ignatius, Irenaeus, Athanasius, Basil, Gregory, Ambrose, Jerome, Augustine, Cyril, Leo, Bede) via HistoricalChristianFaith.",
-        source_url=HCF_URL,
-        source_sha256=hcf_sha,
-        entries=fathers_entries,
-    )
+    if want("church-fathers"):
+        fathers_entries = _build_hcf_subset(hcf_db, SOLID_CHURCH_FATHERS)
+        write_commentary_pack(
+            "church-fathers",
+            name="Early Church Fathers (Patristic Catena)",
+            short_name="FATHERS",
+            license_str="Public Domain",
+            license_url="https://github.com/HistoricalChristianFaith/Commentaries-Database",
+            attribution="Curated orthodox Early Church Fathers (Ignatius, Irenaeus, Athanasius, Basil, Gregory, Ambrose, Jerome, Augustine, Cyril, Leo, Bede) via HistoricalChristianFaith.",
+            source_url=HCF_URL,
+            source_sha256=hcf_sha,
+            entries=fathers_entries,
+        )
 
     # 4. Matthew Henry's Complete Commentary
-    mh_entries = _extract_helloao_commentary(sotw_zip, "matthew-henry", "Matthew Henry")
-    write_commentary_pack(
-        "matthew-henry",
-        name="Matthew Henry's Complete Commentary",
-        short_name="MHCC",
-        license_str="Public Domain",
-        license_url="https://creativecommons.org/publicdomain/mark/1.0/",
-        attribution="Matthew Henry's Commentary on the Whole Bible (1706, Public Domain via HelloAO / CCEL).",
-        source_url=SOTW_URL,
-        source_sha256=sotw_sha,
-        entries=mh_entries,
-    )
+    if want("matthew-henry"):
+        mh_entries = _extract_helloao_commentary(sotw_zip, "matthew-henry", "Matthew Henry")
+        write_commentary_pack(
+            "matthew-henry",
+            name="Matthew Henry's Complete Commentary",
+            short_name="MHCC",
+            license_str="Public Domain",
+            license_url="https://creativecommons.org/publicdomain/mark/1.0/",
+            attribution="Matthew Henry's Commentary on the Whole Bible (1706, Public Domain via HelloAO / CCEL).",
+            source_url=SOTW_URL,
+            source_sha256=sotw_sha,
+            entries=mh_entries,
+        )
+
+    # 5. Keil & Delitzsch Commentary on the Old Testament (cached in SOTW archive)
+    if want("keil-delitzsch"):
+        kd_entries = _extract_helloao_commentary(sotw_zip, "keil-delitzsch", "Keil & Delitzsch")
+        write_commentary_pack(
+            "keil-delitzsch",
+            name="Keil & Delitzsch Old Testament Commentary",
+            short_name="K&D",
+            license_str="Public Domain",
+            license_url="https://creativecommons.org/publicdomain/mark/1.0/",
+            attribution="Biblical Commentary on the Old Testament (1857–1878) by C. F. Keil and F. Delitzsch — Public Domain via HelloAO.",
+            source_url=SOTW_URL,
+            source_sha256=sotw_sha,
+            entries=kd_entries,
+        )
+
+    # 6. John Gill's Exposition of the Entire Bible (cached in SOTW archive)
+    if want("john-gill"):
+        gill_entries = _extract_helloao_commentary(sotw_zip, "john-gill", "John Gill")
+        write_commentary_pack(
+            "john-gill",
+            name="John Gill's Exposition of the Entire Bible",
+            short_name="GILL",
+            license_str="Public Domain",
+            license_url="https://creativecommons.org/publicdomain/mark/1.0/",
+            attribution="Exposition of the Old and New Testaments (1746–1766) by John Gill — Public Domain via HelloAO.",
+            source_url=SOTW_URL,
+            source_sha256=sotw_sha,
+            entries=gill_entries,
+        )
+
+    # 7. Adam Clarke's Commentary on the Bible (cached in SOTW archive)
+    if want("adam-clarke"):
+        clarke_entries = _extract_helloao_commentary(sotw_zip, "adam-clarke", "Adam Clarke")
+        write_commentary_pack(
+            "adam-clarke",
+            name="Adam Clarke's Commentary on the Bible",
+            short_name="CLARKE",
+            license_str="Public Domain",
+            license_url="https://creativecommons.org/publicdomain/mark/1.0/",
+            attribution="The Holy Bible with a Commentary and Critical Notes (1810–1826) by Adam Clarke — Public Domain via HelloAO.",
+            source_url=SOTW_URL,
+            source_sha256=sotw_sha,
+            entries=clarke_entries,
+        )
+
+    # 8. St. Thomas Aquinas — Catena Aurea & Biblical Commentaries (cached in HCF archive)
+    if want("aquinas"):
+        aq_entries = _build_hcf_subset(hcf_db, {"Thomas Aquinas": "Thomas Aquinas (AD 1274)"})
+        write_commentary_pack(
+            "aquinas",
+            name="St. Thomas Aquinas Commentaries",
+            short_name="AQUINAS",
+            license_str="Public Domain",
+            license_url="https://github.com/HistoricalChristianFaith/Commentaries-Database",
+            attribution="St. Thomas Aquinas (AD 1225–1274), Biblical Commentaries & Catena Aurea via HistoricalChristianFaith.",
+            source_url=HCF_URL,
+            source_sha256=hcf_sha,
+            entries=aq_entries,
+        )
+
+    # 9. Blessed Theophylact of Ohrid (cached in HCF archive)
+    if want("theophylact"):
+        theo_entries = _build_hcf_subset(hcf_db, {"Theophylact of Ohrid": "Theophylact of Ohrid (AD 1107)"})
+        write_commentary_pack(
+            "theophylact",
+            name="Theophylact of Ohrid Commentaries",
+            short_name="THEO",
+            license_str="Public Domain",
+            license_url="https://github.com/HistoricalChristianFaith/Commentaries-Database",
+            attribution="Blessed Theophylact of Ohrid (AD 1055–1107) via HistoricalChristianFaith.",
+            source_url=HCF_URL,
+            source_sha256=hcf_sha,
+            entries=theo_entries,
+        )
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="Build Calvin, Chrysostom, Church Fathers & Matthew Henry packs.")
+    parser = argparse.ArgumentParser(description="Build historical & patristic commentary packs from SOTW & HCF archives.")
     parser.add_argument("--download", action="store_true", help="Download upstream archives if not cached")
+    parser.add_argument("--only", nargs="*", help="Build only specific pack IDs")
     args = parser.parse_args(argv)
-    build_all_commentaries(download=args.download)
+    build_all_commentaries(download=args.download, only=args.only)
     return 0
 
 

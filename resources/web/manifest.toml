@@ -1,0 +1,17 @@
+schema_version = 1
+id = "web"
+kind = "bible"
+name = "World English Bible"
+short_name = "WEB"
+language = "en"
+direction = "ltr"
+version = "2024"
+license = "Public Domain"
+license_url = "https://ebible.org/web/"
+attribution = "World English Bible (WEB) — Public Domain via eBible.org."
+source_url = "https://ebible.org/Scriptures/eng-web_usfm.zip"
+source_sha256 = "605690b7eb763809359ebcc0b0e78e839e5ab526a0c93d00475b24a87f13c624"
+built_at = "2027-01-01T21:33:31Z"
+book_count = 66
+chapter_count = 1189
+verse_count = 31098

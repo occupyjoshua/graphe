@@ -1,0 +1,15 @@
+schema_version = 1
+id = "barnes"
+kind = "commentary"
+name = "Albert Barnes' New Testament Notes"
+short_name = "BARNES"
+language = "en"
+direction = "ltr"
+version = "2026.1"
+license = "Public Domain"
+license_url = "https://creativecommons.org/publicdomain/mark/1.0/"
+attribution = "Notes, Explanatory and Practical, on the New Testament (1832–1853) by Albert Barnes — Public Domain via HelloAO."
+source_url = "https://bible.helloao.org/api/c/barnes/books.json"
+source_sha256 = "89fe86c643f04eb5dc68ace3b9eaf889f3828f3438a8134f82a7db65136c7d68"
+built_at = "2027-01-01T21:33:38Z"
+entry_count = 7431
