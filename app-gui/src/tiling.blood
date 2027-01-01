@@ -1,4 +1,4 @@
-namespace graphe_gui
+namespace sofer_gui
 
 @derive(Copy, Eq, Show)
 pub enum TileAxis {

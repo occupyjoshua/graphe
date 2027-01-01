@@ -1,4 +1,4 @@
-namespace graphe_core
+namespace sofer_core
 
 @derive(Eq, Show)
 pub struct Book {

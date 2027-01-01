@@ -1,4 +1,4 @@
-namespace graphe_core
+namespace sofer_core
 
 @derive(std.Json)
 priv struct GoldenValid {
@@ -207,7 +207,7 @@ test "bsqlite loads full BSB pack, reads chapters/passages, and runs FTS5 search
 
 test "user_db persists highlights and verse notes in SQLite" {
     provide { std.sys.Host } {
-        let tmp = std.r#test.TempDir.with_prefix("graphe-userdb-")?
+        let tmp = std.r#test.TempDir.with_prefix("sofer-userdb-")?
         defer { let _ = try tmp.close() }
         let db = tmp.join("notes.db")?
 
@@ -376,7 +376,7 @@ test "library discovers all 6 starter packs and resolves xrefs, interlinear, lex
 
 test "user_db persists workspace prefs, bookmarks, range notes, notes_fts, and highlight browser" {
     provide { std.sys.Host } {
-        let tmp = std.r#test.TempDir.with_prefix("graphe-p2-")?
+        let tmp = std.r#test.TempDir.with_prefix("sofer-p2-")?
         defer { let _ = try tmp.close() }
         let db = tmp.join("notes.db")?
 
@@ -493,7 +493,7 @@ test "audit regressions: em-dash alignment, exact gloss_filter, deterministic pa
         }
 
         // 4. load_workspace_prefs clamps out-of-bounds chapter (Obadiah has 1 chapter)
-        let tmp = std.r#test.TempDir.with_prefix("graphe-clamp-")?
+        let tmp = std.r#test.TempDir.with_prefix("sofer-clamp-")?
         defer { let _ = try tmp.close() }
         let db = tmp.join("notes.db")?
         let bad_p = WorkspacePrefs {
@@ -518,7 +518,7 @@ test "audit regressions: em-dash alignment, exact gloss_filter, deterministic pa
 
 test "customization: saved workspaces, extended prefs, resource priority, capability CSV, and copy formatting" {
     provide { std.sys.Host } {
-        let tmp = std.r#test.TempDir.with_prefix("graphe-custom-")?
+        let tmp = std.r#test.TempDir.with_prefix("sofer-custom-")?
         defer { let _ = try tmp.close() }
         let db = tmp.join("notes.db")?
 
@@ -684,7 +684,7 @@ test "customization: saved workspaces, extended prefs, resource priority, capabi
 
 test "dictionary packs: discovery, headword + FTS5 search, verse links, and full article load" {
     provide { std.sys.Host } {
-        let tmp = std.r#test.TempDir.with_prefix("graphe-dict-")?
+        let tmp = std.r#test.TempDir.with_prefix("sofer-dict-")?
         defer { let _ = try tmp.close() }
         let res_dir = tmp.join("resources")?
         let pack_dir = std.path.join(res_dir, "test-dict")
@@ -799,10 +799,10 @@ test "v0.2 defaults, markdown study export, and user_db backup" {
         assert version() == "0.2.0"
         assert default_workspace_prefs().theme == "linen"
 
-        let tmp = std.r#test.TempDir.with_prefix("graphe-export-")?
+        let tmp = std.r#test.TempDir.with_prefix("sofer-export-")?
         defer { let _ = try tmp.close() }
         let db_path = tmp.join("notes.db")?
-        let md_path = tmp.join("graphe-notes-export.md")?
+        let md_path = tmp.join("sofer-notes-export.md")?
         let bak_path = tmp.join("notes-backup.db")?
 
         let j1 = encode_verse_id(43u32, 1u32, 1u32)
@@ -818,7 +818,7 @@ test "v0.2 defaults, markdown study export, and user_db backup" {
         })?
         assert count == 3u64
         let md = std.sys.Fs.read_text(md_path)?
-        assert md.contains("# Graphe Study Export")
+        assert md.contains("# Sofer Study Export")
         assert md.contains("John 1:1 — Prologue")
         assert md.contains("In the beginning was the Word.")
         assert md.contains("`brass`")

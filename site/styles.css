@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Graphe Web — Open Archival Linen Canvas + Written in Blood Footer
+   Sofer Web — Open Archival Linen Canvas + Written in Blood Footer
    Minimalist editorial typography, zero card boxes, generous whitespace.
    ========================================================================== */
 
@@ -299,10 +299,20 @@ svg.i {
   align-self: center;
 }
 
-.wordmark em {
-  font-style: italic;
-  font-size: 1rem;
+.wordmark .orig-name {
+  font-family: var(--hebrew);
+  font-style: normal;
+  font-size: 1.05rem;
   color: var(--ink-muted);
+  unicode-bidi: isolate;
+}
+
+.colophon .orig-name {
+  font-family: var(--hebrew);
+  font-style: normal;
+  font-size: 0.92rem;
+  color: var(--blood-secondary);
+  unicode-bidi: isolate;
 }
 
 .navbar nav {
@@ -1104,7 +1114,7 @@ dialog::backdrop {
 }
 
 @media (max-width: 560px) {
-  .wordmark em {
+  .wordmark .orig-name {
     display: none;
   }
 

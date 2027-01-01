@@ -21,8 +21,8 @@ pack-builder/.cache/
 *.exe
 .blood-cache/
 .toolchain/
-app-gui/graphe
-graphe
+app-gui/sofer
+sofer
 
 # Python
 __pycache__/

@@ -5,10 +5,10 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="color-scheme" content="light">
   <meta name="theme-color" content="#f7f3eb">
-  <title>Graphe - Offline Bible study for Windows, macOS, and Linux</title>
+  <title>Sofer - Offline Bible study for Windows, macOS, and Linux</title>
   <meta name="description" content="Offline Bible study desktop app for Windows, macOS, and Linux. Eight Bibles, Greek and Hebrew word study, cross-references, 14 commentaries, and 3 dictionaries ready out of the box.">
-  <link rel="icon" href="assets/icons/graphe.svg" type="image/svg+xml">
-  <link rel="icon" href="assets/icons/graphe-128.png" sizes="128x128" type="image/png">
+  <link rel="icon" href="assets/icons/sofer.svg" type="image/svg+xml">
+  <link rel="icon" href="assets/icons/sofer-128.png" sizes="128x128" type="image/png">
   <link rel="stylesheet" href="styles.css">
   <script src="app.js" defer></script>
 </head>
@@ -29,16 +29,16 @@
   <a class="skip" href="#main">Skip to content</a>
 
   <header class="navbar wrap">
-    <a href="#top" class="wordmark" aria-label="Graphe home">
-      <img src="assets/icons/graphe.svg" width="22" height="22" alt="" class="mark">
-      <span>Graphe</span>
-      <em lang="grc">γραφή</em>
+    <a href="#top" class="wordmark" aria-label="Sofer home">
+      <img src="assets/icons/sofer.svg" width="22" height="22" alt="" class="mark">
+      <span>Sofer</span>
+      <span class="orig-name" lang="he" dir="rtl">סוֹפֵר</span>
     </a>
 
     <nav aria-label="Main">
       <a href="#guide">Quick guide</a>
       <a href="#details">Library</a>
-      <a href="https://github.com/occupyjoshua/graphe" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/occupyjoshua/sofer" target="_blank" rel="noopener">GitHub</a>
       <a href="#download">Download</a>
     </nav>
   </header>
@@ -50,14 +50,14 @@
       <div class="hero-copy">
         <p class="overline">Windows, macOS &amp; Linux &middot; Offline &middot; v0.2.0</p>
         <h1>Offline Bible study,<br>ready out of the box.</h1>
-        <p class="hero-lead">Open Graphe and start reading. Eight Bibles, Greek and Hebrew word study, cross-references, 14 commentaries, and 3 Bible dictionaries are included offline, and your notes stay on your computer.</p>
+        <p class="hero-lead">Open Sofer and start reading. Eight Bibles, Greek and Hebrew word study, cross-references, 14 commentaries, and 3 Bible dictionaries are included offline, and your notes stay on your computer.</p>
 
         <div class="hero-actions">
           <a id="hero-download" class="btn-primary" href="#download">
             <svg class="i" aria-hidden="true"><use href="#ic-download"/></svg>
             <span id="hero-download-label">Download v0.2.0</span>
           </a>
-          <a class="text-cta" href="https://github.com/occupyjoshua/graphe" target="_blank" rel="noopener">Source on GitHub</a>
+          <a class="text-cta" href="https://github.com/occupyjoshua/sofer" target="_blank" rel="noopener">Source on GitHub</a>
         </div>
       </div>
       <div class="hero-manuscript" aria-hidden="true"></div>
@@ -65,7 +65,7 @@
 
     <section class="showcase wrap-wide" aria-label="Application preview">
       <button type="button" id="shot-trigger" class="shot-button" aria-label="Open full-resolution screenshot">
-        <img id="shot-img" src="assets/screenshots/hero-light.png" width="1600" height="900" alt="Graphe reading John 1:1 in Archival Linen with Greek word study open on logos (G3056)">
+        <img id="shot-img" src="assets/screenshots/hero-light.png" width="1600" height="900" alt="Sofer reading John 1:1 in Archival Linen with Greek word study open on logos (G3056)">
       </button>
 
       <div class="shot-controls">
@@ -195,18 +195,18 @@
       <div class="footer-dl">
         <div>
           <p class="overline blood-overline">Release v0.2.0 &middot; All 28 packs included</p>
-          <h2>Download Graphe.</h2>
+          <h2>Download Sofer.</h2>
         </div>
         <div class="footer-actions">
-          <a id="dl-win" class="btn-parchment" href="https://github.com/occupyjoshua/graphe/releases/download/v0.2.0/graphe-v0.2.0-windows-x86_64-setup.exe" rel="noopener">
+          <a id="dl-win" class="btn-parchment" href="https://github.com/occupyjoshua/sofer/releases/download/v0.2.0/sofer-v0.2.0-windows-x86_64-setup.exe" rel="noopener">
             <svg class="i" aria-hidden="true"><use href="#ic-download"/></svg>
             <span>Windows Installer</span>
           </a>
-          <a id="dl-mac" class="btn-blood-outline" href="https://github.com/occupyjoshua/graphe/releases/download/v0.2.0/graphe-v0.2.0-macos-arm64.dmg" rel="noopener">
+          <a id="dl-mac" class="btn-blood-outline" href="https://github.com/occupyjoshua/sofer/releases/download/v0.2.0/sofer-v0.2.0-macos-arm64.dmg" rel="noopener">
             <svg class="i" aria-hidden="true"><use href="#ic-download"/></svg>
             <span>macOS (Apple Silicon)</span>
           </a>
-          <a id="dl-lin" class="btn-blood-outline" href="https://github.com/occupyjoshua/graphe/releases/download/v0.2.0/graphe-v0.2.0-linux-x86_64.tar.gz" rel="noopener">
+          <a id="dl-lin" class="btn-blood-outline" href="https://github.com/occupyjoshua/sofer/releases/download/v0.2.0/sofer-v0.2.0-linux-x86_64.tar.gz" rel="noopener">
             <svg class="i" aria-hidden="true"><use href="#ic-download"/></svg>
             <span>Linux (x86-64)</span>
           </a>
@@ -218,19 +218,19 @@
           <strong>First launch on Windows:</strong> Run the installer (no admin required). Because builds are not code-signed yet, click <em>More info</em> then <em>Run anyway</em> if SmartScreen appears.
         </div>
         <div>
-          <strong>First launch on macOS:</strong> Open the <code>.dmg</code> and drag <strong>Graphe</strong> to Applications. On first launch, right-click <strong>Graphe</strong> and choose <em>Open</em> (or approve it under <em>System Settings &rarr; Privacy &amp; Security &rarr; Open Anyway</em>).
+          <strong>First launch on macOS:</strong> Open the <code>.dmg</code> and drag <strong>Sofer</strong> to Applications. On first launch, right-click <strong>Sofer</strong> and choose <em>Open</em> (or approve it under <em>System Settings &rarr; Privacy &amp; Security &rarr; Open Anyway</em>).
         </div>
         <div>
-          <strong>Linux &amp; archives:</strong> Extract the <code>.tar.gz</code> and run <code>./graphe</code> (or <code>./install.sh</code> for a desktop launcher). Windows zip archives and SHA-256 checksums are on <a class="colophon-blood" href="https://github.com/occupyjoshua/graphe/releases/latest" target="_blank" rel="noopener">GitHub Releases</a>.
+          <strong>Linux &amp; archives:</strong> Extract the <code>.tar.gz</code> and run <code>./sofer</code> (or <code>./install.sh</code> for a desktop launcher). Windows zip archives and SHA-256 checksums are on <a class="colophon-blood" href="https://github.com/occupyjoshua/sofer/releases/latest" target="_blank" rel="noopener">GitHub Releases</a>.
         </div>
       </div>
 
       <div class="colophon">
-        <span>Graphe <em lang="grc">γραφή</em> &middot; <a class="colophon-blood" href="https://github.com/anomalyco/blood" target="_blank" rel="noopener">Written in Blood</a> &middot; Works offline &middot; MITNC-1.0</span>
+        <span>Sofer <span class="orig-name" lang="he" dir="rtl">סוֹפֵר</span> &middot; <a class="colophon-blood" href="https://github.com/anomalyco/blood" target="_blank" rel="noopener">Written in Blood</a> &middot; Works offline &middot; MITNC-1.0</span>
         <div class="colophon-right">
           <button type="button" class="blood-link" id="blood-reset" hidden>Archival Linen</button>
-          <a href="https://github.com/occupyjoshua/graphe" target="_blank" rel="noopener">GitHub</a>
-          <a href="https://github.com/occupyjoshua/graphe/releases" target="_blank" rel="noopener">Releases</a>
+          <a href="https://github.com/occupyjoshua/sofer" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://github.com/occupyjoshua/sofer/releases" target="_blank" rel="noopener">Releases</a>
           <button type="button" class="blood-kbd" data-open-palette data-mod-key="K">Ctrl+K</button>
         </div>
       </div>
@@ -239,7 +239,7 @@
 
   <dialog id="viewer" aria-label="Screenshot preview">
     <div class="viewer-bar">
-      <span id="viewer-caption">Graphe</span>
+      <span id="viewer-caption">Sofer</span>
       <button type="button" class="viewer-close" data-close-dialog aria-label="Close preview">
         <svg class="i" aria-hidden="true"><use href="#ic-close"/></svg>
       </button>

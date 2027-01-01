@@ -1,4 +1,4 @@
-# Graphe Resource Pack Schema & Core Contract (v1)
+# Sofer Resource Pack Schema & Core Contract (v1)
 
 This document defines the exact contract shared between `pack-builder/` (Python pack builders) and `core/` (headless Blood engine using `pkg/bsqlite`).
 

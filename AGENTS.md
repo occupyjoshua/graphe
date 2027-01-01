@@ -1,10 +1,10 @@
-# Graphe — Agent Notes
+# Sofer — Agent Notes
 
 Offline Bible study app written in **Blood** (`v0.0.26`) with pure-Blood SQLite/FTS5 (`pkg/bsqlite`) and GPU UI (`pkg/ui` + HarfBuzz + FreeType + Vulkan/Wayland). Source-available under `MITNC-1.0`.
 
 ## Layout
-- `core/` — headless Blood engine (`graphe_core`): canon/ref parser, pack loader, `Library` resolvers, `user/notes.db` persistence.
-- `app-gui/` — native GPU desktop app (`graphe_gui` -> `./graphe`).
+- `core/` — headless Blood engine (`sofer_core`): canon/ref parser, pack loader, `Library` resolvers, `user/notes.db` persistence.
+- `app-gui/` — native GPU desktop app (`sofer_gui` -> `./sofer`).
 - `pack-builder/` — stdlib-only Python builders producing `resources/<pack-id>/{manifest.toml,pack.db}`.
 - `resources/` — drop-in BYOR resource packs (`.db` files gitignored; `manifest.toml` tracked).
 - `user/` — isolated personal notes, highlights, bookmarks, and workspace preferences (`user/notes.db`).
@@ -17,7 +17,7 @@ Offline Bible study app written in **Blood** (`v0.0.26`) with pure-Blood SQLite/
 blood check
 blood lint
 blood test
-blood build graphe_gui.main -o ./graphe
+blood build sofer_gui.main -o ./sofer
 
 # Pack-builder tests & Bible pack verification
 python3 -m unittest discover -s pack-builder/tests -v

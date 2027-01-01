@@ -1,4 +1,4 @@
-namespace graphe_core
+namespace sofer_core
 
 @derive(Eq, Show)
 pub struct UserNote {
@@ -1159,7 +1159,7 @@ pub fn export_study_markdown(spec: StudyExportSpec) -> u64 needs { std.sys.Fs } 
     })?
 
     let lines: Vec<str> = []
-    lines.push("# Graphe Study Export")
+    lines.push("# Sofer Study Export")
     lines.push("")
 
     lines.push("## Notes (${notes.len()})")

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproducible starter pack builder for Graphe (all open-licensed datasets).
+"""Reproducible starter pack builder for Sofer (all open-licensed datasets).
 
 Builds all 8 offline starter packs into resources/<pack-id>/{manifest.toml,pack.db}:
   1. resources/bsb/                  Berean Standard Bible (CC0/PD, with USFM pericope headings)
@@ -41,7 +41,7 @@ from canon import BOOKS_BY_ID, RefParseError, encode_verse_id, lookup_book, pars
 
 CACHE_DIR = SCRIPT_DIR / ".cache"
 RESOURCES_DIR = REPO_ROOT / "resources"
-UA = {"User-Agent": "graphe-pack-builder/0.1"}
+UA = {"User-Agent": "sofer-pack-builder/0.1"}
 
 SOURCES = {
     "bsb_usfm.zip": "https://bereanbible.com/bsb_usfm.zip",
@@ -1155,7 +1155,7 @@ def build_original_bibles(download: bool) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build all 8 offline Graphe starter packs.")
+    parser = argparse.ArgumentParser(description="Build all 8 offline Sofer starter packs.")
     parser.add_argument("--download", action="store_true", help="Download missing upstream files into pack-builder/.cache/")
     parser.add_argument("--only", choices=["all", "orig"], default="all", help="Build all packs or only original-language packs (wlc, gnt)")
     args = parser.parse_args()

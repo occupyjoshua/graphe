@@ -1,5 +1,5 @@
 /* ==========================================================================
-   Graphe Web — Minimalist Interactions (Screenshot Tabs, Word Study, Ctrl+K)
+   Sofer Web — Minimalist Interactions (Screenshot Tabs, Word Study, Ctrl+K)
    ========================================================================== */
 
 (() => {
@@ -9,7 +9,7 @@
     linen: {
       src: "assets/screenshots/hero-light.png",
       desc: "John 1:1 in Archival Linen with the Greek inspector open on logos (G3056).",
-      alt: "Graphe reading John 1:1 in Archival Linen with Greek word study open on logos (G3056)"
+      alt: "Sofer reading John 1:1 in Archival Linen with Greek word study open on logos (G3056)"
     },
     hebrew: {
       src: "assets/screenshots/workbench-hebrew.png",
@@ -24,12 +24,12 @@
     palette: {
       src: "assets/screenshots/command-palette.png",
       desc: "Command palette (Ctrl+K): jump to any passage, search the Bible, or look up Greek and Hebrew words.",
-      alt: "Graphe Ctrl+K command palette overlay"
+      alt: "Sofer Ctrl+K command palette overlay"
     },
     picker: {
       src: "assets/screenshots/book-picker.png",
       desc: "Book and chapter picker (Ctrl+G) grouped by canonical section with type-ahead filtering.",
-      alt: "Graphe Ctrl+G book and chapter picker overlay"
+      alt: "Sofer Ctrl+G book and chapter picker overlay"
     }
   };
 
@@ -67,7 +67,7 @@
       lemma: "αἷμα",
       translit: "haima · blood",
       total: 97,
-      def: "Blood; in the New Testament, also sacrificial blood as expiation. Graphe itself is written in the Blood programming language.",
+      def: "Blood; in the New Testament, also sacrificial blood as expiation. Sofer itself is written in the Blood programming language.",
       bars: [["blood", 82], ["the blood", 6], ["from bleeding", 2], ["bleeding", 2]]
     },
     G629: {
@@ -326,7 +326,7 @@
   bloodReset?.addEventListener("click", () => setBloodMode(false));
 
   const RELEASE_TAG = "v0.2.0";
-  const RELEASE_BASE = `https://github.com/occupyjoshua/graphe/releases/download/${RELEASE_TAG}`;
+  const RELEASE_BASE = `https://github.com/occupyjoshua/sofer/releases/download/${RELEASE_TAG}`;
   const IS_MAC = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "");
   const IS_WIN = /Win/i.test(navigator.platform || navigator.userAgent || "");
   const IS_LIN = /Linux/i.test(navigator.platform || navigator.userAgent || "") && !/Android/i.test(navigator.userAgent || "");
@@ -368,7 +368,7 @@
     { label: "View: Book Picker (Ctrl+G)", tag: "Preview", keys: "book picker chapters", run: () => { selectShot("picker"); document.querySelector(".showcase")?.scrollIntoView({ behavior: "smooth" }); } },
     { label: "Greek: λόγος (G3056)", tag: "Strong's", keys: "g3056 logos word greek", run: () => { renderPassage("john1", "G3056"); document.getElementById("details")?.scrollIntoView({ behavior: "smooth" }); } },
     { label: "Hebrew: רֵאשִׁית (H7225)", tag: "Strong's", keys: "h7225 reshit beginning hebrew", run: () => { renderPassage("gen1", "H7225"); document.getElementById("details")?.scrollIntoView({ behavior: "smooth" }); } },
-    { label: `Download Graphe ${RELEASE_TAG}`, tag: "Release", keys: "download windows macos mac dmg linux zip tar", run: () => document.getElementById("download")?.scrollIntoView({ behavior: "smooth" }) },
+    { label: `Download Sofer ${RELEASE_TAG}`, tag: "Release", keys: "download windows macos mac dmg linux zip tar", run: () => document.getElementById("download")?.scrollIntoView({ behavior: "smooth" }) },
     { label: "Written in Blood (G129 αἷμα)", tag: "Easter egg", keys: "written in blood g129 haima theme", hiddenUnlessQueried: true, run: () => { setBloodMode(true); renderPassage("eph1", "G129"); document.getElementById("details")?.scrollIntoView({ behavior: "smooth" }); } },
     { label: "Return to Archival Linen", tag: "Theme", keys: "linen light reset theme", hiddenUnlessBlood: true, run: () => setBloodMode(false) }
   ];

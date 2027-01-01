@@ -1,4 +1,4 @@
-namespace graphe_gui
+namespace sofer_gui
 
 @derive(Copy, Eq, Show)
 pub enum LayoutState {
@@ -249,7 +249,7 @@ pub struct AppState {
     pack_name: str
     primary_is_rtl: bool
     secondary_is_rtl: bool
-    packs: Vec<graphe_core.PackEntry>
+    packs: Vec<sofer_core.PackEntry>
     // Active chapter, anchored verse, and Link Set A continuous scroll position
     book_id: u32
     chapter: u32
@@ -272,34 +272,34 @@ pub struct AppState {
     link_inspector: bool
     link_inspector_scroll: bool
     inspector_verse_id: i64
-    verses: Vec<graphe_core.Verse>
-    chapter_tokens: Map<i64, Vec<graphe_core.InlineToken>>
-    secondary_verses: Vec<graphe_core.Verse>
-    secondary_tokens: Map<i64, Vec<graphe_core.InlineToken>>
+    verses: Vec<sofer_core.Verse>
+    chapter_tokens: Map<i64, Vec<sofer_core.InlineToken>>
+    secondary_verses: Vec<sofer_core.Verse>
+    secondary_tokens: Map<i64, Vec<sofer_core.InlineToken>>
     pane1_menu_open: bool
     pane2_menu_open: bool
     highlights: Map<i64, str>
     chapter_bookmarks: Map<i64, bool>
     chapter_note_ids: Map<i64, bool>
     // Study Inspector live data (anchored to active_verse)
-    interlinear: Vec<graphe_core.InterlinearWord>
+    interlinear: Vec<sofer_core.InterlinearWord>
     active_strongs: str
     word_gloss_filter: str
     word_book_filter: u32
     word_study_usage_mode: bool
     word_occ_limit: i64
-    word_study: Option<graphe_core.WordStudy>
-    xrefs: Vec<graphe_core.CrossRefCard>
-    parallel_rows: Vec<graphe_core.ParallelRow>
-    commentaries: Vec<graphe_core.CommentaryEntry>
+    word_study: Option<sofer_core.WordStudy>
+    xrefs: Vec<sofer_core.CrossRefCard>
+    parallel_rows: Vec<sofer_core.ParallelRow>
+    commentaries: Vec<sofer_core.CommentaryEntry>
     comm_pack_filter: str
     expanded_comm_keys: Map<str, bool>
     // Topics & Bible Dictionaries
     dict_query: str = ""
     dict_pack_filter: str = "all"
-    dict_hits: Vec<graphe_core.DictHit> = []
-    dict_verse_hits: Vec<graphe_core.DictHit> = []
-    active_dict_entry: Option<graphe_core.DictEntry> = .None
+    dict_hits: Vec<sofer_core.DictHit> = []
+    dict_verse_hits: Vec<sofer_core.DictHit> = []
+    active_dict_entry: Option<sofer_core.DictEntry> = .None
     // Layout, flexible 1-3 columns, drag-resize, workspaces, & customization prefs
     layout: LayoutState
     active_workspace: str = "focus"
@@ -321,7 +321,7 @@ pub struct AppState {
     pane_menu_id: u32 = 0u32
     pane_menu_x: f32 = 0.0
     pane_menu_y: f32 = 0.0
-    custom_workspaces: Vec<graphe_core.SavedWorkspace> = []
+    custom_workspaces: Vec<sofer_core.SavedWorkspace> = []
     ws_save_name: str = ""
     prefs_tab: PrefsTab = .Capabilities
     inspector_tab: InspectorTab
@@ -370,10 +370,10 @@ pub struct AppState {
     // Command Palette
     palette_query: str
     palette_sel: u64
-    palette_hits: Vec<graphe_core.SearchHit>
-    palette_lex_hits: Vec<graphe_core.LexiconHit>
-    palette_dict_hits: Vec<graphe_core.DictHit> = []
-    palette_note_hits: Vec<graphe_core.UserNote>
+    palette_hits: Vec<sofer_core.SearchHit>
+    palette_lex_hits: Vec<sofer_core.LexiconHit>
+    palette_dict_hits: Vec<sofer_core.DictHit> = []
+    palette_note_hits: Vec<sofer_core.UserNote>
     // Book Picker
     picker_filter: str
     picker_book_id: u32
@@ -385,16 +385,16 @@ pub struct AppState {
     pack_import_path: str
     // Search, Notes, Bookmarks & Highlights Hub
     last_search: str
-    search_hits: Vec<graphe_core.SearchHit>
+    search_hits: Vec<sofer_core.SearchHit>
     note_title: str
     note_body: str
     note_caret: u64
     note_body_focused: bool
     note_end_verse: u32
-    recent_notes: Vec<graphe_core.UserNote>
-    bookmarks: Vec<graphe_core.UserBookmark>
+    recent_notes: Vec<sofer_core.UserNote>
+    bookmarks: Vec<sofer_core.UserBookmark>
     highlight_filter: str
-    all_highlights: Vec<graphe_core.HighlightEntry>
+    all_highlights: Vec<sofer_core.HighlightEntry>
     toast: str
     pending_clipboard: str
     hover_tip_text: str
@@ -487,7 +487,7 @@ pub fn visible_column_count(s: AppState) -> u32 {
 }
 
 pub fn active_workspace_label(s: AppState) -> str {
-    for bw in graphe_core.builtin_workspaces() {
+    for bw in sofer_core.builtin_workspaces() {
         if bw.id == s.active_workspace {
             return bw.name.clone()
         }
@@ -505,7 +505,7 @@ pub fn active_workspace_label(s: AppState) -> str {
     }
 }
 
-pub fn workspace_summary(ws: graphe_core.SavedWorkspace) -> str {
+pub fn workspace_summary(ws: sofer_core.SavedWorkspace) -> str {
     if !ws.layout_tree.is_empty() {
         if tile_parse(ws.layout_tree) is .Some(t) {
             return tile_layout_summary(t)
@@ -682,20 +682,20 @@ priv fn ensure_study_pane_open(mut s: AppState, desired_tab: InspectorTab) {
 
 priv fn ensure_enabled_inspector_tab(mut s: AppState) {
     let cur_id = inspector_tab_id(s.inspector_tab)
-    if graphe_core.csv_has_token(s.enabled_tabs, cur_id) {
+    if sofer_core.csv_has_token(s.enabled_tabs, cur_id) {
         return
     }
     let order: Vec<str> = ["greek", "xrefs", "parallel", "comm", "topics", "notes", "search"]
     for tok in order {
-        if graphe_core.csv_has_token(s.enabled_tabs, tok) {
+        if sofer_core.csv_has_token(s.enabled_tabs, tok) {
             s.inspector_tab = parse_inspector_tab(tok)
             return
         }
     }
 }
 
-priv fn find_workspace_by_id(s: AppState, id: str) -> Option<graphe_core.SavedWorkspace> {
-    for bw in graphe_core.builtin_workspaces() {
+priv fn find_workspace_by_id(s: AppState, id: str) -> Option<sofer_core.SavedWorkspace> {
+    for bw in sofer_core.builtin_workspaces() {
         if bw.id == id {
             return .Some(bw.clone())
         }
@@ -737,7 +737,7 @@ priv fn sync_orig_testament_packs(mut s: AppState, book_id: u32) {
     }
 }
 
-priv fn apply_workspace_spec(mut s: AppState, ws: graphe_core.SavedWorkspace) needs { std.sys.Fs } {
+priv fn apply_workspace_spec(mut s: AppState, ws: sofer_core.SavedWorkspace) needs { std.sys.Fs } {
     s.active_workspace = ws.id.clone()
     s.pane2_role = parse_pane_role(ws.pane2_role)
     s.pane3_role = parse_pane_role(ws.pane3_role)
@@ -776,7 +776,7 @@ priv fn apply_workspace_spec(mut s: AppState, ws: graphe_core.SavedWorkspace) ne
     sync_pack_paths(mut s)
     if !(s.layout is .Focus) && s.active_verse is .None {
         let tv = gutter_target_id(s)
-        let dec = graphe_core.decode_verse_id(tv)
+        let dec = sofer_core.decode_verse_id(tv)
         s.active_verse = .Some(dec.verse)
         s.range_end_verse = .Some(dec.verse)
         s.active_vid = tv
@@ -789,15 +789,15 @@ priv fn apply_workspace_spec(mut s: AppState, ws: graphe_core.SavedWorkspace) ne
 }
 
 pub fn chapter_crumb(book_id: u32, chapter: u32) -> str {
-    match graphe_core.book_by_id(book_id) {
+    match sofer_core.book_by_id(book_id) {
         .Some(b) => if b.is_single_chapter() { b.name } else { "${b.name} ${chapter}" },
         .None => "Chapter ${chapter}",
     }
 }
 
 pub fn format_vid_ref(vid: i64) -> str {
-    let dec = graphe_core.decode_verse_id(vid)
-    match graphe_core.book_by_id(dec.book_id) {
+    let dec = sofer_core.decode_verse_id(vid)
+    match sofer_core.book_by_id(dec.book_id) {
         .Some(b) => "${b.name} ${dec.chapter}:${dec.verse}",
         .None => "Chapter ${dec.chapter}:${dec.verse}",
     }
@@ -810,7 +810,7 @@ pub fn current_verse_crumb(s: AppState) -> str {
         s.active_vid
     } else {
         let v = if s.scrolled_verse > 0u32 { s.scrolled_verse } else { s.active_verse ?? 1u32 }
-        graphe_core.encode_verse_id(s.book_id, s.chapter, v)
+        sofer_core.encode_verse_id(s.book_id, s.chapter, v)
     }
     format_vid_ref(vid)
 }
@@ -820,7 +820,7 @@ pub fn active_verse_id(s: AppState) -> i64 {
         return s.active_vid
     }
     let v = s.active_verse ?? 1u32
-    graphe_core.encode_verse_id(s.book_id, s.chapter, v)
+    sofer_core.encode_verse_id(s.book_id, s.chapter, v)
 }
 
 pub fn active_verse_ref(s: AppState) -> str {
@@ -849,7 +849,7 @@ pub fn gutter_target_id(s: AppState) -> i64 {
     let svid = if s.scrolled_vid > 0i64 {
         s.scrolled_vid
     } else {
-        graphe_core.encode_verse_id(s.book_id, s.chapter, if s.scrolled_verse > 0u32 { s.scrolled_verse } else { 1u32 })
+        sofer_core.encode_verse_id(s.book_id, s.chapter, if s.scrolled_verse > 0u32 { s.scrolled_verse } else { 1u32 })
     }
     if s.active_vid > 0i64 {
         let a_idx = find_row_idx_by_vid(s, s.active_vid)
@@ -888,7 +888,7 @@ priv fn pack_is_mounted(s: AppState, id: str) -> bool {
     false
 }
 
-priv fn find_pack_entry(packs: Vec<graphe_core.PackEntry>, id: str) -> Option<graphe_core.PackEntry> {
+priv fn find_pack_entry(packs: Vec<sofer_core.PackEntry>, id: str) -> Option<sofer_core.PackEntry> {
     for pk in packs {
         if pk.id == id {
             return .Some(pk.clone())
@@ -899,13 +899,13 @@ priv fn find_pack_entry(packs: Vec<graphe_core.PackEntry>, id: str) -> Option<gr
 
 priv fn sync_pack_paths(mut s: AppState) {
     // Keep mounted packs ordered by user's Bible & Commentary priority lists
-    s.packs = graphe_core.sort_packs_by_priority(s.packs, s.bible_priority, s.comm_priority)
+    s.packs = sofer_core.sort_packs_by_priority(s.packs, s.bible_priority, s.comm_priority)
     // Primary Bible pack (fallback to first mounted Bible if requested pack isn't found)
     let pri_opt = find_pack_entry(s.packs, s.primary_pack_id)
-    let pri_valid: Option<graphe_core.PackEntry> = match pri_opt {
+    let pri_valid: Option<sofer_core.PackEntry> = match pri_opt {
         .Some(pk) if pk.kind == "bible" && pk.mounted => .Some(move pk),
         _ => {
-            let fallback: Option<graphe_core.PackEntry> = .None
+            let fallback: Option<sofer_core.PackEntry> = .None
             for pk in s.packs {
                 if pk.kind == "bible" && pk.mounted {
                     fallback = .Some(pk.clone())
@@ -926,10 +926,10 @@ priv fn sync_pack_paths(mut s: AppState) {
 
     // Secondary Bible pack for Workbench Pane 2
     let sec_opt = find_pack_entry(s.packs, s.secondary_pack_id)
-    let sec_valid: Option<graphe_core.PackEntry> = match sec_opt {
+    let sec_valid: Option<sofer_core.PackEntry> = match sec_opt {
         .Some(pk) if pk.kind == "bible" && pk.mounted => .Some(move pk),
         _ => {
-            let fallback: Option<graphe_core.PackEntry> = .None
+            let fallback: Option<sofer_core.PackEntry> = .None
             for pk in s.packs {
                 if pk.kind == "bible" && pk.mounted && pk.id != s.primary_pack_id {
                     fallback = .Some(pk.clone())
@@ -1047,8 +1047,8 @@ priv fn restore_ws_tab(mut s: AppState, idx: u64) needs { std.sys.Fs } {
         s.range_end_verse = tab.range_end_verse
         let av = tab.active_verse ?? 1u32
         let re = tab.range_end_verse ?? av
-        s.active_vid = graphe_core.encode_verse_id(s.book_id, s.chapter, av)
-        s.range_end_vid = graphe_core.encode_verse_id(s.book_id, s.chapter, re)
+        s.active_vid = sofer_core.encode_verse_id(s.book_id, s.chapter, av)
+        s.range_end_vid = sofer_core.encode_verse_id(s.book_id, s.chapter, re)
         if has_parallel_pane(s) && (need_sec || s.loaded_secondary_pack != s.secondary_pack_id || s.secondary_verses.is_empty()) {
             reload_secondary_stream(mut s)
         }
@@ -1073,7 +1073,7 @@ priv fn persist_workspace(mut s: AppState) needs { std.sys.Fs } {
         .Inspector => "inspector",
         .Workbench => "workbench",
     }
-    let prefs = graphe_core.WorkspacePrefs {
+    let prefs = sofer_core.WorkspacePrefs {
         book_id: s.book_id,
         chapter: s.chapter,
         active_verse: s.active_verse ?? 0u32,
@@ -1124,15 +1124,15 @@ priv fn persist_workspace(mut s: AppState) needs { std.sys.Fs } {
         unmounted_packs: std.text.join(unmounted, ","),
     }
     try {
-        graphe_core.save_workspace_prefs(s.user_db_path, prefs)?
+        sofer_core.save_workspace_prefs(s.user_db_path, prefs)?
     } catch {
         e => s.toast = "Prefs error: ${e}",
     }
 }
 
 priv fn refresh_saved_hub(mut s: AppState) needs { std.sys.Fs } {
-    s.bookmarks = graphe_core.list_bookmarks(s.user_db_path, 40i64) ?? []
-    s.all_highlights = graphe_core.list_highlights(graphe_core.HighlightQuery {
+    s.bookmarks = sofer_core.list_bookmarks(s.user_db_path, 40i64) ?? []
+    s.all_highlights = sofer_core.list_highlights(sofer_core.HighlightQuery {
         user_db_path: s.user_db_path.clone(),
         pack_id: s.pack_id.clone(),
         color_filter: s.highlight_filter.clone(),
@@ -1151,7 +1151,7 @@ priv fn refresh_word_study(mut s: AppState, strongs: str, gloss_filter: str, boo
         return
     }
     let lex_path = if pack_is_mounted(s, "stepbible-lexicon") { s.lex_db_path.clone() } else { "" }
-    s.word_study = graphe_core.load_word_study(graphe_core.WordStudyQuery {
+    s.word_study = sofer_core.load_word_study(sofer_core.WordStudyQuery {
         int_db_path: s.int_db_path.clone(),
         lex_db_path: lex_path,
         bible_db_path: s.db_path.clone(),
@@ -1194,13 +1194,13 @@ priv fn refresh_anchored_study(mut s: AppState) needs { std.sys.Fs } {
 
     // 1. Notes & Saved Hub (lazy-loaded only when Notes pane/tab is visible)
     if need_notes && s.loaded_notes_vid != vid {
-        let loaded = graphe_core.load_verse_note(s.user_db_path, vid) ?? .None
+        let loaded = sofer_core.load_verse_note(s.user_db_path, vid) ?? .None
         match loaded {
             .Some(n) => {
                 s.note_title = n.title
                 s.note_body = n.body
                 s.note_caret = s.note_body.len()
-                let dec_end = graphe_core.decode_verse_id(n.end_verse_id)
+                let dec_end = sofer_core.decode_verse_id(n.end_verse_id)
                 s.note_end_verse = if dec_end.book_id == s.book_id && dec_end.chapter == s.chapter && dec_end.verse >= cur_v {
                     dec_end.verse
                 } else {
@@ -1214,7 +1214,7 @@ priv fn refresh_anchored_study(mut s: AppState) needs { std.sys.Fs } {
                 s.note_end_verse = cur_v
             },
         }
-        s.recent_notes = graphe_core.list_recent_notes(s.user_db_path, 15i64) ?? []
+        s.recent_notes = sofer_core.list_recent_notes(s.user_db_path, 15i64) ?? []
         refresh_saved_hub(mut s)
         s.loaded_notes_vid = vid
     }
@@ -1223,7 +1223,7 @@ priv fn refresh_anchored_study(mut s: AppState) needs { std.sys.Fs } {
     if need_greek && s.loaded_greek_vid != vid {
         s.word_occ_limit = 16i64
         if pack_is_mounted(s, "berean-interlinear") {
-            s.interlinear = graphe_core.load_verse_interlinear(s.int_db_path, vid) ?? []
+            s.interlinear = sofer_core.load_verse_interlinear(s.int_db_path, vid) ?? []
             let pick = ""
             for w in s.interlinear {
                 if !w.strongs.is_empty() && !w.morph.starts_with("Art") && !w.morph.starts_with("Prep") && !w.morph.starts_with("Conj") {
@@ -1251,7 +1251,7 @@ priv fn refresh_anchored_study(mut s: AppState) needs { std.sys.Fs } {
     // 3. TSK Cross-References (lazy-loaded)
     if need_xrefs && s.loaded_xrefs_vid != vid {
         if pack_is_mounted(s, "tsk") {
-            s.xrefs = graphe_core.load_verse_xrefs(s.tsk_db_path, s.db_path, vid, 12i64) ?? []
+            s.xrefs = sofer_core.load_verse_xrefs(s.tsk_db_path, s.db_path, vid, 12i64) ?? []
         } else {
             s.xrefs = []
         }
@@ -1261,20 +1261,20 @@ priv fn refresh_anchored_study(mut s: AppState) needs { std.sys.Fs } {
     // 4. Stacked Parallel Comparison (lazy-loaded)
     if need_par && s.loaded_par_vid != vid {
         let int_p = if pack_is_mounted(s, "berean-interlinear") { s.int_db_path.clone() } else { "" }
-        s.parallel_rows = graphe_core.load_parallel_verses(s.packs, int_p, vid)
+        s.parallel_rows = sofer_core.load_parallel_verses(s.packs, int_p, vid)
         s.loaded_par_vid = vid
     }
 
     // 5. All Mounted Commentaries (lazy-loaded)
     if need_comm && s.loaded_comm_vid != vid {
-        s.commentaries = graphe_core.load_all_commentaries(s.packs, vid)
+        s.commentaries = sofer_core.load_all_commentaries(s.packs, vid)
         s.expanded_comm_keys = Map.new<str, bool>()
         s.loaded_comm_vid = vid
     }
 
     // 6. Verse-Linked Topics & Bible Dictionaries (lazy-loaded)
     if need_topics && s.loaded_dict_vid != vid {
-        s.dict_verse_hits = graphe_core.load_verse_dictionary_hits(s.packs, s.dict_pack_filter, vid, 24i64)
+        s.dict_verse_hits = sofer_core.load_verse_dictionary_hits(s.packs, s.dict_pack_filter, vid, 24i64)
         s.loaded_dict_vid = vid
     }
 }
@@ -1282,7 +1282,7 @@ priv fn refresh_anchored_study(mut s: AppState) needs { std.sys.Fs } {
 priv fn open_dict_entry_into(mut s: AppState, pack_id: str, entry_id: i64) needs { std.sys.Fs } {
     for pk in s.packs {
         if pk.id == pack_id && pk.kind == "dictionary" {
-            let loaded = graphe_core.load_dictionary_entry(graphe_core.DictEntryQuery {
+            let loaded = sofer_core.load_dictionary_entry(sofer_core.DictEntryQuery {
                 pack_id: pk.id.clone(),
                 pack_short: pk.short_name.clone(),
                 pack_name: pk.name.clone(),
@@ -1301,7 +1301,7 @@ priv fn open_dict_entry_into(mut s: AppState, pack_id: str, entry_id: i64) needs
 }
 
 priv fn next_chapter_pos(book_id: u32, chapter: u32) -> Option<(u32, u32)> {
-    let .Some(b) = graphe_core.book_by_id(book_id) else { return .None }
+    let .Some(b) = sofer_core.book_by_id(book_id) else { return .None }
     if chapter < b.chapters {
         .Some((book_id, chapter + 1u32))
     } else if book_id < 66u32 {
@@ -1316,7 +1316,7 @@ priv fn prev_chapter_pos(book_id: u32, chapter: u32) -> Option<(u32, u32)> {
         .Some((book_id, chapter - 1u32))
     } else if book_id > 1u32 {
         let prev_id = book_id - 1u32
-        match graphe_core.book_by_id(prev_id) {
+        match sofer_core.book_by_id(prev_id) {
             .Some(pb) => .Some((prev_id, pb.chapters)),
             .None => .None,
         }
@@ -1325,19 +1325,19 @@ priv fn prev_chapter_pos(book_id: u32, chapter: u32) -> Option<(u32, u32)> {
     }
 }
 
-priv fn merge_chapter_metadata(mut s: AppState, book_id: u32, chapter: u32, verses: Vec<graphe_core.Verse>) needs { std.sys.Fs } {
+priv fn merge_chapter_metadata(mut s: AppState, book_id: u32, chapter: u32, verses: Vec<sofer_core.Verse>) needs { std.sys.Fs } {
     let int_p = if pack_is_mounted(s, "berean-interlinear") { s.int_db_path.clone() } else { "" }
     if !int_p.is_empty() && !verses.is_empty() {
-        let toks = graphe_core.load_chapter_tokens(int_p, verses)
+        let toks = sofer_core.load_chapter_tokens(int_p, verses)
         for v in verses {
             if toks.remove(v.verse_id) is .Some(tv) {
                 s.chapter_tokens.insert(v.verse_id, move tv)
             }
         }
     }
-    let hls = graphe_core.load_chapter_highlights(s.user_db_path, s.pack_id, book_id, chapter) ?? Map.new<i64, str>()
-    let bms = graphe_core.load_chapter_bookmarks(s.user_db_path, book_id, chapter)
-    let nts = graphe_core.load_chapter_note_ids(s.user_db_path, book_id, chapter)
+    let hls = sofer_core.load_chapter_highlights(s.user_db_path, s.pack_id, book_id, chapter) ?? Map.new<i64, str>()
+    let bms = sofer_core.load_chapter_bookmarks(s.user_db_path, book_id, chapter)
+    let nts = sofer_core.load_chapter_note_ids(s.user_db_path, book_id, chapter)
     for v in verses {
         if hls.lookup(v.verse_id) is .Some(c) {
             s.highlights.insert(v.verse_id, c.clone())
@@ -1352,17 +1352,17 @@ priv fn merge_chapter_metadata(mut s: AppState, book_id: u32, chapter: u32, vers
 }
 
 priv fn append_chapter_to_stream(mut s: AppState, book_id: u32, chapter: u32) needs { std.sys.Fs } {
-    let vs = graphe_core.load_chapter(s.db_path, book_id, chapter) ?? []
+    let vs = sofer_core.load_chapter(s.db_path, book_id, chapter) ?? []
     if vs.is_empty() { return }
     merge_chapter_metadata(mut s, book_id, chapter, vs)
     for v in vs {
         s.verses.push(v.clone())
     }
     if has_parallel_pane(s) && !s.secondary_db_path.is_empty() {
-        let svs = graphe_core.load_chapter(s.secondary_db_path, book_id, chapter) ?? []
+        let svs = sofer_core.load_chapter(s.secondary_db_path, book_id, chapter) ?? []
         let int_p = if pack_is_mounted(s, "berean-interlinear") { s.int_db_path.clone() } else { "" }
         if !int_p.is_empty() && !svs.is_empty() {
-            let stoks = graphe_core.load_chapter_tokens(int_p, svs)
+            let stoks = sofer_core.load_chapter_tokens(int_p, svs)
             for sv in svs {
                 if stoks.remove(sv.verse_id) is .Some(tv) {
                     s.secondary_tokens.insert(sv.verse_id, move tv)
@@ -1379,11 +1379,11 @@ priv fn append_chapter_to_stream(mut s: AppState, book_id: u32, chapter: u32) ne
 }
 
 priv fn prepend_chapter_to_stream(mut s: AppState, book_id: u32, chapter: u32) needs { std.sys.Fs } {
-    let vs = graphe_core.load_chapter(s.db_path, book_id, chapter) ?? []
+    let vs = sofer_core.load_chapter(s.db_path, book_id, chapter) ?? []
     if vs.is_empty() { return }
     let added_p1 = vs.len()
     merge_chapter_metadata(mut s, book_id, chapter, vs)
-    let combined = Vec.with_capacity<graphe_core.Verse>(added_p1 + s.verses.len())
+    let combined = Vec.with_capacity<sofer_core.Verse>(added_p1 + s.verses.len())
     for v in vs { combined.push(v.clone()) }
     for old_v in s.verses { combined.push(old_v.clone()) }
     s.verses = move combined
@@ -1391,18 +1391,18 @@ priv fn prepend_chapter_to_stream(mut s: AppState, book_id: u32, chapter: u32) n
     s.scroll_anchor_row = s.scroll_anchor_row + added_p1
 
     if has_parallel_pane(s) && !s.secondary_db_path.is_empty() {
-        let svs = graphe_core.load_chapter(s.secondary_db_path, book_id, chapter) ?? []
+        let svs = sofer_core.load_chapter(s.secondary_db_path, book_id, chapter) ?? []
         let added_p2 = svs.len()
         let int_p = if pack_is_mounted(s, "berean-interlinear") { s.int_db_path.clone() } else { "" }
         if !int_p.is_empty() && !svs.is_empty() {
-            let stoks = graphe_core.load_chapter_tokens(int_p, svs)
+            let stoks = sofer_core.load_chapter_tokens(int_p, svs)
             for sv in svs {
                 if stoks.remove(sv.verse_id) is .Some(tv) {
                     s.secondary_tokens.insert(sv.verse_id, move tv)
                 }
             }
         }
-        let scomb = Vec.with_capacity<graphe_core.Verse>(added_p2 + s.secondary_verses.len())
+        let scomb = Vec.with_capacity<sofer_core.Verse>(added_p2 + s.secondary_verses.len())
         for sv in svs { scomb.push(sv.clone()) }
         for old_sv in s.secondary_verses { scomb.push(old_sv.clone()) }
         s.secondary_verses = move scomb
@@ -1415,7 +1415,7 @@ priv fn prepend_chapter_to_stream(mut s: AppState, book_id: u32, chapter: u32) n
 
 priv fn reload_secondary_stream(mut s: AppState) needs { std.sys.Fs } {
     s.secondary_verses = []
-    s.secondary_tokens = Map.new<i64, Vec<graphe_core.InlineToken>>()
+    s.secondary_tokens = Map.new<i64, Vec<sofer_core.InlineToken>>()
     s.loaded_secondary_pack = ""
     if s.secondary_db_path.is_empty() || s.loaded_chapters == 0u32 { return }
     let int_p = if pack_is_mounted(s, "berean-interlinear") { s.int_db_path.clone() } else { "" }
@@ -1423,9 +1423,9 @@ priv fn reload_secondary_stream(mut s: AppState) needs { std.sys.Fs } {
     let cur_c = s.loaded_start_ch
     let steps: u32 = 0u32
     while steps < s.loaded_chapters {
-        let svs = graphe_core.load_chapter(s.secondary_db_path, cur_b, cur_c) ?? []
+        let svs = sofer_core.load_chapter(s.secondary_db_path, cur_b, cur_c) ?? []
         if !int_p.is_empty() && !svs.is_empty() {
-            let stoks = graphe_core.load_chapter_tokens(int_p, svs)
+            let stoks = sofer_core.load_chapter_tokens(int_p, svs)
             for sv in svs {
                 if stoks.remove(sv.verse_id) is .Some(tv) {
                     s.secondary_tokens.insert(sv.verse_id, move tv)
@@ -1450,12 +1450,12 @@ priv fn refresh_inspector_on_scroll(mut s: AppState) needs { std.sys.Fs } {
     let vid = if s.scrolled_vid > 0i64 {
         s.scrolled_vid
     } else {
-        graphe_core.encode_verse_id(s.book_id, s.chapter, if s.scrolled_verse > 0u32 { s.scrolled_verse } else { 1u32 })
+        sofer_core.encode_verse_id(s.book_id, s.chapter, if s.scrolled_verse > 0u32 { s.scrolled_verse } else { 1u32 })
     }
     if vid == s.inspector_verse_id {
         return
     }
-    let dec = graphe_core.decode_verse_id(vid)
+    let dec = sofer_core.decode_verse_id(vid)
     s.active_verse = .Some(dec.verse)
     s.range_end_verse = .Some(dec.verse)
     s.active_vid = vid
@@ -1464,7 +1464,7 @@ priv fn refresh_inspector_on_scroll(mut s: AppState) needs { std.sys.Fs } {
 
     // Keep Interlinear & active Inspector tab synced smoothly as user scrolls
     if pack_is_mounted(s, "berean-interlinear") {
-        s.interlinear = graphe_core.load_verse_interlinear(s.int_db_path, vid) ?? []
+        s.interlinear = sofer_core.load_verse_interlinear(s.int_db_path, vid) ?? []
         if !s.word_study_usage_mode {
             let pick = ""
             for w in s.interlinear {
@@ -1487,19 +1487,19 @@ priv fn refresh_inspector_on_scroll(mut s: AppState) needs { std.sys.Fs } {
     match s.inspector_tab {
         .CrossRefs => {
             if pack_is_mounted(s, "tsk") {
-                s.xrefs = graphe_core.load_verse_xrefs(s.tsk_db_path, s.db_path, vid, 12i64) ?? []
+                s.xrefs = sofer_core.load_verse_xrefs(s.tsk_db_path, s.db_path, vid, 12i64) ?? []
             }
         },
         .Parallel => {
             let int_p = if pack_is_mounted(s, "berean-interlinear") { s.int_db_path.clone() } else { "" }
-            s.parallel_rows = graphe_core.load_parallel_verses(s.packs, int_p, vid)
+            s.parallel_rows = sofer_core.load_parallel_verses(s.packs, int_p, vid)
         },
         .Commentary => {
-            s.commentaries = graphe_core.load_all_commentaries(s.packs, vid)
+            s.commentaries = sofer_core.load_all_commentaries(s.packs, vid)
             s.expanded_comm_keys = Map.new<str, bool>()
         },
         .Topics => {
-            s.dict_verse_hits = graphe_core.load_verse_dictionary_hits(s.packs, s.dict_pack_filter, vid, 24i64)
+            s.dict_verse_hits = sofer_core.load_verse_dictionary_hits(s.packs, s.dict_pack_filter, vid, 24i64)
             s.loaded_dict_vid = vid
         },
         _ => {},
@@ -1508,7 +1508,7 @@ priv fn refresh_inspector_on_scroll(mut s: AppState) needs { std.sys.Fs } {
 
 priv fn scroll_to_verse(mut s: AppState, book_id: u32, chapter: u32, anchor_verse: Option<u32>) {
     let target_v = anchor_verse ?? 1u32
-    let target_vid = graphe_core.encode_verse_id(book_id, chapter, target_v)
+    let target_vid = sofer_core.encode_verse_id(book_id, chapter, target_v)
     let found_row = find_row_idx_by_vid(s, target_vid)
     s.scroll_anchor_row = found_row
     s.scroll_top_pt = if target_v > 1u32 { 40.0 } else { 0.0 }
@@ -1530,7 +1530,7 @@ priv fn load_chapter_into(
         return
     }
     try {
-        let vs = graphe_core.load_chapter(s.db_path, book_id, chapter)?
+        let vs = sofer_core.load_chapter(s.db_path, book_id, chapter)?
         s.book_id = book_id
         s.chapter = chapter
         s.picker_book_id = book_id
@@ -1538,11 +1538,11 @@ priv fn load_chapter_into(
         s.active_verse = anchor_verse
         s.range_end_verse = range_end
         s.active_vid = match anchor_verse {
-            .Some(av) => graphe_core.encode_verse_id(book_id, chapter, av),
+            .Some(av) => sofer_core.encode_verse_id(book_id, chapter, av),
             .None => 0i64,
         }
         s.range_end_vid = match range_end {
-            .Some(rv) => graphe_core.encode_verse_id(book_id, chapter, rv),
+            .Some(rv) => sofer_core.encode_verse_id(book_id, chapter, rv),
             .None => s.active_vid,
         }
         s.verses = move vs
@@ -1553,19 +1553,19 @@ priv fn load_chapter_into(
         s.loaded_chapters = 1u32
 
         let int_p = if pack_is_mounted(s, "berean-interlinear") { s.int_db_path.clone() } else { "" }
-        s.chapter_tokens = graphe_core.load_chapter_tokens(int_p, s.verses)
+        s.chapter_tokens = sofer_core.load_chapter_tokens(int_p, s.verses)
         if has_parallel_pane(s) && !s.secondary_db_path.is_empty() {
-            s.secondary_verses = graphe_core.load_chapter(s.secondary_db_path, book_id, chapter) ?? []
-            s.secondary_tokens = graphe_core.load_chapter_tokens(int_p, s.secondary_verses)
+            s.secondary_verses = sofer_core.load_chapter(s.secondary_db_path, book_id, chapter) ?? []
+            s.secondary_tokens = sofer_core.load_chapter_tokens(int_p, s.secondary_verses)
             s.loaded_secondary_pack = s.secondary_pack_id.clone()
         } else {
             s.secondary_verses = []
-            s.secondary_tokens = Map.new<i64, Vec<graphe_core.InlineToken>>()
+            s.secondary_tokens = Map.new<i64, Vec<sofer_core.InlineToken>>()
             s.loaded_secondary_pack = ""
         }
-        s.highlights = graphe_core.load_chapter_highlights(s.user_db_path, s.pack_id, book_id, chapter) ?? Map.new<i64, str>()
-        s.chapter_bookmarks = graphe_core.load_chapter_bookmarks(s.user_db_path, book_id, chapter)
-        s.chapter_note_ids = graphe_core.load_chapter_note_ids(s.user_db_path, book_id, chapter)
+        s.highlights = sofer_core.load_chapter_highlights(s.user_db_path, s.pack_id, book_id, chapter) ?? Map.new<i64, str>()
+        s.chapter_bookmarks = sofer_core.load_chapter_bookmarks(s.user_db_path, book_id, chapter)
+        s.chapter_note_ids = sofer_core.load_chapter_note_ids(s.user_db_path, book_id, chapter)
         scroll_to_verse(mut s, book_id, chapter, anchor_verse)
         s.pane2_scroll_anchor_row = 0u64
         s.pane2_scroll_top_pt = 0.0
@@ -1588,14 +1588,14 @@ priv fn load_chapter_into(
 }
 
 priv fn step_chapter(mut s: AppState, delta: i32) needs { std.sys.Fs } {
-    let .Some(cur_book) = graphe_core.book_by_id(s.book_id) else { return }
+    let .Some(cur_book) = sofer_core.book_by_id(s.book_id) else { return }
     let anchor: Option<u32> = if s.layout is .Focus { .None } else { .Some(1u32) }
     if delta < 0i32 {
         if s.chapter > 1u32 {
             load_chapter_into(mut s, s.book_id, s.chapter - 1u32, anchor, anchor)
         } else if s.book_id > 1u32 {
             let prev_id = s.book_id - 1u32
-            if graphe_core.book_by_id(prev_id) is .Some(pb) {
+            if sofer_core.book_by_id(prev_id) is .Some(pb) {
                 load_chapter_into(mut s, prev_id, pb.chapters, anchor, anchor)
             }
         }
@@ -1614,7 +1614,7 @@ priv fn execute_jump_or_search(mut s: AppState, raw: str) needs { std.sys.Fs } {
     if q.is_empty() {
         return
     }
-    if graphe_core.parse_strongs_query(q) is .Some(sid) {
+    if sofer_core.parse_strongs_query(q) is .Some(sid) {
         s.word_occ_limit = 16i64
         s.word_study_usage_mode = true
         refresh_word_study(mut s, sid, "", 0u32)
@@ -1629,7 +1629,7 @@ priv fn execute_jump_or_search(mut s: AppState, raw: str) needs { std.sys.Fs } {
         persist_workspace(mut s)
         return
     }
-    match try graphe_core.parse_ref(q) {
+    match try sofer_core.parse_ref(q) {
         .Ok(parsed) => {
             let end_v: Option<u32> = if parsed.start_chapter == parsed.end_chapter {
                 parsed.end_verse
@@ -1645,7 +1645,7 @@ priv fn execute_jump_or_search(mut s: AppState, raw: str) needs { std.sys.Fs } {
             persist_workspace(mut s)
         },
         .Err(_) => {
-            let hits = graphe_core.search_pack(s.db_path, q, 80i64) ?? []
+            let hits = sofer_core.search_pack(s.db_path, q, 80i64) ?? []
             s.search_hits = move hits
             s.last_search = q.clone()
             if s.layout is .Focus { s.layout = .Inspector }
@@ -1688,14 +1688,14 @@ priv fn run_palette_action(mut s: AppState, move act: PaletteAction, mut cmds: u
             persist_workspace(mut s)
         },
         .OpenNote { verse_id } => {
-            let dec = graphe_core.decode_verse_id(verse_id)
+            let dec = sofer_core.decode_verse_id(verse_id)
             load_chapter_into(mut s, dec.book_id, dec.chapter, .Some(dec.verse), .Some(dec.verse))
             ensure_study_pane_open(mut s, .Notes)
             s.notes_sub_tab = .Editor
             persist_workspace(mut s)
         },
         .SearchText(q) => {
-            let hits = graphe_core.search_pack(s.db_path, q, 80i64) ?? []
+            let hits = sofer_core.search_pack(s.db_path, q, 80i64) ?? []
             s.search_hits = move hits
             s.last_search = q.clone()
             ensure_study_pane_open(mut s, .Search)
@@ -1710,7 +1710,7 @@ priv fn run_palette_action(mut s: AppState, move act: PaletteAction, mut cmds: u
             set_layout_preset(mut s, lay)
             if !(lay is .Focus) && s.active_verse is .None {
                 let tv = gutter_target_id(s)
-                let dec = graphe_core.decode_verse_id(tv)
+                let dec = sofer_core.decode_verse_id(tv)
                 s.active_verse = .Some(dec.verse)
                 s.range_end_verse = .Some(dec.verse)
                 s.active_vid = tv
@@ -1803,7 +1803,7 @@ priv fn run_palette_action(mut s: AppState, move act: PaletteAction, mut cmds: u
             ensure_study_pane_open(mut s, .Commentary)
             if s.active_verse is .None {
                 let tv = gutter_target_id(s)
-                let dec = graphe_core.decode_verse_id(tv)
+                let dec = sofer_core.decode_verse_id(tv)
                 s.active_verse = .Some(dec.verse)
                 s.range_end_verse = .Some(dec.verse)
                 s.active_vid = tv
@@ -1816,7 +1816,7 @@ priv fn run_palette_action(mut s: AppState, move act: PaletteAction, mut cmds: u
         .ToggleBookmark => {
             let vid = gutter_target_id(s)
             let vref = format_vid_ref(vid)
-            let added = graphe_core.toggle_verse_bookmark(s.user_db_path, vid, vref) ?? false
+            let added = sofer_core.toggle_verse_bookmark(s.user_db_path, vid, vref) ?? false
             if added {
                 s.chapter_bookmarks.insert(vid, true)
             } else {
@@ -1914,11 +1914,11 @@ priv fn copy_pack_folder(src_dir: str, dst_root: str) -> Result<str, str> needs 
     }
 }
 
-priv fn discover_all_packs(resources_dir: str, user_packs_dir: str) -> Vec<graphe_core.PackEntry> needs { std.sys.Fs } {
+priv fn discover_all_packs(resources_dir: str, user_packs_dir: str) -> Vec<sofer_core.PackEntry> needs { std.sys.Fs } {
     if !user_packs_dir.is_empty() && user_packs_dir != resources_dir {
-        graphe_core.discover_packs_in_dirs([user_packs_dir.clone(), resources_dir.clone()])
+        sofer_core.discover_packs_in_dirs([user_packs_dir.clone(), resources_dir.clone()])
     } else {
-        graphe_core.discover_packs(resources_dir)
+        sofer_core.discover_packs(resources_dir)
     }
 }
 
@@ -2002,8 +2002,9 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         pad: ui.Insets.xy(8.0, 0.0),
     })
     let mark_st = v.style(ui.Style {
+        direction: ui.Direction.RightToLeft,
         color: .Some(p.rubric),
-        font: serif_display_font(16.5, 0.0),
+        font: hebrew_display_font(18.0, 0.0),
     })
     let sep_st = v.style(ui.Style {
         color: .Some(p.muted),
@@ -2112,11 +2113,11 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                 ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, gap: 10.0, align: .Center, style: chrome_st },
                 [ui.GridTrack.Fr { n: 1.0 }, ui.GridTrack.Fixed { pt: 256.0 }, ui.GridTrack.Fr { n: 1.0 }],
             ) { mut v =>
-                // Left: Γ [Sidebar] · [John 1 ▾] [BSB] [● A]
+                // Left: ס [Sidebar] · [John 1 ▾] [BSB] [● A]
                 v.row("chrome_left", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, justify: .Start }) { mut v =>
                     v.row("app_mark_btn", ui.Box { w: .Hug, h: .Hug, align: .Center, style: crumb_btn_st }) { mut v =>
                         v.on_click(Msg.SetLayout(.Focus))
-                        v.text("app_mark", "Γ", mark_st)
+                        v.text("app_mark", "ס", mark_st)
                     }
                     attach_tooltip(mut v, "Focus")
                     v.row("sb_tog_btn", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center, style: crumb_btn_st }) { mut v =>
@@ -2213,11 +2214,11 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
             }
         } else {
             v.row("chrome_bar", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, gap: 10.0, align: .Center, justify: .SpaceBetween, style: chrome_st }) { mut v =>
-            // Left: Γ [Sidebar] · [John 1 ▾] [BSB] [● A]
+            // Left: ס [Sidebar] · [John 1 ▾] [BSB] [● A]
             v.row("chrome_left", ui.Box { w: .Hug, h: .Fill, gap: 6.0, align: .Center }) { mut v =>
                 v.row("app_mark_btn", ui.Box { w: .Hug, h: .Hug, align: .Center, style: crumb_btn_st }) { mut v =>
                     v.on_click(Msg.SetLayout(.Focus))
-                    v.text("app_mark", "Γ", mark_st)
+                    v.text("app_mark", "ס", mark_st)
                 }
                 attach_tooltip(mut v, "Focus")
                 v.row("sb_tog_btn", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center, style: crumb_btn_st }) { mut v =>
@@ -2717,8 +2718,8 @@ priv fn render_token_line(
     mut v: ui.View<Msg>,
     key_prefix: str,
     pane_id: u32,
-    verse: graphe_core.Verse,
-    tokens: Vec<graphe_core.InlineToken>,
+    verse: sofer_core.Verse,
+    tokens: Vec<sofer_core.InlineToken>,
     start: u64,
     end: u64,
     line_no: u64,
@@ -2767,8 +2768,8 @@ priv fn draw_inline_verse_words(
     mut v: ui.View<Msg>,
     key_prefix: str,
     pane_id: u32,
-    verse: graphe_core.Verse,
-    tokens: Vec<graphe_core.InlineToken>,
+    verse: sofer_core.Verse,
+    tokens: Vec<sofer_core.InlineToken>,
     avail_w: f32,
     prose_f: ui.Font,
     word_box_plain: ui.StyleId,
@@ -2834,8 +2835,8 @@ priv fn draw_floated_verse1(
     s: AppState,
     p: Palette,
     pane_id: u32,
-    verse: graphe_core.Verse,
-    raw_tokens: Vec<graphe_core.InlineToken>,
+    verse: sofer_core.Verse,
+    raw_tokens: Vec<sofer_core.InlineToken>,
     col_w: f32,
     line_h: f32,
     prose_f: ui.Font,
@@ -2846,14 +2847,14 @@ priv fn draw_floated_verse1(
     active_verse: bool,
     active_strongs: str,
 ) -> u64 {
-    let tokens: Vec<graphe_core.InlineToken> = if !raw_tokens.is_empty() {
+    let tokens: Vec<sofer_core.InlineToken> = if !raw_tokens.is_empty() {
         raw_tokens
     } else {
-        let fallback: Vec<graphe_core.InlineToken> = []
+        let fallback: Vec<sofer_core.InlineToken> = []
         for piece in verse.text.split(" ") {
             let tw = piece.trim()
             if !tw.is_empty() {
-                fallback.push(graphe_core.InlineToken { text: move tw, strongs: "" })
+                fallback.push(sofer_core.InlineToken { text: move tw, strongs: "" })
             }
         }
         fallback
@@ -3275,12 +3276,12 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, pane_id: u32, pane_rect: Tile
                                     }
                                     v.col("ch_hdr_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets { left: hdr_pad_l, top: 0.0, right: 0.0, bottom: 0.0 } }) { mut v =>
                                         if is_new_book && !(s.layout is .Workbench) {
-                                            let vb_name = match graphe_core.book_by_id(verse.book_id) {
+                                            let vb_name = match sofer_core.book_by_id(verse.book_id) {
                                                 .Some(b) => b.name,
                                                 .None => "Scripture",
                                             }
                                             if !(s.theme is .Blood) {
-                                                let vb_eyebrow = match graphe_core.book_by_id(verse.book_id) {
+                                                let vb_eyebrow = match sofer_core.book_by_id(verse.book_id) {
                                                     .Some(b) => if b.is_nt { "NEW TESTAMENT · ${s.pack_short}" } else { "OLD TESTAMENT · ${s.pack_short}" },
                                                     .None => s.pack_short.clone(),
                                                 }
@@ -3348,7 +3349,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, pane_id: u32, pane_rect: Tile
                                                     v.text_box("vt_${verse.verse_id}", "[Omitted in critical text]", ui.Sizing.Fill, ui.Sizing.Hug, omitted_st)
                                                 }
                                             } else {
-                                                let empty_toks: Vec<graphe_core.InlineToken> = []
+                                                let empty_toks: Vec<sofer_core.InlineToken> = []
                                                 let v1_toks = if s.inline_word_clicks && (near_vis || anchored) {
                                                     s.chapter_tokens.lookup(verse.verse_id) ?? empty_toks
                                                 } else {
@@ -4180,7 +4181,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             if !(lay is .Focus) {
                 if s.active_verse is .None {
                     let tv = gutter_target_id(s)
-                    let dec = graphe_core.decode_verse_id(tv)
+                    let dec = sofer_core.decode_verse_id(tv)
                     s.active_verse = .Some(dec.verse)
                     s.range_end_verse = .Some(dec.verse)
                     s.active_vid = tv
@@ -4202,7 +4203,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                 set_layout_preset(mut s, .Inspector)
                 if s.active_verse is .None {
                     let tv = gutter_target_id(s)
-                    let dec = graphe_core.decode_verse_id(tv)
+                    let dec = sofer_core.decode_verse_id(tv)
                     s.active_verse = .Some(dec.verse)
                     s.range_end_verse = .Some(dec.verse)
                     s.active_vid = tv
@@ -4225,7 +4226,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                 set_layout_preset(mut s, .Workbench)
                 if s.active_verse is .None {
                     let tv = gutter_target_id(s)
-                    let dec = graphe_core.decode_verse_id(tv)
+                    let dec = sofer_core.decode_verse_id(tv)
                     s.active_verse = .Some(dec.verse)
                     s.range_end_verse = .Some(dec.verse)
                     s.active_vid = tv
@@ -4272,7 +4273,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             sync_layout_from_panes(mut s)
             if !(s.layout is .Focus) && s.active_verse is .None {
                 let tv = gutter_target_id(s)
-                let dec = graphe_core.decode_verse_id(tv)
+                let dec = sofer_core.decode_verse_id(tv)
                 s.active_verse = .Some(dec.verse)
                 s.range_end_verse = .Some(dec.verse)
                 s.active_vid = tv
@@ -4325,8 +4326,8 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             if nm.is_empty() {
                 s.toast = "Enter a workspace name"
             } else {
-                let wid = graphe_core.slugify_workspace_id(nm)
-                let ws = graphe_core.SavedWorkspace {
+                let wid = sofer_core.slugify_workspace_id(nm)
+                let ws = sofer_core.SavedWorkspace {
                     id: wid.clone(),
                     name: nm.clone(),
                     builtin: false,
@@ -4349,8 +4350,8 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                     layout_tree: tile_serialize(s.tiles),
                 }
                 try {
-                    graphe_core.save_custom_workspace(s.user_db_path, ws)?
-                    s.custom_workspaces = graphe_core.list_saved_workspaces(s.user_db_path)
+                    sofer_core.save_custom_workspace(s.user_db_path, ws)?
+                    s.custom_workspaces = sofer_core.list_saved_workspaces(s.user_db_path)
                     s.active_workspace = wid
                     s.ws_save_name = ""
                     s.toast = "Saved workspace: ${nm}"
@@ -4362,8 +4363,8 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         },
         .DeleteCustomWorkspace(wid) => {
             try {
-                graphe_core.delete_custom_workspace(s.user_db_path, wid)?
-                s.custom_workspaces = graphe_core.list_saved_workspaces(s.user_db_path)
+                sofer_core.delete_custom_workspace(s.user_db_path, wid)?
+                s.custom_workspaces = sofer_core.list_saved_workspaces(s.user_db_path)
                 if s.active_workspace == wid { s.active_workspace = "custom" }
                 if s.startup_workspace == wid { s.startup_workspace = "last" }
                 s.toast = "Workspace deleted"
@@ -4459,7 +4460,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                 sync_legacy_from_tiles(mut s)
                 if s.active_verse is .None {
                     let tv = gutter_target_id(s)
-                    let dec = graphe_core.decode_verse_id(tv)
+                    let dec = sofer_core.decode_verse_id(tv)
                     s.active_verse = .Some(dec.verse)
                     s.range_end_verse = .Some(dec.verse)
                     s.active_vid = tv
@@ -4644,8 +4645,8 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         },
         .ExportNotesMarkdown => {
             let data_dir = std.path.parent_in(std.path.host_flavor(), s.user_db_path) ?? "."
-            let out_path = std.path.join(data_dir, "graphe-notes-export.md")
-            match try graphe_core.export_study_markdown(graphe_core.StudyExportSpec {
+            let out_path = std.path.join(data_dir, "sofer-notes-export.md")
+            match try sofer_core.export_study_markdown(sofer_core.StudyExportSpec {
                 user_db_path: s.user_db_path.clone(),
                 bible_db_path: s.db_path.clone(),
                 pack_id: s.primary_pack_id.clone(),
@@ -4658,7 +4659,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         .BackupUserDb => {
             let data_dir = std.path.parent_in(std.path.host_flavor(), s.user_db_path) ?? "."
             let out_path = std.path.join(data_dir, "notes-backup.db")
-            match try graphe_core.backup_user_db(s.user_db_path, out_path) {
+            match try sofer_core.backup_user_db(s.user_db_path, out_path) {
                 .Ok(_) => s.toast = "Backed up notes.db to ${out_path}",
                 .Err(e) => s.toast = "Backup error: ${e}",
             }
@@ -4683,7 +4684,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                             sync_legacy_from_tiles(mut s)
                             if s.active_verse is .None {
                                 let tv = gutter_target_id(s)
-                                let dec = graphe_core.decode_verse_id(tv)
+                                let dec = sofer_core.decode_verse_id(tv)
                                 s.active_verse = .Some(dec.verse)
                                 s.range_end_verse = .Some(dec.verse)
                                 s.active_vid = tv
@@ -5027,7 +5028,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         .SetPrefsTab(tab) => s.prefs_tab = tab,
         .ToggleCapabilityTab(tok) => {
             let order: Vec<str> = ["greek", "xrefs", "parallel", "comm", "topics", "notes", "search"]
-            let next_csv = graphe_core.csv_toggle_token(s.enabled_tabs, tok, order)
+            let next_csv = sofer_core.csv_toggle_token(s.enabled_tabs, tok, order)
             if next_csv == s.enabled_tabs {
                 s.toast = "Keep at least one tab enabled"
             } else {
@@ -5091,7 +5092,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             persist_workspace(mut s)
         },
         .MovePackPriority { kind, pack_id, delta } => {
-            let next_csv = graphe_core.move_pack_priority(s.packs, kind, pack_id, delta)
+            let next_csv = sofer_core.move_pack_priority(s.packs, kind, pack_id, delta)
             if kind == "bible" {
                 s.bible_priority = move next_csv
             } else if kind == "commentary" {
@@ -5135,7 +5136,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             persist_workspace(mut s)
         },
         .ResetAllPrefs => {
-            let d = graphe_core.default_workspace_prefs()
+            let d = sofer_core.default_workspace_prefs()
             s.theme = .Obsidian
             set_layout_preset(mut s, .Focus)
             s.split_2_pct = d.split_2_pct
@@ -5184,7 +5185,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             } else {
                 s.ctx_pane_id = s.tiles.focused_pane
             }
-            let dec = graphe_core.decode_verse_id(verse_id)
+            let dec = sofer_core.decode_verse_id(verse_id)
             let changed = s.active_vid != verse_id
             s.book_id = dec.book_id
             s.chapter = dec.chapter
@@ -5230,7 +5231,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             let vref = format_vid_ref(vid)
             s.overlay = .None
             try {
-                graphe_core.set_verse_highlight(s.user_db_path, s.pack_id, vid, color)?
+                sofer_core.set_verse_highlight(s.user_db_path, s.pack_id, vid, color)?
                 if color.is_empty() {
                     let _ = s.highlights.remove(vid)
                 } else {
@@ -5245,12 +5246,12 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         },
         .CtxCopyVerse => {
             let vid = if s.ctx_verse_id > 0i64 { s.ctx_verse_id } else { gutter_target_id(s) }
-            let dec = graphe_core.decode_verse_id(vid)
+            let dec = sofer_core.decode_verse_id(vid)
             let vref = format_vid_ref(vid)
             let txt = verse_text_by_id(s, vid)
             s.overlay = .None
             if !txt.is_empty() {
-                s.pending_clipboard = graphe_core.format_copied_verse(graphe_core.CopyVerseSpec {
+                s.pending_clipboard = sofer_core.format_copied_verse(sofer_core.CopyVerseSpec {
                     ref_label: vref.clone(),
                     pack_short: s.pack_short.clone(),
                     verse_num: dec.verse,
@@ -5264,7 +5265,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         },
         .CtxOpenNote => {
             let vid = if s.ctx_verse_id > 0i64 { s.ctx_verse_id } else { gutter_target_id(s) }
-            let dec = graphe_core.decode_verse_id(vid)
+            let dec = sofer_core.decode_verse_id(vid)
             s.overlay = .None
             s.zen_mode = false
             ensure_study_pane_open(mut s, .Notes)
@@ -5285,7 +5286,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             let vref = format_vid_ref(vid)
             s.overlay = .None
             try {
-                let added = graphe_core.toggle_verse_bookmark(s.user_db_path, vid, vref)?
+                let added = sofer_core.toggle_verse_bookmark(s.user_db_path, vid, vref)?
                 if added {
                     s.chapter_bookmarks.insert(vid, true)
                 } else {
@@ -5627,7 +5628,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             if s.overlay is .AaPopover || s.overlay is .TransPopover || s.overlay is .LinkPopover { s.overlay = .None }
             s.pane1_menu_open = false
             s.pane2_menu_open = false
-            let dec = graphe_core.decode_verse_id(vid)
+            let dec = sofer_core.decode_verse_id(vid)
             s.book_id = dec.book_id
             s.chapter = dec.chapter
             s.picker_book_id = dec.book_id
@@ -5648,7 +5649,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             if s.overlay is .AaPopover || s.overlay is .TransPopover || s.overlay is .LinkPopover { s.overlay = .None }
             s.pane1_menu_open = false
             s.pane2_menu_open = false
-            let dec = graphe_core.decode_verse_id(verse_id)
+            let dec = sofer_core.decode_verse_id(verse_id)
             let verse_changed = s.active_vid != verse_id
             s.book_id = dec.book_id
             s.chapter = dec.chapter
@@ -5687,14 +5688,14 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         },
         .SetHighlight(color) => {
             let vid = gutter_target_id(s)
-            let dec = graphe_core.decode_verse_id(vid)
+            let dec = sofer_core.decode_verse_id(vid)
             let vref = format_vid_ref(vid)
             s.active_verse = .Some(dec.verse)
             s.range_end_verse = .Some(dec.verse)
             s.active_vid = vid
             s.range_end_vid = vid
             try {
-                graphe_core.set_verse_highlight(s.user_db_path, s.pack_id, vid, color)?
+                sofer_core.set_verse_highlight(s.user_db_path, s.pack_id, vid, color)?
                 if color.is_empty() {
                     let _ = s.highlights.remove(vid)
                 } else {
@@ -5709,14 +5710,14 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         },
         .ToggleBookmarkActive => {
             let vid = gutter_target_id(s)
-            let dec = graphe_core.decode_verse_id(vid)
+            let dec = sofer_core.decode_verse_id(vid)
             let vref = format_vid_ref(vid)
             s.active_verse = .Some(dec.verse)
             s.range_end_verse = .Some(dec.verse)
             s.active_vid = vid
             s.range_end_vid = vid
             try {
-                let added = graphe_core.toggle_verse_bookmark(s.user_db_path, vid, vref)?
+                let added = sofer_core.toggle_verse_bookmark(s.user_db_path, vid, vref)?
                 if added {
                     s.chapter_bookmarks.insert(vid, true)
                 } else {
@@ -5730,11 +5731,11 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         },
         .CopyActiveVerse => {
             let vid = gutter_target_id(s)
-            let dec = graphe_core.decode_verse_id(vid)
+            let dec = sofer_core.decode_verse_id(vid)
             let vref = format_vid_ref(vid)
             let txt = verse_text_by_id(s, vid)
             if !txt.is_empty() {
-                s.pending_clipboard = graphe_core.format_copied_verse(graphe_core.CopyVerseSpec {
+                s.pending_clipboard = sofer_core.format_copied_verse(sofer_core.CopyVerseSpec {
                     ref_label: vref.clone(),
                     pack_short: s.pack_short.clone(),
                     verse_num: dec.verse,
@@ -5748,7 +5749,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         },
         .FocusNoteEditor => {
             let vid = gutter_target_id(s)
-            let dec = graphe_core.decode_verse_id(vid)
+            let dec = sofer_core.decode_verse_id(vid)
             let changed = s.active_vid != vid
             ensure_study_pane_open(mut s, .Notes)
             s.notes_sub_tab = .Editor
@@ -5800,7 +5801,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             s.active_dict_entry = .None
             let q = s.dict_query.trim()
             if q.len() >= 2u64 {
-                s.dict_hits = graphe_core.search_dictionaries(s.packs, s.dict_pack_filter, q, 28i64)
+                s.dict_hits = sofer_core.search_dictionaries(s.packs, s.dict_pack_filter, q, 28i64)
             } else {
                 s.dict_hits = []
             }
@@ -5809,10 +5810,10 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             s.dict_pack_filter = move pid
             let q = s.dict_query.trim()
             if q.len() >= 2u64 {
-                s.dict_hits = graphe_core.search_dictionaries(s.packs, s.dict_pack_filter, q, 28i64)
+                s.dict_hits = sofer_core.search_dictionaries(s.packs, s.dict_pack_filter, q, 28i64)
             }
             let vid = active_verse_id(s)
-            s.dict_verse_hits = graphe_core.load_verse_dictionary_hits(s.packs, s.dict_pack_filter, vid, 24i64)
+            s.dict_verse_hits = sofer_core.load_verse_dictionary_hits(s.packs, s.dict_pack_filter, vid, 24i64)
             s.loaded_dict_vid = vid
         },
         .OpenDictEntry { pack_id, entry_id } => {
@@ -5824,7 +5825,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         .DictQuickQuery(q) => {
             s.dict_query = q.clone()
             s.active_dict_entry = .None
-            s.dict_hits = graphe_core.search_dictionaries(s.packs, s.dict_pack_filter, q, 28i64)
+            s.dict_hits = sofer_core.search_dictionaries(s.packs, s.dict_pack_filter, q, 28i64)
             if !s.dict_hits.is_empty() {
                 let first_pid = s.dict_hits[0u64].pack_id.clone()
                 let first_eid = s.dict_hits[0u64].entry_id
@@ -5832,7 +5833,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             }
         },
         .JumpVerseId(vid) => {
-            let dec = graphe_core.decode_verse_id(vid)
+            let dec = sofer_core.decode_verse_id(vid)
             load_chapter_into(mut s, dec.book_id, dec.chapter, .Some(dec.verse), .Some(dec.verse))
             persist_workspace(mut s)
         },
@@ -5915,13 +5916,13 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         },
         .SaveNote => {
             let vid = active_verse_id(s)
-            let dec = graphe_core.decode_verse_id(vid)
+            let dec = sofer_core.decode_verse_id(vid)
             let end_v = std.num.max(dec.verse, s.note_end_verse)
-            let end_vid = graphe_core.encode_verse_id(dec.book_id, dec.chapter, end_v)
+            let end_vid = sofer_core.encode_verse_id(dec.book_id, dec.chapter, end_v)
             let deleting = s.note_title.trim().is_empty() && s.note_body.trim().is_empty()
             try {
-                graphe_core.save_verse_note_range(s.user_db_path, vid, end_vid, s.note_title, s.note_body)?
-                s.recent_notes = graphe_core.list_recent_notes(s.user_db_path, 15i64) ?? []
+                sofer_core.save_verse_note_range(s.user_db_path, vid, end_vid, s.note_title, s.note_body)?
+                s.recent_notes = sofer_core.list_recent_notes(s.user_db_path, 15i64) ?? []
                 if deleting {
                     let _ = s.chapter_note_ids.remove(vid)
                 } else {
@@ -5934,14 +5935,14 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         },
         .DeleteNote => {
             let vid = active_verse_id(s)
-            let dec = graphe_core.decode_verse_id(vid)
+            let dec = sofer_core.decode_verse_id(vid)
             try {
-                graphe_core.save_verse_note_range(s.user_db_path, vid, vid, "", "")?
+                sofer_core.save_verse_note_range(s.user_db_path, vid, vid, "", "")?
                 s.note_title = ""
                 s.note_body = ""
                 s.note_caret = 0u64
                 s.note_end_verse = dec.verse
-                s.recent_notes = graphe_core.list_recent_notes(s.user_db_path, 15i64) ?? []
+                s.recent_notes = sofer_core.list_recent_notes(s.user_db_path, 15i64) ?? []
                 let _ = s.chapter_note_ids.remove(vid)
                 s.toast = "Note deleted"
             } catch {
@@ -5949,7 +5950,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             }
         },
         .OpenNote { verse_id } => {
-            let dec = graphe_core.decode_verse_id(verse_id)
+            let dec = sofer_core.decode_verse_id(verse_id)
             load_chapter_into(mut s, dec.book_id, dec.chapter, .Some(dec.verse), .Some(dec.verse))
             if s.layout is .Focus { s.layout = .Inspector }
             s.inspector_tab = .Notes
@@ -5965,16 +5966,16 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             s.palette_sel = 0u64
             let q = s.palette_query.trim()
             if q.len() >= 2u64 {
-                s.palette_hits = graphe_core.search_pack(s.db_path, q, 6i64) ?? []
-                s.palette_note_hits = graphe_core.search_notes(s.user_db_path, q, 4i64)
-                s.palette_dict_hits = graphe_core.search_dictionaries(s.packs, "all", q, 5i64)
+                s.palette_hits = sofer_core.search_pack(s.db_path, q, 6i64) ?? []
+                s.palette_note_hits = sofer_core.search_notes(s.user_db_path, q, 4i64)
+                s.palette_dict_hits = sofer_core.search_dictionaries(s.packs, "all", q, 5i64)
             } else {
                 s.palette_hits = []
                 s.palette_note_hits = []
                 s.palette_dict_hits = []
             }
             if q.len() >= 3u64 && pack_is_mounted(s, "stepbible-lexicon") {
-                s.palette_lex_hits = graphe_core.search_lexicon_translit(s.lex_db_path, q, 4i64)
+                s.palette_lex_hits = sofer_core.search_lexicon_translit(s.lex_db_path, q, 4i64)
             } else {
                 s.palette_lex_hits = []
             }
@@ -6056,7 +6057,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             }
         },
         .PickerMoveChapter(delta) => {
-            let max_ch = match graphe_core.book_by_id(s.picker_book_id) {
+            let max_ch = match sofer_core.book_by_id(s.picker_book_id) {
                 .Some(b) => b.chapters,
                 .None => 1u32,
             }
@@ -6064,7 +6065,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             s.picker_chapter_sel = next.to_u32()
         },
         .PickerSubmit => {
-            let max_ch = match graphe_core.book_by_id(s.picker_book_id) {
+            let max_ch = match sofer_core.book_by_id(s.picker_book_id) {
                 .Some(b) => b.chapters,
                 .None => 1u32,
             }
@@ -6276,7 +6277,7 @@ priv fn dir_has_resources(dir: str) -> bool needs { std.sys.Fs } {
     if std.sys.Fs.exists(std.path.join(dir, "fonts")) ?? false { return true }
     if std.sys.Fs.exists(std.path.join(std.path.join(dir, "bsb"), "pack.db")) ?? false { return true }
     if std.sys.Fs.exists(std.path.join(dir, "README.md")) ?? false { return true }
-    let packs = graphe_core.discover_packs(dir)
+    let packs = sofer_core.discover_packs(dir)
     !packs.is_empty()
 }
 
@@ -6299,7 +6300,7 @@ priv fn resolve_resources_dir(cli_override: str, exe_dir: str) -> str needs { st
         return "../resources"
     }
     if !exe_dir.is_empty() && !std.os.windows() {
-        let shared = std.path.join(exe_dir, "../share/graphe/resources")
+        let shared = std.path.join(exe_dir, "../share/sofer/resources")
         if dir_has_resources(shared) { return shared }
     }
     if !exe_dir.is_empty() {
@@ -6312,27 +6313,27 @@ priv fn resolve_resources_dir(cli_override: str, exe_dir: str) -> str needs { st
 priv fn os_user_data_dir() -> str needs { std.sys.Env } {
     if std.os.windows() {
         if std.sys.Env.var_non_empty("APPDATA") is .Some(ad) {
-            return std.path.join(ad, "Graphe")
+            return std.path.join(ad, "Sofer")
         }
         if std.sys.Env.var_non_empty("LOCALAPPDATA") is .Some(lad) {
-            return std.path.join(lad, "Graphe")
+            return std.path.join(lad, "Sofer")
         }
         if std.sys.Env.var_non_empty("USERPROFILE") is .Some(up) {
-            return std.path.join(up, ".graphe")
+            return std.path.join(up, ".sofer")
         }
         return "user"
     }
     if std.os.macos() {
         if std.sys.Env.var_non_empty("HOME") is .Some(home) {
-            return std.path.join(home, "Library/Application Support/Graphe")
+            return std.path.join(home, "Library/Application Support/Sofer")
         }
         return "user"
     }
     if std.sys.Env.var_non_empty("XDG_DATA_HOME") is .Some(xdg) {
-        return std.path.join(xdg, "graphe")
+        return std.path.join(xdg, "sofer")
     }
     if std.sys.Env.var_non_empty("HOME") is .Some(home) {
-        return std.path.join(home, ".local/share/graphe")
+        return std.path.join(home, ".local/share/sofer")
     }
     "user"
 }
@@ -6349,7 +6350,7 @@ priv fn resolve_data_dirs(cli_data_dir: str, res_dir: str, exe_dir: str) -> (str
         return ("../user/notes.db", res_dir.clone())
     }
     if !exe_dir.is_empty() {
-        let port_marker = std.path.join(exe_dir, "graphe.portable")
+        let port_marker = std.path.join(exe_dir, "sofer.portable")
         let exe_user = std.path.join(exe_dir, "user")
         if (std.sys.Fs.exists(port_marker) ?? false) || (std.sys.Fs.exists(exe_user) ?? false) {
             return (std.path.join(exe_user, "notes.db"), res_dir.clone())
@@ -6359,7 +6360,7 @@ priv fn resolve_data_dirs(cli_data_dir: str, res_dir: str, exe_dir: str) -> (str
     (std.path.join(data_root, "notes.db"), std.path.join(data_root, "packs"))
 }
 
-priv fn find_pack_db(packs: Vec<graphe_core.PackEntry>, id: str, fallback: str) -> str {
+priv fn find_pack_db(packs: Vec<sofer_core.PackEntry>, id: str, fallback: str) -> str {
     for pk in packs {
         if pk.id == id {
             return pk.db_path.clone()
@@ -6388,7 +6389,7 @@ pub fn main() -> u8 {
         let exe_dir = resolve_exe_dir(args)
         let res_dir = resolve_resources_dir(cli_res_dir, exe_dir)
         let (user_db_path, user_packs_dir) = resolve_data_dirs(cli_data_dir, res_dir, exe_dir)
-        let prefs = graphe_core.load_workspace_prefs(user_db_path)
+        let prefs = sofer_core.load_workspace_prefs(user_db_path)
 
         let packs = discover_all_packs(res_dir, user_packs_dir)
         // Restore persisted unmount toggles
@@ -6421,7 +6422,7 @@ pub fn main() -> u8 {
             .Workbench
         }
         let init_active_v: Option<u32> = if prefs.active_verse > 0u32 { .Some(prefs.active_verse) } else { .None }
-        let saved_ws_list = graphe_core.list_saved_workspaces(user_db_path)
+        let saved_ws_list = sofer_core.list_saved_workspaces(user_db_path)
 
         let state = AppState {
             resources_dir: res_dir.clone(),
@@ -6464,9 +6465,9 @@ pub fn main() -> u8 {
             link_inspector_scroll: prefs.link_inspector_scroll,
             inspector_verse_id: 0i64,
             verses: [],
-            chapter_tokens: Map.new<i64, Vec<graphe_core.InlineToken>>(),
+            chapter_tokens: Map.new<i64, Vec<sofer_core.InlineToken>>(),
             secondary_verses: [],
-            secondary_tokens: Map.new<i64, Vec<graphe_core.InlineToken>>(),
+            secondary_tokens: Map.new<i64, Vec<sofer_core.InlineToken>>(),
             pane1_menu_open: false,
             pane2_menu_open: false,
             highlights: Map.new<i64, str>(),
@@ -6638,7 +6639,7 @@ pub fn main() -> u8 {
                 i = i + 1u64
             } else if args[i] == "--context-menu" {
                 state.ctx_pane_id = state.tiles.focused_pane
-                state.ctx_verse_id = graphe_core.encode_verse_id(state.book_id, state.chapter, state.active_verse ?? 1u32)
+                state.ctx_verse_id = sofer_core.encode_verse_id(state.book_id, state.chapter, state.active_verse ?? 1u32)
                 state.ctx_strongs = "G3056"
                 state.ctx_word_text = "Word"
                 state.ctx_x = 340.0
@@ -6651,7 +6652,7 @@ pub fn main() -> u8 {
         }
 
         if !cli_jump.is_empty() {
-            match try graphe_core.parse_ref(cli_jump) {
+            match try sofer_core.parse_ref(cli_jump) {
                 .Ok(parsed) => {
                     let end_v: Option<u32> = if parsed.start_chapter == parsed.end_chapter {
                         parsed.end_verse
@@ -6689,7 +6690,7 @@ pub fn main() -> u8 {
 
         while r.next(
             mut state,
-            { _s, mut sh => sh.window(ui.app.MAIN, "Graphe", 1320.0, 840.0) },
+            { _s, mut sh => sh.window(ui.app.MAIN, "Sofer", 1320.0, 840.0) },
             draw,
             { mut s, move msg, mut cmds => on(mut s, move msg, mut cmds) },
         ) {
@@ -6720,10 +6721,10 @@ priv fn test_on(mut st: AppState, move msg: Msg, move cmds: ui.Cmds<Msg>) -> ui.
 
 test "live Scene verifies Wheel scroll, keyboard scroll, and Ctrl+K shortcut" {
     provide { std.sys.Host } {
-        let tmp = std.r#test.TempDir.with_prefix("graphe-ui-")?
+        let tmp = std.r#test.TempDir.with_prefix("sofer-ui-")?
         defer { let _ = try tmp.close() }
         let user_db = tmp.join("notes.db")?
-        let packs = graphe_core.discover_packs("resources")
+        let packs = sofer_core.discover_packs("resources")
         let s = AppState {
             resources_dir: "resources",
             user_packs_dir: "resources",
@@ -6765,9 +6766,9 @@ test "live Scene verifies Wheel scroll, keyboard scroll, and Ctrl+K shortcut" {
             link_inspector_scroll: true,
             inspector_verse_id: 0i64,
             verses: [],
-            chapter_tokens: Map.new<i64, Vec<graphe_core.InlineToken>>(),
+            chapter_tokens: Map.new<i64, Vec<sofer_core.InlineToken>>(),
             secondary_verses: [],
-            secondary_tokens: Map.new<i64, Vec<graphe_core.InlineToken>>(),
+            secondary_tokens: Map.new<i64, Vec<sofer_core.InlineToken>>(),
             pane1_menu_open: false,
             pane2_menu_open: false,
             highlights: Map.new<i64, str>(),
@@ -6866,7 +6867,7 @@ test "live Scene verifies Wheel scroll, keyboard scroll, and Ctrl+K shortcut" {
 }
 
 priv fn make_test_state(user_db: str) -> AppState needs { std.sys.Fs } {
-    let packs = graphe_core.discover_packs("resources")
+    let packs = sofer_core.discover_packs("resources")
     let s = AppState {
         resources_dir: "resources",
         user_packs_dir: "resources",
@@ -6908,9 +6909,9 @@ priv fn make_test_state(user_db: str) -> AppState needs { std.sys.Fs } {
         link_inspector_scroll: true,
         inspector_verse_id: 0i64,
         verses: [],
-        chapter_tokens: Map.new<i64, Vec<graphe_core.InlineToken>>(),
+        chapter_tokens: Map.new<i64, Vec<sofer_core.InlineToken>>(),
         secondary_verses: [],
-        secondary_tokens: Map.new<i64, Vec<graphe_core.InlineToken>>(),
+        secondary_tokens: Map.new<i64, Vec<sofer_core.InlineToken>>(),
         pane1_menu_open: false,
         pane2_menu_open: false,
         highlights: Map.new<i64, str>(),
@@ -6973,7 +6974,7 @@ priv fn make_test_state(user_db: str) -> AppState needs { std.sys.Fs } {
 
 test "audit UI regressions: modal click bubbling, slash in import, note editor keys, book picker rom 8, chrome clicks" {
     provide { std.sys.Host } {
-        let tmp = std.r#test.TempDir.with_prefix("graphe-audit-ui-")?
+        let tmp = std.r#test.TempDir.with_prefix("sofer-audit-ui-")?
         defer { let _ = try tmp.close() }
         let user_db = tmp.join("notes.db")?
         let s = make_test_state(user_db)
@@ -7150,7 +7151,7 @@ test "audit UI regressions: modal click bubbling, slash in import, note editor k
         assert s.overlay is .None
         on(mut s, Msg.SetSecondaryPack("kjv"), mut c_ws)
         assert !s.pane2_menu_open
-        let j1_vid = graphe_core.encode_verse_id(43u32, 1u32, 1u32)
+        let j1_vid = sofer_core.encode_verse_id(43u32, 1u32, 1u32)
         let p2_has_logos = false
         if s.secondary_tokens.lookup(j1_vid) is .Some(p2toks) {
             for tk in p2toks {
@@ -7192,7 +7193,7 @@ test "audit UI regressions: modal click bubbling, slash in import, note editor k
         assert s.scrolled_verse > 8u32
         let expected_bm_v = s.scrolled_verse
         on(mut s, Msg.ToggleBookmarkActive, mut c_ws)
-        let expected_bm_vid = graphe_core.encode_verse_id(43u32, 1u32, expected_bm_v)
+        let expected_bm_vid = sofer_core.encode_verse_id(43u32, 1u32, expected_bm_v)
         assert s.chapter_bookmarks.lookup(expected_bm_vid) ?? false
         on(mut s, Msg.OpenSavedHub, mut c_ws)
         assert s.layout is .Inspector
@@ -7227,7 +7228,7 @@ test "audit UI regressions: modal click bubbling, slash in import, note editor k
         on(mut s, Msg.SetLayout(.Inspector), mut c_ws)
         on(mut s, Msg.SetInspectorTab(.Greek), mut c_ws)
         load_chapter_into(mut s, 43u32, 1u32, .Some(1u32), .Some(1u32))
-        let v1_vid = graphe_core.encode_verse_id(43u32, 1u32, 1u32)
+        let v1_vid = sofer_core.encode_verse_id(43u32, 1u32, 1u32)
         assert s.inspector_verse_id == v1_vid
         on(mut s, Msg.ScrollReader { dy: 500.0, precise: true, fast: false, has_bounds: true, min_top: -4000.0, max_top: 0.0, pane: 1u8 }, mut c_ws)
         assert s.inspector_verse_id > v1_vid
@@ -7249,7 +7250,7 @@ test "audit UI regressions: modal click bubbling, slash in import, note editor k
         // 15. Top bar breadcrumb shows current verse and updates on jump, click, scroll, and chapter step
         load_chapter_into(mut s, 43u32, 1u32, .Some(1u32), .Some(1u32))
         assert current_verse_crumb(s) == "John 1:1"
-        on(mut s, Msg.SelectVerse(graphe_core.encode_verse_id(43u32, 1u32, 14u32)), mut c_ws)
+        on(mut s, Msg.SelectVerse(sofer_core.encode_verse_id(43u32, 1u32, 14u32)), mut c_ws)
         assert current_verse_crumb(s) == "John 1:14"
         on(mut s, Msg.ScrollReader { dy: 600.0, precise: true, fast: false, has_bounds: true, min_top: -4000.0, max_top: 0.0, pane: 1u8 }, mut c_ws)
         assert current_verse_crumb(s) == format_vid_ref(s.scrolled_vid)
@@ -7315,7 +7316,7 @@ test "audit UI regressions: modal click bubbling, slash in import, note editor k
         on(mut s, Msg.SetLayout(.Inspector), mut c_ws)
         on(mut s, Msg.SetInspectorTab(.Greek), mut c_ws)
         on(mut s, Msg.ToggleCapabilityTab("greek"), mut c_ws)
-        assert !graphe_core.csv_has_token(s.enabled_tabs, "greek")
+        assert !sofer_core.csv_has_token(s.enabled_tabs, "greek")
         assert !(s.inspector_tab is .Greek)
 
         // Custom highlight labels & citation copy format
@@ -7347,7 +7348,7 @@ test "audit UI regressions: modal click bubbling, slash in import, note editor k
         assert !s.zen_mode
 
         // 18. Right-click context menu on Bible text (word + verse + pane tiling actions)
-        let ctx_vid = graphe_core.encode_verse_id(43u32, 1u32, 1u32)
+        let ctx_vid = sofer_core.encode_verse_id(43u32, 1u32, 1u32)
         let ctx_rdr_pid = tile_find_pane_by_role(s.tiles, .Reader)
         on(mut s, Msg.OpenContextMenu { pane_id: ctx_rdr_pid, verse_id: ctx_vid, strongs: "G3056", word_text: "Word", x: 320.0, y: 220.0 }, mut c_ws)
         assert s.overlay is .ContextMenu
@@ -7384,7 +7385,7 @@ test "audit UI regressions: modal click bubbling, slash in import, note editor k
         assert s.theme is .Obsidian
         on(mut s, Msg.CycleTheme, mut c_ws)
         assert s.theme is .Linen
-        let eph_vid = graphe_core.encode_verse_id(49u32, 1u32, 7u32)
+        let eph_vid = sofer_core.encode_verse_id(49u32, 1u32, 7u32)
         on(mut s, Msg.ClickInlineWord { verse_id: eph_vid, strongs: "G129", word_text: "blood," }, mut c_ws)
         assert s.theme is .Blood
         on(mut s, Msg.ClickInlineWord { verse_id: eph_vid, strongs: "G129", word_text: "blood," }, mut c_ws)
@@ -7565,7 +7566,7 @@ test "audit UI regressions: modal click bubbling, slash in import, note editor k
 
         // Word-occurrence navigation (n / N)
         load_chapter_into(mut s, 43u32, 1u32, .Some(1u32), .Some(1u32))
-        let j1v1 = graphe_core.encode_verse_id(43u32, 1u32, 1u32)
+        let j1v1 = sofer_core.encode_verse_id(43u32, 1u32, 1u32)
         on(mut s, Msg.ClickInlineWord { verse_id: j1v1, strongs: "G3056", word_text: "Word" }, mut c_ws)
         let occ_start_vid = s.active_vid
         on(mut s, Msg.StepWordOccurrence(1i32), mut c_ws)

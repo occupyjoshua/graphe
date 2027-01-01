@@ -1,6 +1,6 @@
 """Canonical 66-book Protestant Bible canon and passage reference parser.
 
-Shared reference implementation for Graphe's pack-builder and oracle for
+Shared reference implementation for Sofer's pack-builder and oracle for
 core/tests/ref_parser_cases.json. Pure Python stdlib, zero external deps.
 """
 

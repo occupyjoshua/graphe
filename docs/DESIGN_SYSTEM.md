@@ -1,19 +1,19 @@
-# Graphe Design System & UI Craft Blueprint
+# Sofer Design System & UI Craft Blueprint
 
 > **Aesthetic Thesis:** *Editorial Study + Precision Instrument* — a serene, print-grade Scripture reader that expands seamlessly into a keyboard-first, multi-pane study workbench. Built explicitly as the antidote to Logos's ribbon clutter, floating-window chaos, and cramped database grids.
 
 This document serves two purposes:
 1. **Implementation blueprint** for `app-gui/` (Blood `pkg/ui` + HarfBuzz + FreeType + Vulkan/Wayland).
-2. **Seed curriculum** for a future practical UI Design course — every visual decision below is paired with the underlying design principle (*why* it works) so real Graphe screens and iterations can become interactive lessons.
+2. **Seed curriculum** for a future practical UI Design course — every visual decision below is paired with the underlying design principle (*why* it works) so real Sofer screens and iterations can become interactive lessons.
 
 ---
 
 ## 1. The Anti-Logos Manifesto (5 Non-Negotiable UX Laws)
 
-| Logos Pain Point | Graphe Rule | Underlying UX Principle |
+| Logos Pain Point | Sofer Rule | Underlying UX Principle |
 | :--- | :--- | :--- |
 | Every resource spawns its own toolbar, ribbon, link dropdown, and upsell strip | **One Shared Chrome Bar:** A single 36px top bar owns global context, link-set status, and layout switching. Individual panes have *zero* toolbars. | **Signal-to-Noise Ratio & Hick's Law** — fewer simultaneous choices reduce decision friction and keep cognitive load on the text. |
-| Scripture shrinks into a noisy spreadsheet cell | **Book First, Always:** Graphe opens as a single centered reading sheet at 58–66 characters per line (**measure**). Study tools appear only when summoned. | **Progressive Disclosure** — hide secondary complexity until user intent demands it. |
+| Scripture shrinks into a noisy spreadsheet cell | **Book First, Always:** Sofer opens as a single centered reading sheet at 58–66 characters per line (**measure**). Study tools appear only when summoned. | **Progressive Disclosure** — hide secondary complexity until user intent demands it. |
 | Clicking a word or link spawns floating windows or navigates away | **Anchored Spatial Continuity:** Opening the Study Inspector smoothly narrows the reading column while keeping the active verse pinned at its exact vertical coordinate. | **Spatial Memory** — the brain tracks reading position by page geometry; breaking vertical anchoring destroys flow. |
 | Hunting nested menus to jump passages or run searches | **Keyboard-First Command Surface (`Ctrl+K`):** One universal palette handles passage jump (`Rom 8:1`), instant FTS5 search, Strong's lookup (`G3056`), and layout actions in <50ms. | **Speed as a Design Material** — latency breaks thought; zero-latency input turns a tool into an instrument. |
 | Visual soup of competing boxes, drop shadows, and harsh borders | **Typography + Tonal Elevation + 1px Hairlines:** Separate surfaces using subtle brightness steps (**tonal elevation**) and quiet 1px **hairlines**, never heavy card boxes or muddy drop shadows. | **Emphasize by De-emphasizing** (*Refactoring UI*) — mute chrome so Scripture owns the highest contrast on screen. |
@@ -22,13 +22,13 @@ This document serves two purposes:
 
 ## 2. Progressive Layout Grammar (3 States, One Mental Model)
 
-Graphe never forces users to "manage window layouts" manually. It moves smoothly across three coherent spatial states:
+Sofer never forces users to "manage window layouts" manually. It moves smoothly across three coherent spatial states:
 
 ### State 1 — Focus Reader (Default Open State)
 - **Geometry:** Full-window desk well hosting one centered reading sheet. Prose sits inside a **58–66ch measure** (roughly 600–680px at 19px serif) with generous horizontal breathing room.
 - **Chrome:** Single 36px top bar (`Book Chapter · Pack` breadcrumb left; quiet `Ctrl+K` jump pill center-right; `Split`, `AA` typography, and `Theme` controls muted on far right).
 - **Optional Wide-Monitor Marginalia:** On monitors ≥1400px wide, subtle outer-margin **marginalia** (user note ticks, active cross-ref count, or Greek bookmark markers) sit quietly in the right gutter without crowding the text block.
-- **No Floating Occlusion:** Unlike web readers that float translucent pills over live text without a **scrim**, Graphe docks navigation cleanly into the 36px top bar (or fades a subtle bottom gradient scrim if a floating HUD is ever shown in Zen mode).
+- **No Floating Occlusion:** Unlike web readers that float translucent pills over live text without a **scrim**, Sofer docks navigation cleanly into the 36px top bar (or fades a subtle bottom gradient scrim if a floating HUD is ever shown in Zen mode).
 
 ### State 2 — Book + Anchored Study Inspector (Click a Word or Verse)
 - **Transition (<180ms ease-out):** Clicking any verse or English word smoothly slides the reading sheet left (55% width) and reveals the **Study Inspector** sheet on the right (45% width). The clicked verse stays vertically anchored with a subtle antique-brass underline (`#cfa96e`), and the selected word receives a soft rubric-crimson tint.
@@ -55,7 +55,7 @@ Graphe never forces users to "manage window layouts" manually. It moves smoothly
 
 Every palette obeys two rules:
 1. **No pure `#000000` or pure `#ffffff`:** Harsh binary black/white causes halation and eye fatigue during 60+ minute study sessions. Surfaces use warm ink-charcoal and museum linen undertones.
-2. **Restrained Rubrication:** Historically, scribes and early Bible printers used deep red ink (**rubrication**) sparingly for chapter initials, section markers, and structural signposts. Graphe uses **oxblood crimson** for structural identity and *"written in Blood"* heritage, paired with **antique brass** for active study focus.
+2. **Restrained Rubrication:** Historically, scribes and early Bible printers used deep red ink (**rubrication**) sparingly for chapter initials, section markers, and structural signposts. Sofer uses **oxblood crimson** for structural identity and *"written in Blood"* heritage, paired with **antique brass** for active study focus.
 
 ### Design Tokens
 
@@ -83,7 +83,7 @@ Every palette obeys two rules:
 
 ## 4. Typography System (Print Craft on a GPU Renderer)
 
-Blood's `pkg/ui` runs **HarfBuzz + FreeType** natively, meaning Graphe gets real kerning, ligatures, polytonic Greek diacritics, and RTL pointed Hebrew out of the box.
+Blood's `pkg/ui` runs **HarfBuzz + FreeType** natively, meaning Sofer gets real kerning, ligatures, polytonic Greek diacritics, and RTL pointed Hebrew out of the box.
 
 ### Font Pairing (Open-Licensed / Bundled-Friendly)
 - **Scripture Prose (Serif):** `Literata` or `Source Serif 4` (with `EB Garamond` option for Print / Written-in-Blood mode) — generous x-height, sturdy serifs at 16–22px, built specifically for long-form screen reading.
@@ -130,13 +130,13 @@ Blood's `pkg/ui` runs **HarfBuzz + FreeType** natively, meaning Graphe gets real
 - **Scannable hierarchy:** Large serif lemma (`λόγος` / `בְּרֵאשִׁית` RTL) + Strong's/morphology pill → concise gloss → horizontal BSB translation-frequency bars (click any bar to filter occurrences!) → concise lexicon tabs (`STEPBible`, `Abbott-Smith`, `Strong's`) → clickable verse occurrence list.
 
 ### D. Desktop App Icon Direction
-- **Form language:** Architectural matte obsidian squircle with a crisp 1px edge highlight, built strictly from Graphe's 3-color palette (Warm Obsidian, Oxblood Rubric Crimson, Brushed Antique Brass) so it reads unmistakably at both `16px` taskbar scale and `128px` launcher scale — zero kitsch or literal blood splatters.
+- **Form language:** Architectural matte obsidian squircle with a crisp 1px edge highlight, built strictly from Sofer's 3-color palette (Warm Obsidian, Oxblood Rubric Crimson, Brushed Antique Brass) so it reads unmistakably at both `16px` taskbar scale and `128px` launcher scale — zero kitsch or literal blood splatters.
 
 ---
 
-## 7. Seed Syllabus — Future "AAA UI Design" Course (Using Graphe)
+## 7. Seed Syllabus — Future "AAA UI Design" Course (Using Sofer)
 
-Once `app-gui/` renders real screens, we can build an interactive course (`~/Projects/courses/ui-craft/`) where every module pairs a **broken/Logos-like "before"** screen with a **refined Graphe "after"** screen:
+Once `app-gui/` renders real screens, we can build an interactive course (`~/Projects/courses/ui-craft/`) where every module pairs a **broken/Logos-like "before"** screen with a **refined Sofer "after"** screen:
 
 1. **Module 1 — Visual Hierarchy & De-Emphasis:** Killing toolbar soup; why muting chrome makes content feel twice as legible.
 2. **Module 2 — Book Typography on Screens:** Measure (`58–66ch`), leading (`1.6–1.75`), optical alignment, drop-caps, and why verse numbers ruin rhythm if oversized.

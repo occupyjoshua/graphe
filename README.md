@@ -1,12 +1,12 @@
 <div align="center">
-  <img src="assets/icons/graphe-128.png" alt="Graphe icon" width="72" height="72">
-  <h1>Graphe</h1>
-  <p><em>γραφή</em></p>
+  <img src="assets/icons/sofer-128.png" alt="Sofer icon" width="72" height="72">
+  <h1>Sofer</h1>
+  <p lang="he" dir="rtl">סוֹפֵר</p>
   <p>Offline Bible study desktop application for Windows, macOS, and Linux, written in <a href="https://github.com/anomalyco/blood">Blood</a> (<code>v0.0.26</code>) with pure-Blood SQLite/FTS5 and GPU text rendering.</p>
   <p>
-    <a href="https://occupyjoshua.github.io/graphe/"><img src="https://img.shields.io/badge/website-graphe-9e2d29?style=flat-square&labelColor=201c18" alt="Website"></a>
-    <a href="https://github.com/occupyjoshua/graphe/releases"><img src="https://img.shields.io/github/v/release/occupyjoshua/graphe?display_name=tag&style=flat-square&color=c45147&labelColor=201c18" alt="Release"></a>
-    <a href="https://github.com/occupyjoshua/graphe/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/occupyjoshua/graphe/release.yml?style=flat-square&label=build&labelColor=201c18" alt="Build"></a>
+    <a href="https://occupyjoshua.github.io/sofer/"><img src="https://img.shields.io/badge/website-sofer-9e2d29?style=flat-square&labelColor=201c18" alt="Website"></a>
+    <a href="https://github.com/occupyjoshua/sofer/releases"><img src="https://img.shields.io/github/v/release/occupyjoshua/sofer?display_name=tag&style=flat-square&color=c45147&labelColor=201c18" alt="Release"></a>
+    <a href="https://github.com/occupyjoshua/sofer/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/occupyjoshua/sofer/release.yml?style=flat-square&label=build&labelColor=201c18" alt="Build"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MITNC--1.0-cfa96e?style=flat-square&labelColor=201c18" alt="License: MITNC-1.0"></a>
   </p>
 </div>
@@ -15,11 +15,11 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/hero-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="assets/screenshots/hero-light.png">
-    <img src="assets/screenshots/hero-light.png" alt="Graphe reading John 1:1 with the Greek word study inspector open on logos (G3056)" width="100%">
+    <img src="assets/screenshots/hero-light.png" alt="Sofer reading John 1:1 with the Greek word study inspector open on logos (G3056)" width="100%">
   </picture>
 </p>
 
-Graphe reads local Bible, interlinear, lexicon, cross-reference, commentary, and topical/dictionary SQLite packs from disk, and saves notes, highlights, bookmarks, and workspace layouts in a separate `notes.db` file. It runs without accounts or runtime network access.
+Sofer reads local Bible, interlinear, lexicon, cross-reference, commentary, and topical/dictionary SQLite packs from disk, and saves notes, highlights, bookmarks, and workspace layouts in a separate `notes.db` file. It runs without accounts or runtime network access.
 
 https://github.com/user-attachments/assets/32932a13-c67f-405f-a5d5-db2086bdfea4
 
@@ -65,18 +65,18 @@ https://github.com/user-attachments/assets/32932a13-c67f-405f-a5d5-db2086bdfea4
 
 ## Download and Run
 
-Prebuilt installers and archives are published on [GitHub Releases](https://github.com/occupyjoshua/graphe/releases). Every release bundles the app, fonts, and all 28 offline resource packs ready to use without extra downloads:
+Prebuilt installers and archives are published on [GitHub Releases](https://github.com/occupyjoshua/sofer/releases). Every release bundles the app, fonts, and all 28 offline resource packs ready to use without extra downloads:
 
-- **Windows (x86-64):** Run `graphe-<version>-windows-x86_64-setup.exe` (user-level install to `%LOCALAPPDATA%\Graphe`, no admin required, adds a Start Menu shortcut), or extract `graphe-<version>-windows-x86_64.zip` to a permanent folder and run `graphe.exe`. Requires 64-bit Windows 10 or 11 with a Direct3D 12 GPU. Because builds are not code-signed yet, click *More info* then *Run anyway* if Windows Defender SmartScreen appears.
-- **macOS (Apple Silicon):** Open `graphe-<version>-macos-arm64.dmg` and drag `Graphe.app` into `Applications`. Requires macOS 14+ on Apple Silicon (Metal). On first launch for unsigned builds, right-click `Graphe.app` and choose *Open* (or approve it in *System Settings -> Privacy & Security -> Open Anyway*).
-- **Linux (x86-64):** Extract `graphe-<version>-linux-x86_64.tar.gz` and run `./graphe` (or `./graphe.sh` to load the bundled `libwgpu_native.so`). Run `./install.sh` to install under `~/.local/share/graphe-app` and add a desktop launcher entry. Requires a Vulkan driver plus system Wayland or XCB, FreeType, HarfBuzz, and Fontconfig libraries.
+- **Windows (x86-64):** Run `sofer-<version>-windows-x86_64-setup.exe` (user-level install to `%LOCALAPPDATA%\Sofer`, no admin required, adds a Start Menu shortcut), or extract `sofer-<version>-windows-x86_64.zip` to a permanent folder and run `sofer.exe`. Requires 64-bit Windows 10 or 11 with a Direct3D 12 GPU. Because builds are not code-signed yet, click *More info* then *Run anyway* if Windows Defender SmartScreen appears.
+- **macOS (Apple Silicon):** Open `sofer-<version>-macos-arm64.dmg` and drag `Sofer.app` into `Applications`. Requires macOS 14+ on Apple Silicon (Metal). On first launch for unsigned builds, right-click `Sofer.app` and choose *Open* (or approve it in *System Settings -> Privacy & Security -> Open Anyway*).
+- **Linux (x86-64):** Extract `sofer-<version>-linux-x86_64.tar.gz` and run `./sofer` (or `./sofer.sh` to load the bundled `libwgpu_native.so`). Run `./install.sh` to install under `~/.local/share/sofer-app` and add a desktop launcher entry. Requires a Vulkan driver plus system Wayland or XCB, FreeType, HarfBuzz, and Fontconfig libraries.
 
 Personal data (`notes.db` and user-imported packs) is stored in your OS app-data directory so upgrading to a new version keeps all notes, highlights, bookmarks, and saved workspaces intact:
-- Windows: `%APPDATA%\Graphe`
-- macOS: `~/Library/Application Support/Graphe`
-- Linux: `$XDG_DATA_HOME/graphe` (`~/.local/share/graphe`)
+- Windows: `%APPDATA%\Sofer`
+- macOS: `~/Library/Application Support/Sofer`
+- Linux: `$XDG_DATA_HOME/sofer` (`~/.local/share/sofer`)
 
-For USB-drive portable mode, create an empty file named `graphe.portable` beside the executable so `user/notes.db` stays inside that folder. Override paths anytime with `--resources-dir <path>` and `--data-dir <path>`.
+For USB-drive portable mode, create an empty file named `sofer.portable` beside the executable so `user/notes.db` stays inside that folder. Override paths anytime with `--resources-dir <path>` and `--data-dir <path>`.
 
 ## Resource Packs
 
@@ -144,10 +144,10 @@ Right-click any English, Greek, or Hebrew word or verse for word study, 5-color 
 ### CLI Flags
 
 ```sh
-./graphe --jump "John 1:1" --strongs G3056 --layout inspector
-./graphe --jump "Gen 1:1" --strongs H7225 --workspace original
-./graphe --jump "John 1:1" --workspace exegesis --theme linen
-./graphe --resources-dir ./resources --data-dir ./user
+./sofer --jump "John 1:1" --strongs G3056 --layout inspector
+./sofer --jump "Gen 1:1" --strongs H7225 --workspace original
+./sofer --jump "John 1:1" --workspace exegesis --theme linen
+./sofer --resources-dir ./resources --data-dir ./user
 ```
 
 </details>
@@ -176,7 +176,7 @@ python3 pack-builder/verify_pack.py resources/sblgnt
 python3 -m unittest discover -s pack-builder/tests -v
 ```
 
-### 2. Build and Test Graphe (Blood `0.0.26`)
+### 2. Build and Test Sofer (Blood `0.0.26`)
 
 - **Linux:** Requires `blood` `0.0.26`, Clang 19+, a Vulkan driver, Wayland/XCB/xkbcommon/FreeType/HarfBuzz/Fontconfig development packages, and `wgpu-native` v29 in `/usr/local/{include/webgpu,lib}`.
 - **macOS (Apple Silicon):** Requires `blood` `0.0.26` (`blood-0.0.26-macos-arm64.tar.gz`) and Xcode Command Line Tools (`xcode-select --install`). Uses Apple system frameworks (AppKit, Metal, CoreText) with no external libraries.
@@ -186,7 +186,7 @@ python3 -m unittest discover -s pack-builder/tests -v
 blood check
 blood lint
 blood test
-blood build graphe_gui.main -o ./graphe
+blood build sofer_gui.main -o ./sofer
 
 # Package release artifacts into dist/
 python3 packaging/package_release.py --target linux-x86_64 --version v0.2.0

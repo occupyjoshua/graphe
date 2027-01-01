@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Verify a Graphe Bible resource pack directory (manifest.toml + pack.db).
+"""Verify a Sofer Bible resource pack directory (manifest.toml + pack.db).
 
 Checks TOML manifest keys, SQLite integrity, canonical verse_id consistency,
 book/chapter/verse aggregate counts, and FTS5 index parity + query execution.
@@ -178,7 +178,7 @@ def verify_pack_dir(
 
 
 def main(argv: List[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Verify a Graphe Bible pack.")
+    parser = argparse.ArgumentParser(description="Verify a Sofer Bible pack.")
     parser.add_argument("pack_dir", type=Path, help="Path to resources/<pack-id>")
     parser.add_argument(
         "--require-complete",

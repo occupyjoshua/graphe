@@ -1,5 +1,5 @@
 Package {
-    name: "graphe_core"
+    name: "sofer_core"
     deps: [
         Dep { name: "bsqlite", source: .Blood, caps: [.Clock, .Fs, .Stdio] }
     ]

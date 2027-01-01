@@ -1,4 +1,4 @@
-namespace graphe_gui
+namespace sofer_gui
 
 @derive(Copy, Eq, Show)
 pub enum NotesSubTab {
@@ -420,7 +420,7 @@ priv fn draw_greek_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         if !ws.occurrences.is_empty() {
             hairline_h(mut v, "ws_div2", p.hairline)
             let bk_suffix = if s.word_book_filter > 0u32 {
-                match graphe_core.book_by_id(s.word_book_filter) {
+                match sofer_core.book_by_id(s.word_book_filter) {
                     .Some(b) => " in ${b.name}",
                     .None => "",
                 }
@@ -600,10 +600,10 @@ priv fn draw_notes_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     match s.notes_sub_tab {
         .Editor => {
             let start_vid = active_verse_id(s)
-            let dec_start = graphe_core.decode_verse_id(start_vid)
+            let dec_start = sofer_core.decode_verse_id(start_vid)
             let end_v = std.num.max(dec_start.verse, s.note_end_verse)
-            let end_vid = graphe_core.encode_verse_id(dec_start.book_id, dec_start.chapter, end_v)
-            let range_lbl = graphe_core.format_verse_range_ref(start_vid, end_vid)
+            let end_vid = sofer_core.encode_verse_id(dec_start.book_id, dec_start.chapter, end_v)
+            let range_lbl = sofer_core.format_verse_range_ref(start_vid, end_vid)
 
             v.row("note_ref_row", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
                 v.text("note_ref", range_lbl, hero_ref_st)
@@ -693,7 +693,7 @@ priv fn draw_notes_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                 hairline_h(mut v, "recent_div", p.hairline)
                 v.text("recent_sec", "Saved notes (${s.recent_notes.len()})", sec_lbl_st)
                 for note in s.recent_notes {
-                    let nref = graphe_core.format_verse_range_ref(note.verse_id, note.end_verse_id)
+                    let nref = sofer_core.format_verse_range_ref(note.verse_id, note.end_verse_id)
                     v.col("rn_${note.id}", ui.Box { w: .Fill, h: .Hug, gap: 3.0, style: card_st }) { mut v =>
                         v.on_click(Msg.OpenNote { verse_id: note.verse_id })
                         v.text("rnr_${note.id}", nref, hit_ref_st)
@@ -726,8 +726,8 @@ priv fn draw_notes_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                 v.text_box("bm_empty", "No bookmarks yet. Press Ctrl+B to bookmark a verse.", ui.Sizing.Fill, ui.Sizing.Hug, body_st)
             } else {
                 for bm in s.bookmarks {
-                    let dec = graphe_core.decode_verse_id(bm.verse_id)
-                    let bref = graphe_core.format_verse_id_ref(bm.verse_id)
+                    let dec = sofer_core.decode_verse_id(bm.verse_id)
+                    let bref = sofer_core.format_verse_id_ref(bm.verse_id)
                     v.row("bm_${bm.id}", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, style: card_st }) { mut v =>
                         v.on_click(Msg.OpenHit { book_id: dec.book_id, chapter: dec.chapter, verse: dec.verse })
                         v.col("bml_${bm.id}", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
@@ -760,7 +760,7 @@ priv fn draw_notes_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                 v.text_box("hl_empty", "No matching highlights.", ui.Sizing.Fill, ui.Sizing.Hug, body_st)
             } else {
                 for hl in s.all_highlights {
-                    let dec = graphe_core.decode_verse_id(hl.verse_id)
+                    let dec = sofer_core.decode_verse_id(hl.verse_id)
                     let dot_c = match hl.color {
                         "sage" => p.dot_sage,
                         "slate" => p.dot_slate,
@@ -823,7 +823,7 @@ priv fn draw_xrefs_tab(s: AppState, p: Palette, show_hdr: bool, mut v: ui.View<M
         v.text_box("xref_empty", "No cross-references for ${active_verse_ref(s)}.", ui.Sizing.Fill, ui.Sizing.Hug, body_st)
     } else {
         for xr in s.xrefs {
-            let dec = graphe_core.decode_verse_id(xr.to_start_id)
+            let dec = sofer_core.decode_verse_id(xr.to_start_id)
             v.col("xr_${xr.to_start_id}_${xr.to_end_id}", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: card_st }) { mut v =>
                 v.on_click(Msg.OpenHit {
                     book_id: dec.book_id,
@@ -1082,7 +1082,7 @@ priv fn draw_topics_tab(s: AppState, p: Palette, show_hdr: bool, mut v: ui.View<
     }
 
     // Mounted dictionary pack filter chips
-    let dict_packs: Vec<graphe_core.PackEntry> = []
+    let dict_packs: Vec<sofer_core.PackEntry> = []
     for pk in s.packs {
         if pk.mounted && pk.kind == "dictionary" {
             dict_packs.push(pk.clone())
@@ -1554,25 +1554,25 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, pane_id: u32, pane_rect: Ti
 
     let lang_tab_lbl = if s.book_id <= 39u32 { "Hebrew" } else { "Greek" }
     let tabs: Vec<(str, str, InspectorTab)> = []
-    if graphe_core.csv_has_token(s.enabled_tabs, "greek") {
+    if sofer_core.csv_has_token(s.enabled_tabs, "greek") {
         tabs.push(("tab_greek", lang_tab_lbl.clone(), .Greek))
     }
-    if graphe_core.csv_has_token(s.enabled_tabs, "xrefs") {
+    if sofer_core.csv_has_token(s.enabled_tabs, "xrefs") {
         tabs.push(("tab_xrefs", "Refs", .CrossRefs))
     }
-    if graphe_core.csv_has_token(s.enabled_tabs, "parallel") {
+    if sofer_core.csv_has_token(s.enabled_tabs, "parallel") {
         tabs.push(("tab_parallel", "Parallel", .Parallel))
     }
-    if graphe_core.csv_has_token(s.enabled_tabs, "comm") {
+    if sofer_core.csv_has_token(s.enabled_tabs, "comm") {
         tabs.push(("tab_comm", comm_lbl, .Commentary))
     }
-    if graphe_core.csv_has_token(s.enabled_tabs, "topics") {
+    if sofer_core.csv_has_token(s.enabled_tabs, "topics") {
         tabs.push(("tab_topics", "Topics", .Topics))
     }
-    if graphe_core.csv_has_token(s.enabled_tabs, "notes") {
+    if sofer_core.csv_has_token(s.enabled_tabs, "notes") {
         tabs.push(("tab_notes", "Notes", .Notes))
     }
-    if graphe_core.csv_has_token(s.enabled_tabs, "search") {
+    if sofer_core.csv_has_token(s.enabled_tabs, "search") {
         tabs.push(("tab_search", "Search", .Search))
     }
 
@@ -1645,25 +1645,25 @@ pub fn draw_floating_role_body(s: AppState, p: Palette, role: PaneRole, mut v: u
         .Inspector => {
             let lang_tab_lbl = if s.book_id <= 39u32 { "Hebrew" } else { "Greek" }
             let tabs: Vec<(str, str, InspectorTab)> = []
-            if graphe_core.csv_has_token(s.enabled_tabs, "greek") {
+            if sofer_core.csv_has_token(s.enabled_tabs, "greek") {
                 tabs.push(("ftab_greek", lang_tab_lbl.clone(), .Greek))
             }
-            if graphe_core.csv_has_token(s.enabled_tabs, "xrefs") {
+            if sofer_core.csv_has_token(s.enabled_tabs, "xrefs") {
                 tabs.push(("ftab_xrefs", "Refs", .CrossRefs))
             }
-            if graphe_core.csv_has_token(s.enabled_tabs, "parallel") {
+            if sofer_core.csv_has_token(s.enabled_tabs, "parallel") {
                 tabs.push(("ftab_parallel", "Parallel", .Parallel))
             }
-            if graphe_core.csv_has_token(s.enabled_tabs, "comm") {
+            if sofer_core.csv_has_token(s.enabled_tabs, "comm") {
                 tabs.push(("ftab_comm", "Comm", .Commentary))
             }
-            if graphe_core.csv_has_token(s.enabled_tabs, "topics") {
+            if sofer_core.csv_has_token(s.enabled_tabs, "topics") {
                 tabs.push(("ftab_topics", "Topics", .Topics))
             }
-            if graphe_core.csv_has_token(s.enabled_tabs, "notes") {
+            if sofer_core.csv_has_token(s.enabled_tabs, "notes") {
                 tabs.push(("ftab_notes", "Notes", .Notes))
             }
-            if graphe_core.csv_has_token(s.enabled_tabs, "search") {
+            if sofer_core.csv_has_token(s.enabled_tabs, "search") {
                 tabs.push(("ftab_search", "Search", .Search))
             }
             v.col("finsp_tabs", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>

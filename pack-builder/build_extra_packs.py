@@ -49,7 +49,7 @@ from canon import BOOKS_BY_ID, BOOKS_BY_USFM, RefParseError, encode_verse_id, lo
 
 CACHE_DIR = SCRIPT_DIR / ".cache"
 RESOURCES_DIR = REPO_ROOT / "resources"
-UA = {"User-Agent": "graphe-pack-builder/0.1"}
+UA = {"User-Agent": "sofer-pack-builder/0.1"}
 
 DIRECT_URLS: Dict[str, str] = {
     "sblgnt.zip": "https://github.com/Faithlife/SBLGNT/archive/refs/heads/master.zip",
@@ -1176,7 +1176,7 @@ def build_tyndale_dict(*, download: bool) -> None:
 
 
 def main(argv: Optional[List[str]] = None) -> int:
-    parser = argparse.ArgumentParser(description="Build additional Bibles, commentaries, and dictionaries for Graphe.")
+    parser = argparse.ArgumentParser(description="Build additional Bibles, commentaries, and dictionaries for Sofer.")
     parser.add_argument("--download", action="store_true", help="Download upstream datasets if not cached")
     parser.add_argument("--only", nargs="*", help="Build only specific pack IDs")
     args = parser.parse_args(argv)

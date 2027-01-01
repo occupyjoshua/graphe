@@ -1,4 +1,4 @@
-namespace graphe_gui
+namespace sofer_gui
 
 // Bundled open-licensed typography slots (registered via ui.app.Runner.font -> FreeType/HarfBuzz)
 pub const FACE_SERIF: u8 = 16u8

@@ -1,4 +1,4 @@
-namespace graphe_gui
+namespace sofer_gui
 
 @derive(Copy, Eq, Show)
 pub enum PrefsTab {
@@ -134,7 +134,7 @@ pub fn draw_workspace_popover(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     })
 
     let col_cnt = visible_column_count(s)
-    let builtins = graphe_core.builtin_workspaces()
+    let builtins = sofer_core.builtin_workspaces()
 
     v.col("ws_scrim", ui.Box { w: .Fill, h: .Fill, align: .End, style: scrim_st }) { mut v =>
         v.col("ws_card", ui.Box { w: .Fixed { pt: 344.0 }, h: .Hug, max_h: 640.0, gap: 10.0, style: card_st }) { mut v =>
@@ -409,13 +409,13 @@ pub fn draw_prefs_modal(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                             .Capabilities => {
                                 v.text("pc_h1", "Inspector tabs", sec_st)
                                 v.text("pc_d1", "Hide tabs you do not use. At least one tab stays active.", sub_st)
-                                draw_pref_toggle_row(mut v, "pt_grk", "Greek & Hebrew", "Interlinear cards, Strong's lexicon, word frequency", graphe_core.csv_has_token(s.enabled_tabs, "greek"), p, Msg.ToggleCapabilityTab("greek"))
-                                draw_pref_toggle_row(mut v, "pt_ref", "Cross-references", "Ranked Scripture cross-references (TSK)", graphe_core.csv_has_token(s.enabled_tabs, "xrefs"), p, Msg.ToggleCapabilityTab("xrefs"))
-                                draw_pref_toggle_row(mut v, "pt_par", "Parallel", "Verse comparison across mounted Bibles and original text", graphe_core.csv_has_token(s.enabled_tabs, "parallel"), p, Msg.ToggleCapabilityTab("parallel"))
-                                draw_pref_toggle_row(mut v, "pt_com", "Commentary", "Synced commentary excerpts from mounted packs", graphe_core.csv_has_token(s.enabled_tabs, "comm"), p, Msg.ToggleCapabilityTab("comm"))
-                                draw_pref_toggle_row(mut v, "pt_top", "Topics & dictionaries", "Topical indexes and Bible dictionary articles linked to verses", graphe_core.csv_has_token(s.enabled_tabs, "topics"), p, Msg.ToggleCapabilityTab("topics"))
-                                draw_pref_toggle_row(mut v, "pt_not", "Notes & saved", "Personal verse-range notes, bookmarks, and highlights", graphe_core.csv_has_token(s.enabled_tabs, "notes"), p, Msg.ToggleCapabilityTab("notes"))
-                                draw_pref_toggle_row(mut v, "pt_src", "Search", "Full-text Bible search results panel", graphe_core.csv_has_token(s.enabled_tabs, "search"), p, Msg.ToggleCapabilityTab("search"))
+                                draw_pref_toggle_row(mut v, "pt_grk", "Greek & Hebrew", "Interlinear cards, Strong's lexicon, word frequency", sofer_core.csv_has_token(s.enabled_tabs, "greek"), p, Msg.ToggleCapabilityTab("greek"))
+                                draw_pref_toggle_row(mut v, "pt_ref", "Cross-references", "Ranked Scripture cross-references (TSK)", sofer_core.csv_has_token(s.enabled_tabs, "xrefs"), p, Msg.ToggleCapabilityTab("xrefs"))
+                                draw_pref_toggle_row(mut v, "pt_par", "Parallel", "Verse comparison across mounted Bibles and original text", sofer_core.csv_has_token(s.enabled_tabs, "parallel"), p, Msg.ToggleCapabilityTab("parallel"))
+                                draw_pref_toggle_row(mut v, "pt_com", "Commentary", "Synced commentary excerpts from mounted packs", sofer_core.csv_has_token(s.enabled_tabs, "comm"), p, Msg.ToggleCapabilityTab("comm"))
+                                draw_pref_toggle_row(mut v, "pt_top", "Topics & dictionaries", "Topical indexes and Bible dictionary articles linked to verses", sofer_core.csv_has_token(s.enabled_tabs, "topics"), p, Msg.ToggleCapabilityTab("topics"))
+                                draw_pref_toggle_row(mut v, "pt_not", "Notes & saved", "Personal verse-range notes, bookmarks, and highlights", sofer_core.csv_has_token(s.enabled_tabs, "notes"), p, Msg.ToggleCapabilityTab("notes"))
+                                draw_pref_toggle_row(mut v, "pt_src", "Search", "Full-text Bible search results panel", sofer_core.csv_has_token(s.enabled_tabs, "search"), p, Msg.ToggleCapabilityTab("search"))
 
                                 hairline_h(mut v, "pc_div1", p.hairline)
                                 v.text("pc_h2", "Workspace chrome", sec_st)
@@ -426,7 +426,7 @@ pub fn draw_prefs_modal(s: AppState, p: Palette, mut v: ui.View<Msg>) {
 
                                 hairline_h(mut v, "pc_div2", p.hairline)
                                 v.text("pc_h3", "On startup", sec_st)
-                                v.text("pc_d3", "Choose whether Graphe resumes your last layout or opens a fixed workspace.", sub_st)
+                                v.text("pc_d3", "Choose whether Sofer resumes your last layout or opens a fixed workspace.", sub_st)
                                 v.col("pc_start_wrap", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
                                     v.row("pc_st_r1", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
                                         ghost_btn(mut v, "st_last", "Last session", p, s.startup_workspace == "last", Msg.SetStartupWorkspace("last"))
@@ -636,7 +636,7 @@ pub fn draw_prefs_modal(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                 draw_pref_toggle_row(mut v, "ph_tr", "Include translation", "Append active translation code (e.g. BSB)", s.copy_include_trans, p, Msg.ToggleCopyIncludeTrans)
                                 draw_pref_toggle_row(mut v, "ph_vn", "Include verse number", "Prefix verse text with its verse number", s.copy_include_vnum, p, Msg.ToggleCopyIncludeVnum)
 
-                                let sample = graphe_core.format_copied_verse(graphe_core.CopyVerseSpec {
+                                let sample = sofer_core.format_copied_verse(sofer_core.CopyVerseSpec {
                                     ref_label: "John 1:1",
                                     pack_short: s.pack_short.clone(),
                                     verse_num: 1u32,
@@ -790,17 +790,17 @@ pub fn draw_context_menu(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     })
 
     let vref = format_vid_ref(s.ctx_verse_id)
-    let dec = graphe_core.decode_verse_id(s.ctx_verse_id)
+    let dec = sofer_core.decode_verse_id(s.ctx_verse_id)
     let lang_lbl = if dec.book_id <= 39u32 { "Hebrew interlinear" } else { "Greek interlinear" }
     let cur_hl = s.highlights.lookup(s.ctx_verse_id) ?? ""
     let has_bm = s.chapter_bookmarks.lookup(s.ctx_verse_id) ?? false
     let has_note = s.chapter_note_ids.lookup(s.ctx_verse_id) ?? false
 
-    let show_greek = graphe_core.csv_has_token(s.enabled_tabs, "greek")
-    let show_xrefs = graphe_core.csv_has_token(s.enabled_tabs, "xrefs")
-    let show_comm = graphe_core.csv_has_token(s.enabled_tabs, "comm")
-    let show_topics = graphe_core.csv_has_token(s.enabled_tabs, "topics")
-    let show_par = graphe_core.csv_has_token(s.enabled_tabs, "parallel")
+    let show_greek = sofer_core.csv_has_token(s.enabled_tabs, "greek")
+    let show_xrefs = sofer_core.csv_has_token(s.enabled_tabs, "xrefs")
+    let show_comm = sofer_core.csv_has_token(s.enabled_tabs, "comm")
+    let show_topics = sofer_core.csv_has_token(s.enabled_tabs, "topics")
+    let show_par = sofer_core.csv_has_token(s.enabled_tabs, "parallel")
     let target_pid = if tile_has_pane(s.tiles, s.ctx_pane_id) { s.ctx_pane_id } else { s.tiles.focused_pane }
     let ctx_pack_lbl = if tile_pane_role(s.tiles, target_pid) is .Parallel && !s.secondary_short.is_empty() {
         s.secondary_short.clone()
@@ -1371,7 +1371,7 @@ pub fn draw_left_sidebar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                             let bi: u64 = 0u64
                             for bm in s.bookmarks {
                                 if bi >= 6u64 { break }
-                                let dec = graphe_core.decode_verse_id(bm.verse_id)
+                                let dec = sofer_core.decode_verse_id(bm.verse_id)
                                 v.row("sbbm_${bm.id}", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, style: row_st }) { mut v =>
                                     v.on_click(Msg.OpenHit { book_id: dec.book_id, chapter: dec.chapter, verse: dec.verse })
                                     v.text("sbbml_${bm.id}", bm.label, lbl_st)
@@ -1389,7 +1389,7 @@ pub fn draw_left_sidebar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                             let ni: u64 = 0u64
                             for nt in s.recent_notes {
                                 if ni >= 5u64 { break }
-                                let nref = graphe_core.format_verse_range_ref(nt.verse_id, nt.end_verse_id)
+                                let nref = sofer_core.format_verse_range_ref(nt.verse_id, nt.end_verse_id)
                                 v.row("sbnt_${nt.id}", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, style: row_st }) { mut v =>
                                     v.on_click(Msg.OpenNote { verse_id: nt.verse_id })
                                     v.text("sbntl_${nt.id}", nref, lbl_st)

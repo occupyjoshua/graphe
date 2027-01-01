@@ -1,4 +1,4 @@
-# NOW — Graphe Status
+# NOW — Sofer Status
 
 - **Target:** Offline Bible study desktop app.
 - **Milestone:** **v0.2.0 Public Launch Ready (Windows, macOS, Linux + Landing Site)**
@@ -28,11 +28,11 @@
      - `resources/naves-topical/` (10.0 MB): 5,319 Nave's Topical Bible outlines, 68,595 verse links (Public Domain).
    - Python tests: `python3 -m unittest discover -s pack-builder/tests -v` (`12/12 OK`).
 2. **Core Engine (`core/src/{canon,pack,user_db,library,core_tests}.blood`):**
-   - `blood check` (`ok`), `blood lint` (`0 lint findings`), `blood test` (`15/15 passed`), `graphe_core.version() == "0.2.0"`, default first-launch theme `linen`.
+   - `blood check` (`ok`), `blood lint` (`0 lint findings`), `blood test` (`15/15 passed`), `sofer_core.version() == "0.2.0"`, default first-launch theme `linen`.
    - Study data export & backup: `export_study_markdown(StudyExportSpec)` (notes, bookmarks, highlights -> Markdown) and `backup_user_db(db_path, out_path)`.
    - Persists full `workspace_state` (book/chapter/verse, active workspace, 1–3 column pane roles & split percentages, link-set flags, typography/spacing/measure/verse-layout/visual-filter toggles, enabled Inspector tabs, startup workspace, Bible & commentary priority order, custom 5-color highlight labels, citation copy format, Zen mode, unmounted packs), custom `saved_workspaces`, multi-line verse-range notes + `notes_fts`, highlights (filterable by color), and bookmarks in `user/notes.db`.
    - Reports real pack file sizes (`MB`), paginated word-study occurrences (`has_more_occ`), per-book usage distribution (`book_bars`), inflected scriptural forms (`form_counts`), prioritized Bible/commentary ordering, citation formatting, and multi-pack commentary loading (`pack_id` / `pack_short` tagging).
-3. **Native GPU App (`app-gui/src/{theme,inspector,overlays,prefs,main}.blood` -> `./graphe`):**
+3. **Native GPU App (`app-gui/src/{theme,inspector,overlays,prefs,main}.blood` -> `./sofer`):**
    - **Bundled OFL Fonts (`resources/fonts/`):** `Literata` (default Scripture prose), `EB Garamond` (`AA` selectable + Written in Blood Easter egg prose & illuminated initial — unlocked by clicking `"blood"` / `G129` / `H1818` in Scripture or typing `written in blood` in `Ctrl+K`), `NotoSerifHebrew` (100% coverage of all 80 WLC Hebrew/nikkud/cantillation codepoints), `Inter` (UI chrome), `JetBrains Mono` (Strong's/refs/keycaps).
    - **Study & Navigation Capabilities:**
      - **Continuous Multi-Chapter Stream & Customizable Link Set A:** Seamless chapter-to-chapter and book-to-book `v.list` stream with zero-jump upward prepending, live top-bar chapter breadcrumbs, inline chapter hairline dividers + drop-caps, interactive `● A` Link Set popover (independent Pane 2 sync, Inspector pin, and Follow-Reader-Scroll Interlinear/study updates), laptop-brisk scroll speed (`2.2x`/`2.6x`, `Shift+wheel` `4.8x`/`5.5x`), `Up`/`Down` verse stepping across chapter boundaries, and exact Genesis 1:1 top clamping.
@@ -52,10 +52,10 @@
        - `Ctrl+,` Preferences modal across 5 quiet sections: **Capabilities** (toggle visible Inspector tabs, annotation rail, inline word clicks, startup workspace), **Reading** (all typography & visual filters including footnotes, drop-caps, margin indicators), **Resources** (Logos-style Bible & commentary priority reordering), **Highlights & copy** (custom meaning labels for all 5 highlight colors + live-previewed citation copy format), and **Behavior** (scroll speed, Link Set A defaults, reset preferences).
      - Keyboard-first `Ctrl+K` Command Palette (includes all built-in/custom workspaces, `Preferences`, `Quick guide`, `Export notes to Markdown`, `Backup notes.db`, `Zen`, `Reset pane widths`), `Ctrl+G` Book Picker (with auto-focus), `?` Quick Guide & Shortcuts modal (adapts `Cmd` on macOS / `Ctrl` on Windows & Linux), Notes tab & Preferences export/backup buttons, and Pack Library `Rescan` & `+ Import Pack Folder`.
    - **Packaging & Distribution (`packaging/`, `.github/workflows/{release,pages}.yml`, `site/`):**
-     - Windows: Inno Setup user-level installer (`graphe-<ver>-windows-x86_64-setup.exe`, embedded `assets/icons/graphe.ico`) + zip archive.
-     - macOS (Apple Silicon): `.app` bundle + `.dmg` (`graphe-<ver>-macos-arm64.dmg`, `Contents/Resources/resources` lookup + ad-hoc signing + `Graphe.icns`).
-     - Linux (x86-64): `.tar.gz` with bundled `libwgpu_native.so` + `./install.sh` desktop installer (`packaging/graphe.desktop`).
-     - Default releases store user data in OS app-data (`%APPDATA%\Graphe`, `~/Library/Application Support/Graphe`, `~/.local/share/graphe`) so upgrades preserve notes; USB portable mode is opt-in via `graphe.portable`.
+     - Windows: Inno Setup user-level installer (`sofer-<ver>-windows-x86_64-setup.exe`, embedded `assets/icons/sofer.ico`) + zip archive.
+     - macOS (Apple Silicon): `.app` bundle + `.dmg` (`sofer-<ver>-macos-arm64.dmg`, `Contents/Resources/resources` lookup + ad-hoc signing + `Sofer.icns`).
+     - Linux (x86-64): `.tar.gz` with bundled `libwgpu_native.so` + `./install.sh` desktop installer (`packaging/sofer.desktop`).
+     - Default releases store user data in OS app-data (`%APPDATA%\Sofer`, `~/Library/Application Support/Sofer`, `~/.local/share/sofer`) so upgrades preserve notes; USB portable mode is opt-in via `sofer.portable`.
      - Static site (`site/`) with interactive word study, 4-step keyboard quick guide, OS-aware direct downloads, and first-launch instructions, wired for GitHub Pages (`pages.yml`).
 
 ## Known `pkg/ui` v0.0.26 Engine Limits
@@ -72,5 +72,5 @@
 - `core/src/{canon,pack,user_db,library,core_tests}.blood`
 - `app-gui/src/{theme,tiling,inspector,overlays,prefs,main}.blood`
 - `pack-builder/{build_commentaries,build_extra_packs,build_starter_packs,build_bsb,verify_pack,canon,schema.sql}`
-- `packaging/graphe.desktop`
+- `packaging/sofer.desktop`
 - `docs/{DESIGN_SYSTEM,PACK_SCHEMA,IMPORT_RESOURCES}.md`

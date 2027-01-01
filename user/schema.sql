@@ -1,4 +1,4 @@
--- Graphe user database schema (user/notes.db)
+-- Sofer user database schema (user/notes.db)
 -- Isolated from drop-in resource packs in resources/<pack-id>/pack.db.
 -- Canonical verse_id encoding: book_id * 1_000_000 + chapter * 1_000 + verse.
 

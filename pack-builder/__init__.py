@@ -1,1 +1,1 @@
-"""Graphe reproducible resource pack builders."""
+"""Sofer reproducible resource pack builders."""

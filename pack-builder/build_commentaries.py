@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build offline historical & patristic commentary packs for Graphe.
+"""Build offline historical & patristic commentary packs for Sofer.
 
 Builds 4 dedicated BYOR commentary packs into resources/<id>/{manifest.toml,pack.db}:
   1. resources/calvin/         John Calvin's Commentaries (Public Domain / CCEL)
@@ -37,7 +37,7 @@ from canon import BOOKS_BY_ID, BOOKS_BY_USFM, encode_verse_id, lookup_book
 
 CACHE_DIR = SCRIPT_DIR / ".cache"
 RESOURCES_DIR = REPO_ROOT / "resources"
-UA = {"User-Agent": "graphe-pack-builder/0.1"}
+UA = {"User-Agent": "sofer-pack-builder/0.1"}
 
 HCF_URL = "https://github.com/HistoricalChristianFaith/Commentaries-Database/releases/download/app-data-20261229/commentaries-20261229.sqlite.xz"
 SOTW_URL = "https://github.com/SOTW-Historical-Commentaries/historical-commentary-resources/releases/download/sources-v1.0.0/helloao-historical-commentaries.zip"
@@ -338,7 +338,7 @@ def _build_hcf_subset(
     conn = sqlite3.connect(f"file:{hcf_db.resolve()}?mode=ro", uri=True)
     entries: List[Tuple[int, int, int, int, str, str, str]] = []
     try:
-        # Map HCF book.id -> canonical Graphe Book (66 canonical books)
+        # Map HCF book.id -> canonical Sofer Book (66 canonical books)
         hcf_books: Dict[int, int] = {}
         for bid, bkey, bname, testament in conn.execute("SELECT id, key, name, testament FROM book"):
             if testament == "deutero":

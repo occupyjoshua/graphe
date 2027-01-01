@@ -1,11 +1,11 @@
 [Desktop Entry]
 Type=Application
-Name=Graphe
+Name=Sofer
 GenericName=Bible Study
 Comment=Offline Bible study app written in Blood
-Exec=graphe
-Icon=graphe
+Exec=sofer
+Icon=sofer
 Terminal=false
 Categories=Education;Literature;Office;
-Keywords=bible;scripture;greek;hebrew;interlinear;study;graphe;
+Keywords=bible;scripture;greek;hebrew;interlinear;study;sofer;
 StartupNotify=true

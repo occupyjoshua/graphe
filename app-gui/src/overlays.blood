@@ -1,4 +1,4 @@
-namespace graphe_gui
+namespace sofer_gui
 
 pub enum PaletteAction {
     Jump(str)
@@ -106,12 +106,12 @@ pub fn build_palette_rows(s: AppState) -> Vec<PaletteRow> {
     }
 
     // 1. Exact Strong's ID
-    if graphe_core.parse_strongs_query(q) is .Some(sid) {
+    if sofer_core.parse_strongs_query(q) is .Some(sid) {
         rows.push(PaletteRow { title: "Word study: ${sid}", subtitle: "", badge: "Strong's", action: .OpenStrongs(sid) })
     }
 
     // 2. Canonical passage reference
-    match try graphe_core.parse_ref(q) {
+    match try sofer_core.parse_ref(q) {
         .Ok(parsed) => {
             let formatted = parsed.format()
             rows.push(PaletteRow { title: "Jump to ${formatted}", subtitle: "", badge: "Passage", action: .Jump(q.clone()) })
@@ -202,7 +202,7 @@ pub fn build_palette_rows(s: AppState) -> Vec<PaletteRow> {
 
     // 5. Personal study notes hits (notes_fts)
     for nh in s.palette_note_hits {
-        let nref = graphe_core.format_verse_range_ref(nh.verse_id, nh.end_verse_id)
+        let nref = sofer_core.format_verse_range_ref(nh.verse_id, nh.end_verse_id)
         let title = if nh.title.is_empty() { "Note · ${nref}" } else { "${nh.title} (${nref})" }
         rows.push(PaletteRow {
             title,
@@ -414,11 +414,11 @@ pub fn split_picker_filter(raw: str) -> (str, Option<u32>) {
     (head, ch_opt)
 }
 
-pub fn filtered_picker_books(filter: str) -> Vec<graphe_core.Book> {
+pub fn filtered_picker_books(filter: str) -> Vec<sofer_core.Book> {
     let (book_q, _) = split_picker_filter(filter)
-    let out: Vec<graphe_core.Book> = []
+    let out: Vec<sofer_core.Book> = []
     for id in 1u32..=66u32 {
-        if graphe_core.book_by_id(id) is .Some(b) {
+        if sofer_core.book_by_id(id) is .Some(b) {
             if ascii_contains_ci(b.name, book_q) || ascii_contains_ci(b.short_name, book_q) || ascii_contains_ci(b.usfm, book_q) {
                 out.push(move b)
             }
@@ -446,9 +446,9 @@ priv fn draw_book_group(
     selected_book: u32,
     p: Palette,
 ) {
-    let matched: Vec<graphe_core.Book> = []
+    let matched: Vec<sofer_core.Book> = []
     for id in start_id..=end_id {
-        if graphe_core.book_by_id(id) is .Some(b) {
+        if sofer_core.book_by_id(id) is .Some(b) {
             if ascii_contains_ci(b.name, filter) || ascii_contains_ci(b.short_name, filter) || ascii_contains_ci(b.usfm, filter) {
                 matched.push(move b)
             }
@@ -580,7 +580,7 @@ pub fn draw_book_picker(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     })
     let vrule_st = v.style(ui.Style { bg: .Some(p.hairline) })
 
-    let sel_book = graphe_core.book_by_id(s.picker_book_id) ?? graphe_core.Book {
+    let sel_book = sofer_core.book_by_id(s.picker_book_id) ?? sofer_core.Book {
         book_id: 43u32, usfm: "JHN", name: "John", short_name: "John", is_nt: true, chapters: 21u32,
     }
     let sel_ch = std.num.clamp(s.picker_chapter_sel.to_i64(), 1i64, sel_book.chapters.to_i64()).to_u32()
@@ -1250,7 +1250,7 @@ pub fn draw_help_modal(s: AppState, p: Palette, mut v: ui.View<Msg>) {
             v.row("help_hdr", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
                 v.row("help_hdr_l", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
                     v.text("help_title", "Quick guide & shortcuts", title_st)
-                    v.text("help_ver", "v${graphe_core.version()}", meta_st)
+                    v.text("help_ver", "v${sofer_core.version()}", meta_st)
                 }
                 draw_icon_close_btn(mut v, "help_close", p, Msg.CloseOverlay)
                 attach_tooltip(mut v, "Close (Esc)")

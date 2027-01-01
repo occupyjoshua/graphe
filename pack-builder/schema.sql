@@ -1,4 +1,4 @@
--- Graphe Bible Resource Pack Schema (v1)
+-- Sofer Bible Resource Pack Schema (v1)
 -- Compatible with SQLite 3 and Blood pkg/bsqlite (standalone FTS5 virtual table).
 
 PRAGMA page_size = 4096;

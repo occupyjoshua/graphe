@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Reproducible Berean Standard Bible (BSB) resource pack builder for Graphe.
+"""Reproducible Berean Standard Bible (BSB) resource pack builder for Sofer.
 
 Ingests either:
   1. Official public-domain BSB tab-separated text (`bsb.txt` from bereanbible.com)
@@ -90,7 +90,7 @@ def download_bsb(url: str, dest: Path, *, force: bool = False) -> Path:
     tmp = dest.with_suffix(dest.suffix + ".tmp")
     req = urllib.request.Request(
         url,
-        headers={"User-Agent": "graphe-pack-builder/0.1 (+offline-pack-ingest)"},
+        headers={"User-Agent": "sofer-pack-builder/0.1 (+offline-pack-ingest)"},
     )
     with urllib.request.urlopen(req, timeout=60) as resp, tmp.open("wb") as out:
         while True:
@@ -490,7 +490,7 @@ def _detect_and_parse(input_path: Path) -> Tuple[List[VerseRecord], str]:
 
 def main(argv: List[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
-        description="Build the Berean Standard Bible (BSB) Graphe resource pack."
+        description="Build the Berean Standard Bible (BSB) Sofer resource pack."
     )
     parser.add_argument(
         "--input",

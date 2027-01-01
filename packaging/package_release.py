@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Package self-contained Graphe release bundles (Windows, macOS, and Linux).
+"""Package self-contained Sofer release bundles (Windows, macOS, and Linux).
 
 Stdlib-only. Bundles the binary, fonts, icons, and all 28 open-licensed resource
 packs into plug-and-play OS release artifacts under dist/.
 
 By default, user data (notes, highlights, bookmarks, workspaces) is stored in the
-OS app-data directory (%APPDATA%/Graphe, ~/Library/Application Support/Graphe,
-or ~/.local/share/graphe) so upgrades never overwrite or hide user notes. Pass
---portable to include a graphe.portable marker for USB-drive mode.
+OS app-data directory (%APPDATA%/Sofer, ~/Library/Application Support/Sofer,
+or ~/.local/share/sofer) so upgrades never overwrite or hide user notes. Pass
+--portable to include a sofer.portable marker for USB-drive mode.
 """
 
 from __future__ import annotations
@@ -60,22 +60,22 @@ BUNDLE_PACKS = [
 ]
 
 QUICKSTART_WINDOWS = """\
-Graphe - Offline Bible Study
+Sofer - Offline Bible Study
 
 Quick start (Windows):
-1. Extract this entire folder somewhere permanent (for example Documents\\Graphe).
-   Do not run graphe.exe from inside the zip preview.
-2. Double-click graphe.exe.
+1. Extract this entire folder somewhere permanent (for example Documents\\Sofer).
+   Do not run sofer.exe from inside the zip preview.
+2. Double-click sofer.exe.
    Note: Unsigned builds trigger Windows Defender SmartScreen on first launch.
    Click "More info", then "Run anyway".
 3. All 28 offline packs are already included: 8 Bibles (BSB, KJV, WEB, ASV, LSV,
    SBLGNT, Nestle 1904 GNT, WLC Hebrew), Greek/Hebrew interlinear & lexicon,
    TSK cross-references, 14 commentaries & study notes, and 3 Bible dictionaries
    & topical indexes.
-4. Your notes, highlights, and bookmarks are stored in %APPDATA%\\Graphe\\notes.db
+4. Your notes, highlights, and bookmarks are stored in %APPDATA%\\Sofer\\notes.db
    so upgrading to a newer version keeps your data intact.
-   (For USB portable mode, create an empty file named graphe.portable beside
-   graphe.exe.)
+   (For USB portable mode, create an empty file named sofer.portable beside
+   sofer.exe.)
 
 Shortcuts:
   Ctrl+K or /        Command palette (passage, Strong's, topics, or search)
@@ -91,16 +91,16 @@ Shortcuts:
 """
 
 QUICKSTART_MACOS = """\
-Graphe - Offline Bible Study
+Sofer - Offline Bible Study
 
 Quick start (macOS Apple Silicon):
-1. Drag Graphe.app into your Applications folder.
-2. First launch (unsigned build): right-click Graphe.app and choose Open, then
+1. Drag Sofer.app into your Applications folder.
+2. First launch (unsigned build): right-click Sofer.app and choose Open, then
    click Open. If macOS still blocks it, open System Settings -> Privacy &
-   Security and click "Open Anyway" next to Graphe.
-3. All 28 offline packs are bundled inside Graphe.app.
+   Security and click "Open Anyway" next to Sofer.
+3. All 28 offline packs are bundled inside Sofer.app.
 4. Your notes, highlights, and bookmarks are stored in
-   ~/Library/Application Support/Graphe/notes.db so upgrading to a newer version
+   ~/Library/Application Support/Sofer/notes.db so upgrading to a newer version
    keeps your data intact.
 
 Shortcuts:
@@ -117,20 +117,20 @@ Shortcuts:
 """
 
 QUICKSTART_LINUX = """\
-Graphe - Offline Bible Study
+Sofer - Offline Bible Study
 
 Quick start (Linux x86-64):
 1. Extract this archive anywhere.
-2. Run ./graphe (or ./graphe.sh to load the bundled libwgpu_native.so).
-   Optional: run ./install.sh to install to ~/.local/opt/graphe and add Graphe
+2. Run ./sofer (or ./sofer.sh to load the bundled libwgpu_native.so).
+   Optional: run ./install.sh to install to ~/.local/opt/sofer and add Sofer
    to your application launcher.
 3. Requires a Vulkan driver plus system Wayland/XCB, FreeType, HarfBuzz, and Fontconfig.
 4. All 28 resource packs (8 Bibles, interlinear, lexicon, cross-references,
    14 commentaries/study notes, and 3 dictionaries/topical indexes) are included.
-5. Notes, highlights, and bookmarks are stored in ~/.local/share/graphe/notes.db
+5. Notes, highlights, and bookmarks are stored in ~/.local/share/sofer/notes.db
    so upgrading to a newer version keeps your data intact.
-   (For USB portable mode, create an empty file named graphe.portable beside
-   the graphe binary.)
+   (For USB portable mode, create an empty file named sofer.portable beside
+   the sofer binary.)
 """
 
 LINUX_LAUNCHER = """\
@@ -138,44 +138,44 @@ LINUX_LAUNCHER = """\
 set -eu
 DIR="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
 export LD_LIBRARY_PATH="$DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
-exec "$DIR/graphe" "$@"
+exec "$DIR/sofer" "$@"
 """
 
 LINUX_INSTALLER = """\
 #!/usr/bin/env sh
 set -eu
 SRC="$(CDPATH= cd -- "$(dirname -- "$0")" && pwd)"
-DEST="${XDG_DATA_HOME:-$HOME/.local/share}/graphe-app"
+DEST="${XDG_DATA_HOME:-$HOME/.local/share}/sofer-app"
 BIN_DIR="$HOME/.local/bin"
 APP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor"
 
 mkdir -p "$DEST" "$BIN_DIR" "$APP_DIR" "$ICON_DIR/scalable/apps" "$ICON_DIR/256x256/apps"
 rm -rf "$DEST/resources" "$DEST/lib"
-cp -a "$SRC/graphe" "$SRC/graphe.sh" "$SRC/LICENSE" "$SRC/QUICKSTART.txt" "$DEST/"
+cp -a "$SRC/sofer" "$SRC/sofer.sh" "$SRC/LICENSE" "$SRC/QUICKSTART.txt" "$DEST/"
 [ -d "$SRC/lib" ] && cp -a "$SRC/lib" "$DEST/"
 cp -a "$SRC/resources" "$DEST/"
-ln -sf "$DEST/graphe.sh" "$BIN_DIR/graphe"
+ln -sf "$DEST/sofer.sh" "$BIN_DIR/sofer"
 
-[ -f "$SRC/icons/graphe.svg" ] && cp -f "$SRC/icons/graphe.svg" "$ICON_DIR/scalable/apps/graphe.svg"
-[ -f "$SRC/icons/graphe-256.png" ] && cp -f "$SRC/icons/graphe-256.png" "$ICON_DIR/256x256/apps/graphe.png"
+[ -f "$SRC/icons/sofer.svg" ] && cp -f "$SRC/icons/sofer.svg" "$ICON_DIR/scalable/apps/sofer.svg"
+[ -f "$SRC/icons/sofer-256.png" ] && cp -f "$SRC/icons/sofer-256.png" "$ICON_DIR/256x256/apps/sofer.png"
 
-cat > "$APP_DIR/graphe.desktop" <<EOF
+cat > "$APP_DIR/sofer.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=Graphe
+Name=Sofer
 GenericName=Bible Study
 Comment=Offline Bible study app written in Blood
-Exec=$DEST/graphe.sh
-Icon=graphe
+Exec=$DEST/sofer.sh
+Icon=sofer
 Terminal=false
 Categories=Education;Literature;Office;
-Keywords=bible;scripture;greek;hebrew;interlinear;study;graphe;
+Keywords=bible;scripture;greek;hebrew;interlinear;study;sofer;
 StartupNotify=true
 EOF
 
-echo "Installed Graphe to $DEST"
-echo "Launcher added to $APP_DIR/graphe.desktop and $BIN_DIR/graphe"
+echo "Installed Sofer to $DEST"
+echo "Launcher added to $APP_DIR/sofer.desktop and $BIN_DIR/sofer"
 """
 
 
@@ -189,17 +189,17 @@ def macos_info_plist(version: str) -> str:
     <key>CFBundleDevelopmentRegion</key>
     <string>en</string>
     <key>CFBundleDisplayName</key>
-    <string>Graphe</string>
+    <string>Sofer</string>
     <key>CFBundleExecutable</key>
-    <string>graphe</string>
+    <string>sofer</string>
     <key>CFBundleIconFile</key>
-    <string>Graphe.icns</string>
+    <string>Sofer.icns</string>
     <key>CFBundleIdentifier</key>
-    <string>com.occupyjoshua.graphe</string>
+    <string>com.occupyjoshua.sofer</string>
     <key>CFBundleInfoDictionaryVersion</key>
     <string>6.0</string>
     <key>CFBundleName</key>
-    <string>Graphe</string>
+    <string>Sofer</string>
     <key>CFBundlePackageType</key>
     <string>APPL</string>
     <key>CFBundleShortVersionString</key>
@@ -277,12 +277,12 @@ def make_targz(src_root: Path, out_tar: Path, prefix: str) -> None:
 
 
 def populate_windows_stage(stage: Path, binary: Path, portable: bool) -> None:
-    shutil.copy2(binary, stage / "graphe.exe")
-    ico = ROOT / "assets" / "icons" / "graphe.ico"
+    shutil.copy2(binary, stage / "sofer.exe")
+    ico = ROOT / "assets" / "icons" / "sofer.ico"
     if ico.is_file():
-        shutil.copy2(ico, stage / "graphe.ico")
+        shutil.copy2(ico, stage / "sofer.ico")
     if portable:
-        (stage / "graphe.portable").write_text("", encoding="utf-8")
+        (stage / "sofer.portable").write_text("", encoding="utf-8")
     shutil.copy2(ROOT / "LICENSE", stage / "LICENSE")
     (stage / "QUICKSTART.txt").write_text(QUICKSTART_WINDOWS, encoding="utf-8")
     populate_resources(stage / "resources")
@@ -297,7 +297,7 @@ def package_windows(
 ) -> Path:
     if not binary.is_file():
         raise FileNotFoundError(f"Windows binary not found: {binary}")
-    bundle_name = f"graphe-{version}-windows-x86_64"
+    bundle_name = f"sofer-{version}-windows-x86_64"
     suffix = "-portable.zip" if portable else ".zip"
     out_zip = out_dir / f"{bundle_name}{suffix}"
     if stage_dir is not None:
@@ -307,7 +307,7 @@ def package_windows(
         populate_windows_stage(stage_dir, binary, portable=portable)
         make_zip(stage_dir, out_zip, prefix=bundle_name)
     else:
-        with tempfile.TemporaryDirectory(prefix="graphe-pkg-win-") as td:
+        with tempfile.TemporaryDirectory(prefix="sofer-pkg-win-") as td:
             stage = Path(td)
             populate_windows_stage(stage, binary, portable=portable)
             make_zip(stage, out_zip, prefix=bundle_name)
@@ -320,16 +320,16 @@ def build_macos_icns(dst_icns: Path) -> bool:
         return False
     icon_dir = ROOT / "assets" / "icons"
     mapping = [
-        ("icon_32x32.png", "graphe-32.png"),
-        ("icon_32x32@2x.png", "graphe-64.png"),
-        ("icon_128x128.png", "graphe-128.png"),
-        ("icon_128x128@2x.png", "graphe-256.png"),
-        ("icon_256x256.png", "graphe-256.png"),
-        ("icon_256x256@2x.png", "graphe-512.png"),
-        ("icon_512x512.png", "graphe-512.png"),
+        ("icon_32x32.png", "sofer-32.png"),
+        ("icon_32x32@2x.png", "sofer-64.png"),
+        ("icon_128x128.png", "sofer-128.png"),
+        ("icon_128x128@2x.png", "sofer-256.png"),
+        ("icon_256x256.png", "sofer-256.png"),
+        ("icon_256x256@2x.png", "sofer-512.png"),
+        ("icon_512x512.png", "sofer-512.png"),
     ]
-    with tempfile.TemporaryDirectory(prefix="graphe-iconset-") as td:
-        iset = Path(td) / "Graphe.iconset"
+    with tempfile.TemporaryDirectory(prefix="sofer-iconset-") as td:
+        iset = Path(td) / "Sofer.iconset"
         iset.mkdir()
         for out_name, src_name in mapping:
             src = icon_dir / src_name
@@ -346,22 +346,22 @@ def package_macos(version: str, binary: Path, out_dir: Path, make_dmg: bool = Tr
     if not binary.is_file():
         raise FileNotFoundError(f"macOS binary not found: {binary}")
     out_dir.mkdir(parents=True, exist_ok=True)
-    bundle_base = f"graphe-{version}-macos-arm64"
-    with tempfile.TemporaryDirectory(prefix="graphe-pkg-mac-") as td:
+    bundle_base = f"sofer-{version}-macos-arm64"
+    with tempfile.TemporaryDirectory(prefix="sofer-pkg-mac-") as td:
         stage = Path(td)
-        app = stage / "Graphe.app"
+        app = stage / "Sofer.app"
         contents = app / "Contents"
         macos_dir = contents / "MacOS"
         res_dir = contents / "Resources"
         macos_dir.mkdir(parents=True, exist_ok=True)
         res_dir.mkdir(parents=True, exist_ok=True)
 
-        dst_bin = macos_dir / "graphe"
+        dst_bin = macos_dir / "sofer"
         shutil.copy2(binary, dst_bin)
         dst_bin.chmod(dst_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
         (contents / "Info.plist").write_text(macos_info_plist(version), encoding="utf-8")
-        build_macos_icns(res_dir / "Graphe.icns")
+        build_macos_icns(res_dir / "Sofer.icns")
         shutil.copy2(ROOT / "LICENSE", res_dir / "LICENSE")
         (stage / "QUICKSTART.txt").write_text(QUICKSTART_MACOS, encoding="utf-8")
 
@@ -389,7 +389,7 @@ def package_macos(version: str, binary: Path, out_dir: Path, make_dmg: bool = Tr
                     hdiutil,
                     "create",
                     "-volname",
-                    "Graphe",
+                    "Sofer",
                     "-srcfolder",
                     str(stage),
                     "-ov",
@@ -415,12 +415,12 @@ def package_linux(
 ) -> Path:
     if not binary.is_file():
         raise FileNotFoundError(f"Linux binary not found: {binary}")
-    bundle_name = f"graphe-{version}-linux-x86_64"
+    bundle_name = f"sofer-{version}-linux-x86_64"
     suffix = "-portable.tar.gz" if portable else ".tar.gz"
     out_tar = out_dir / f"{bundle_name}{suffix}"
-    with tempfile.TemporaryDirectory(prefix="graphe-pkg-lin-") as td:
+    with tempfile.TemporaryDirectory(prefix="sofer-pkg-lin-") as td:
         stage = Path(td)
-        dst_bin = stage / "graphe"
+        dst_bin = stage / "sofer"
         shutil.copy2(binary, dst_bin)
         dst_bin.chmod(dst_bin.stat().st_mode | stat.S_IXUSR | stat.S_IXGRP | stat.S_IXOTH)
 
@@ -435,24 +435,24 @@ def package_linux(
                     check=False,
                 )
 
-        launcher = stage / "graphe.sh"
+        launcher = stage / "sofer.sh"
         launcher.write_text(LINUX_LAUNCHER, encoding="utf-8")
         launcher.chmod(0o755)
         installer = stage / "install.sh"
         installer.write_text(LINUX_INSTALLER, encoding="utf-8")
         installer.chmod(0o755)
         if portable:
-            (stage / "graphe.portable").write_text("", encoding="utf-8")
+            (stage / "sofer.portable").write_text("", encoding="utf-8")
         shutil.copy2(ROOT / "LICENSE", stage / "LICENSE")
         (stage / "QUICKSTART.txt").write_text(QUICKSTART_LINUX, encoding="utf-8")
-        if (ROOT / "packaging" / "graphe.desktop").is_file():
-            shutil.copy2(ROOT / "packaging" / "graphe.desktop", stage / "graphe.desktop")
+        if (ROOT / "packaging" / "sofer.desktop").is_file():
+            shutil.copy2(ROOT / "packaging" / "sofer.desktop", stage / "sofer.desktop")
 
         icons_dir = stage / "icons"
         icons_dir.mkdir(parents=True, exist_ok=True)
         for src_name, dst_name in [
-            ("graphe.svg", "graphe.svg"),
-            ("graphe-256.png", "graphe-256.png"),
+            ("sofer.svg", "sofer.svg"),
+            ("sofer-256.png", "sofer-256.png"),
         ]:
             src_ic = ROOT / "assets" / "icons" / src_name
             if src_ic.is_file():
@@ -465,8 +465,8 @@ def package_linux(
 
 def package_packs_cache(out_dir: Path) -> Path:
     """Create a CI transfer archive containing all 28 built packs (for sharing across OS jobs)."""
-    out_zip = out_dir / "graphe-all-packs.zip"
-    with tempfile.TemporaryDirectory(prefix="graphe-pkg-packs-") as td:
+    out_zip = out_dir / "sofer-all-packs.zip"
+    with tempfile.TemporaryDirectory(prefix="sofer-pkg-packs-") as td:
         stage = Path(td)
         res = stage / "resources"
         for pid in BUNDLE_PACKS:
@@ -476,7 +476,7 @@ def package_packs_cache(out_dir: Path) -> Path:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Package Graphe release bundles.")
+    ap = argparse.ArgumentParser(description="Package Sofer release bundles.")
     ap.add_argument(
         "--target",
         required=True,
@@ -487,13 +487,13 @@ def main() -> int:
     ap.add_argument("--wgpu-lib", default="/usr/local/lib/libwgpu_native.so")
     ap.add_argument("--out-dir", default=str(ROOT / "dist"))
     ap.add_argument("--stage-dir", default="", help="Optional persistent stage dir (Windows installer)")
-    ap.add_argument("--portable", action="store_true", help="Include graphe.portable USB-mode marker")
+    ap.add_argument("--portable", action="store_true", help="Include sofer.portable USB-mode marker")
     ap.add_argument("--no-dmg", action="store_true", help="Package macOS as .tar.gz instead of .dmg")
     args = ap.parse_args()
 
     out_dir = Path(args.out_dir)
     if args.target == "windows-x86_64":
-        bin_path = Path(args.binary) if args.binary else ROOT / "graphe.exe"
+        bin_path = Path(args.binary) if args.binary else ROOT / "sofer.exe"
         stage_dir = Path(args.stage_dir) if args.stage_dir else None
         archive = package_windows(
             args.version,
@@ -503,10 +503,10 @@ def main() -> int:
             stage_dir=stage_dir,
         )
     elif args.target == "macos-arm64":
-        bin_path = Path(args.binary) if args.binary else ROOT / "graphe"
+        bin_path = Path(args.binary) if args.binary else ROOT / "sofer"
         archive = package_macos(args.version, bin_path, out_dir, make_dmg=not args.no_dmg)
     elif args.target == "linux-x86_64":
-        bin_path = Path(args.binary) if args.binary else ROOT / "graphe"
+        bin_path = Path(args.binary) if args.binary else ROOT / "sofer"
         archive = package_linux(
             args.version,
             bin_path,

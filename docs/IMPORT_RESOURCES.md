@@ -1,6 +1,6 @@
 # Importing & Building Custom Resource Packs (BYOR Guide)
 
-Graphe is **Bring Your Own Resource (BYOR)**. Every Bible, commentary, cross-reference set, interlinear alignment, lexicon, and topical/Bible dictionary is a folder under `resources/<pack-id>/` containing exactly two files:
+Sofer is **Bring Your Own Resource (BYOR)**. Every Bible, commentary, cross-reference set, interlinear alignment, lexicon, and topical/Bible dictionary is a folder under `resources/<pack-id>/` containing exactly two files:
 
 ```text
 resources/<pack-id>/
@@ -15,14 +15,14 @@ Personal notes, highlights, bookmarks, and preferences live separately in `user/
 ## 1. Quickstart for Humans
 
 ### Option A: Import from the app (`Ctrl+L`)
-1. Open Graphe and press `Ctrl+L` (or click the `BSB` badge → **Pack library…**).
+1. Open Sofer and press `Ctrl+L` (or click the `BSB` badge → **Pack library…**).
 2. Click **+ Import pack**.
 3. Enter the **absolute path** to a folder that contains both `manifest.toml` and `pack.db`, then press `Enter` (or click **Import**).
-4. Graphe copies the folder into `resources/<folder-name>/` (refusing to overwrite an existing pack with the same folder name) and immediately mounts it.
+4. Sofer copies the folder into `resources/<folder-name>/` (refusing to overwrite an existing pack with the same folder name) and immediately mounts it.
 
 ### Option B: Drop a folder in manually
 1. Copy your pack folder into `resources/<pack-id>/`.
-2. In Graphe, press `Ctrl+L` and click **Rescan** (or restart Graphe).
+2. In Sofer, press `Ctrl+L` and click **Rescan** (or restart Sofer).
 3. Toggle packs on/off with the switch on each row. For `bible` packs, click **Set primary** or **Set pane 2** (or use the top-bar `[BSB]` translation popover).
 
 ### Rebuilding the bundled open-licensed packs
@@ -43,10 +43,10 @@ python3 pack-builder/build_extra_packs.py --download
 
 ## 2. Quickstart for AI Agents (Complete Contract)
 
-When converting a user's source data (USFM, CSV, TSV, JSON, Markdown, EPUB, SQLite, or SWORD export) into a Graphe pack, follow this contract exactly. Uses only Python's standard library (`sqlite3`) and helpers from [`pack-builder/canon.py`](../pack-builder/canon.py).
+When converting a user's source data (USFM, CSV, TSV, JSON, Markdown, EPUB, SQLite, or SWORD export) into a Sofer pack, follow this contract exactly. Uses only Python's standard library (`sqlite3`) and helpers from [`pack-builder/canon.py`](../pack-builder/canon.py).
 
 ### Critical `pkg/bsqlite` v0.0.26 Hard Rules
-Violating any of these will cause Graphe's pure-Blood SQLite engine to fail or misread the pack:
+Violating any of these will cause Sofer's pure-Blood SQLite engine to fail or misread the pack:
 
 1. **Database PRAGMAs:** Always set:
    ```sql
@@ -63,7 +63,7 @@ Violating any of these will cause Graphe's pure-Blood SQLite engine to fail or m
    - Insert rows with explicit `rowid = verse_id`.
 3. **Optimize and replace atomically:** Build into `pack.db.tmp`, run `ANALYZE;` then `VACUUM;`, close the connection, verify it, and move it into place with `os.replace(tmp_db, pack_db)`.
 4. **Mixed-BiDi safety for LTR English text:** Do not leave a leading Hebrew/Arabic character at the start of an English verse (e.g., Psalm 119 acrostic letters). Keep Latin labels (`NUN. Thy word...`) or put the RTL text in its own `direction = "rtl"` pack.
-5. **Single-line TOML values:** Graphe's parser in [`core/src/library.blood`](../core/src/library.blood) parses `key = "value"` and integer `key = 1` lines. Escape `\` as `\\` and `"` as `\"`; avoid multiline TOML strings and nested `[tables]`.
+5. **Single-line TOML values:** Sofer's parser in [`core/src/library.blood`](../core/src/library.blood) parses `key = "value"` and integer `key = 1` lines. Escape `\` as `\\` and `"` as `\"`; avoid multiline TOML strings and nested `[tables]`.
 
 ### Canonical `verse_id` Encoding (`BBCCCVVV`)
 Every table across every pack kind keys verses by the same sortable 32-bit integer:
@@ -167,9 +167,9 @@ CREATE TABLE entries (
 CREATE INDEX idx_comm_range ON entries(book_id, chapter, start_verse_id, end_verse_id);
 ```
 
-- Graphe matches any row where `book_id = ? AND chapter = ? AND start_verse_id <= ? AND end_verse_id >= ?`.
+- Sofer matches any row where `book_id = ? AND chapter = ? AND start_verse_id <= ? AND end_verse_id >= ?`.
 - For verse-range comments (e.g., John 1:1–5), set `start_verse_id = 43001001`, `end_verse_id = 43001005`, `ref_label = "John 1:1-5"`.
-- Multiple commentary packs can be mounted simultaneously; Graphe aggregates them all in the **Comm** tab.
+- Multiple commentary packs can be mounted simultaneously; Sofer aggregates them all in the **Comm** tab.
 
 ### Kind 3: `xref` (Cross-References)
 ```sql
@@ -279,7 +279,7 @@ CREATE VIRTUAL TABLE entries_fts USING fts5(headword, summary, body);
 
 - `entries_fts` must be standalone FTS5 (no `UNINDEXED` or `content=...`) with explicit `rowid = entries.id`.
 - `entry_refs` powers both clickable Scripture links inside articles and live verse-linked topics in the **Topics** tab.
-- Multiple `dictionary` packs can be mounted simultaneously; Graphe searches and aggregates them in the **Topics** tab and `Ctrl+K`.
+- Multiple `dictionary` packs can be mounted simultaneously; Sofer searches and aggregates them in the **Topics** tab and `Ctrl+K`.
 
 ---
 
@@ -443,7 +443,7 @@ os.replace(tmp_db, out_dir / "pack.db")
 3. **In-app smoke test:**
    ```sh
    blood test
-   ./graphe --library
+   ./sofer --library
    ```
    Confirm the pack appears in **Pack library** (`Ctrl+L`) with its short badge, file size, and license/attribution footer.
 

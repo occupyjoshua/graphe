@@ -1,4 +1,4 @@
-# Graphe Resource Packs
+# Sofer Resource Packs
 
 Each resource pack (Bible, lexicon, word alignment, cross-references, commentary, or dictionary/topical index) is a folder under `resources/<pack-id>/` with two files:
 

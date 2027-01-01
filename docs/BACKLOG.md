@@ -1,4 +1,4 @@
-# Graphe Backlog
+# Sofer Backlog
 
 - [x] Faster scrolling on laptop touchpad (increase touchpad/wheel scroll multiplier + PageUp/PageDown / Shift+wheel fast scroll).
 - [x] Clamp reader scroll bounds so you cannot scroll past the top of chapter 1 (above verse 1 into blank space) or past the bottom of the chapter.
@@ -15,9 +15,9 @@
 - [x] Version control & remotes: ensure clean git repo, commit verified work, and mirror to private Gitea and GitHub.
 - [x] Top bar breadcrumb lists current verse (updates live on jump, click, scroll, and chapter step).
 - [x] Investigate and fix weird hairline underline in the UI (removed full-width horizontal underline beneath anchored verse; replaced with subtle 2pt vertical left margin tick in Inspector/Workbench).
-- [x] Provide overview of Graphe's runtime performance and system requirements.
+- [x] Provide overview of Sofer's runtime performance and system requirements.
 - [x] Deployment Step 1: Replace Linux-only shell calls (`wl-copy`, `cp -r`) and fix exe-relative / OS user-data path resolution + empty-resources guard.
-- [x] Deployment Step 2: Add GitHub Actions build workflow (`windows-latest` + `ubuntu-latest`) to build & verify `graphe.exe` and Linux binary.
+- [x] Deployment Step 2: Add GitHub Actions build workflow (`windows-latest` + `ubuntu-latest`) to build & verify `sofer.exe` and Linux binary.
 - [x] Deployment Step 3: Package portable release bundles (core 6 starter packs + fonts, separate commentary packs, Linux `libwgpu_native.so` bundling, README download instructions).
 - [x] Right-click context menu on Bible text (word study, inline highlight swatches, copy, note, bookmark, enabled study tabs, display & preferences).
 - [x] Make full Greek (NT) and Hebrew (OT) original-language texts available as standalone readable/linkable Bible packs (selectable in Pane 1 / Pane 2, clickable words linked to Strong's/lexicon/study panes).
@@ -25,11 +25,11 @@
 - [x] Optimize layout & workspace switching latency so changing layouts/panes is instant (skip redundant SQLite reloads and chapter re-tokenization when verse/packs haven't changed).
 - [x] Redesign the Study Inspector tab selector so tabs read cleanly as clickable, uncluttered controls with clear active state and breathing room.
 - [x] Make Written in Blood a true Easter egg (hidden from normal theme cycle/UI, triggered by clicking the word "blood" in Scripture — plus CLI `--theme blood` / escape back to Obsidian/Linen).
-- [x] Re-shoot Graphe trailer spotlighting Archival Linen by default with a crisp swap to Warm Obsidian, fixing the Church Fathers command-palette freeze, and weaving a tasteful "Written in Blood" creative moment into the trailer/marketing.
+- [x] Re-shoot Sofer trailer spotlighting Archival Linen by default with a crisp swap to Warm Obsidian, fixing the Church Fathers command-palette freeze, and weaving a tasteful "Written in Blood" creative moment into the trailer/marketing.
 - [x] Publish a passing GitHub Release tag so the Releases sidebar and badge populate on GitHub.
 - [x] Phase 1 2D tiling split tree: arbitrary horizontal/vertical splits (up to 6 panes), resizable H/V dividers, per-pane header controls (`Split Right`, `Split Down`, `Zoom`, `···` menu, `Close`), drag-to-dock drop zones (`Left`/`Right`/`Top`/`Bottom`/`Swap`), `Study Grid` preset, and SQLite layout-tree persistence.
 - [x] Right-click tiling menu: right-clicking a pane (header/body, plus split/zoom actions in the Bible right-click menu) opens the pane action menu for Split right, Split down, Zoom, Switch pane, Reset splits, and Close.
 - [x] Phase 2 live multi-tab workspaces + toggleable left sidebar / top tab bar + visual layout template picker.
 - [x] Phase 3 floating/minimizable panes + Vim `j`/`k` verse stepping & next/previous word-occurrence navigation.
 - [x] Fix Link Set A parallel Greek/Hebrew ↔ English follow-along drift (visual character width + exact verse-anchored sync).
-- [x] v0.2 public launch: remove `graphe.portable` from default releases so upgrades preserve OS AppData `notes.db`, add Windows Inno Setup installer + `.exe` icon, add macOS Apple Silicon (`.app` / `.dmg`) CI build, default new installs to Archival Linen, bump `version()` to `0.2.0`, add in-app `?` Help / Shortcuts + mini keyboard-first tutorial, add Notes Markdown export & `notes.db` backup, update and deploy `site/` (with keyboard-first mini tutorial + direct downloads + SmartScreen/Gatekeeper notes), and unify README/docs.
+- [x] v0.2 public launch: remove `sofer.portable` from default releases so upgrades preserve OS AppData `notes.db`, add Windows Inno Setup installer + `.exe` icon, add macOS Apple Silicon (`.app` / `.dmg`) CI build, default new installs to Archival Linen, bump `version()` to `0.2.0`, add in-app `?` Help / Shortcuts + mini keyboard-first tutorial, add Notes Markdown export & `notes.db` backup, update and deploy `site/` (with keyboard-first mini tutorial + direct downloads + SmartScreen/Gatekeeper notes), and unify README/docs.
