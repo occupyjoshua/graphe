@@ -25,15 +25,72 @@ pub struct HighlightEntry {
 }
 
 @derive(Eq, Show)
+pub struct SavedWorkspace {
+    pub id: str
+    pub name: str
+    pub builtin: bool
+    pub pane2_role: str
+    pub pane3_role: str
+    pub split_2_pct: u32
+    pub split_3_p1_pct: u32
+    pub split_3_p2_pct: u32
+    pub primary_pack: str
+    pub secondary_pack: str
+    pub inspector_tab: str
+    pub link_pane2: bool
+    pub link_inspector: bool
+    pub link_inspector_scroll: bool
+    pub show_vnums: bool
+    pub show_headings: bool
+    pub line_spacing: u32
+    pub measure_mode: u32
+    pub verse_layout: u32
+}
+
+@derive(Eq, Show)
 pub struct WorkspacePrefs {
     pub book_id: u32
     pub chapter: u32
     pub active_verse: u32
     pub theme: str
     pub layout: str
+    pub active_workspace: str = "focus"
+    pub pane2_role: str = "none"
+    pub pane3_role: str = "none"
+    pub split_2_pct: u32 = 56u32
+    pub split_3_p1_pct: u32 = 36u32
+    pub split_3_p2_pct: u32 = 32u32
+    pub inspector_tab: str = "greek"
+    pub link_pane2: bool = true
+    pub link_inspector: bool = true
+    pub link_inspector_scroll: bool = false
     pub prose_size: u32
+    pub line_spacing: u32 = 1u32
+    pub measure_mode: u32 = 1u32
+    pub verse_layout: u32 = 0u32
     pub show_vnums: bool
+    pub show_headings: bool = true
+    pub show_footnotes: bool = true
+    pub show_dropcaps: bool = true
+    pub show_highlights: bool = true
+    pub show_margin_marks: bool = true
     pub use_alt_serif: bool
+    pub scroll_speed: u32 = 1u32
+    pub zen_mode: bool = false
+    pub enabled_tabs: str = "greek,xrefs,parallel,comm,notes,search"
+    pub show_gutter_rail: bool = true
+    pub inline_word_clicks: bool = true
+    pub startup_workspace: str = "last"
+    pub bible_priority: str = ""
+    pub comm_priority: str = ""
+    pub hl_label_brass: str = "Brass"
+    pub hl_label_sage: str = "Sage"
+    pub hl_label_slate: str = "Slate"
+    pub hl_label_crimson: str = "Crimson"
+    pub hl_label_lavender: str = "Lavender"
+    pub copy_ref_pos: u32 = 0u32
+    pub copy_include_trans: bool = true
+    pub copy_include_vnum: bool = false
     pub primary_pack: str
     pub secondary_pack: str
     pub unmounted_packs: str
@@ -46,12 +103,202 @@ pub fn default_workspace_prefs() -> WorkspacePrefs {
         active_verse: 0u32,
         theme: "obsidian",
         layout: "focus",
+        active_workspace: "focus",
+        pane2_role: "none",
+        pane3_role: "none",
+        split_2_pct: 56u32,
+        split_3_p1_pct: 36u32,
+        split_3_p2_pct: 32u32,
+        inspector_tab: "greek",
+        link_pane2: true,
+        link_inspector: true,
+        link_inspector_scroll: false,
         prose_size: 19u32,
+        line_spacing: 1u32,
+        measure_mode: 1u32,
+        verse_layout: 0u32,
         show_vnums: true,
+        show_headings: true,
+        show_footnotes: true,
+        show_dropcaps: true,
+        show_highlights: true,
+        show_margin_marks: true,
         use_alt_serif: false,
+        scroll_speed: 1u32,
+        zen_mode: false,
+        enabled_tabs: "greek,xrefs,parallel,comm,notes,search",
+        show_gutter_rail: true,
+        inline_word_clicks: true,
+        startup_workspace: "last",
+        bible_priority: "",
+        comm_priority: "",
+        hl_label_brass: "Brass",
+        hl_label_sage: "Sage",
+        hl_label_slate: "Slate",
+        hl_label_crimson: "Crimson",
+        hl_label_lavender: "Lavender",
+        copy_ref_pos: 0u32,
+        copy_include_trans: true,
+        copy_include_vnum: false,
         primary_pack: "bsb",
         secondary_pack: "kjv",
         unmounted_packs: "",
+    }
+}
+
+pub fn builtin_workspaces() -> Vec<SavedWorkspace> {
+    [
+        SavedWorkspace {
+            id: "focus",
+            name: "Focus",
+            builtin: true,
+            pane2_role: "none",
+            pane3_role: "none",
+            split_2_pct: 56u32,
+            split_3_p1_pct: 36u32,
+            split_3_p2_pct: 32u32,
+            primary_pack: "",
+            secondary_pack: "",
+            inspector_tab: "greek",
+            link_pane2: true,
+            link_inspector: true,
+            link_inspector_scroll: false,
+            show_vnums: true,
+            show_headings: true,
+            line_spacing: 1u32,
+            measure_mode: 1u32,
+            verse_layout: 0u32,
+        },
+        SavedWorkspace {
+            id: "study",
+            name: "Study",
+            builtin: true,
+            pane2_role: "inspector",
+            pane3_role: "none",
+            split_2_pct: 56u32,
+            split_3_p1_pct: 36u32,
+            split_3_p2_pct: 32u32,
+            primary_pack: "",
+            secondary_pack: "",
+            inspector_tab: "greek",
+            link_pane2: true,
+            link_inspector: true,
+            link_inspector_scroll: false,
+            show_vnums: true,
+            show_headings: true,
+            line_spacing: 1u32,
+            measure_mode: 1u32,
+            verse_layout: 0u32,
+        },
+        SavedWorkspace {
+            id: "workbench",
+            name: "Workbench",
+            builtin: true,
+            pane2_role: "parallel",
+            pane3_role: "inspector",
+            split_2_pct: 56u32,
+            split_3_p1_pct: 36u32,
+            split_3_p2_pct: 32u32,
+            primary_pack: "",
+            secondary_pack: "",
+            inspector_tab: "greek",
+            link_pane2: true,
+            link_inspector: true,
+            link_inspector_scroll: false,
+            show_vnums: true,
+            show_headings: true,
+            line_spacing: 1u32,
+            measure_mode: 1u32,
+            verse_layout: 0u32,
+        },
+        SavedWorkspace {
+            id: "exegesis",
+            name: "Exegesis",
+            builtin: true,
+            pane2_role: "greek",
+            pane3_role: "commentary",
+            split_2_pct: 56u32,
+            split_3_p1_pct: 34u32,
+            split_3_p2_pct: 33u32,
+            primary_pack: "",
+            secondary_pack: "",
+            inspector_tab: "greek",
+            link_pane2: true,
+            link_inspector: true,
+            link_inspector_scroll: true,
+            show_vnums: true,
+            show_headings: true,
+            line_spacing: 1u32,
+            measure_mode: 1u32,
+            verse_layout: 0u32,
+        },
+        SavedWorkspace {
+            id: "sermon-prep",
+            name: "Sermon Prep",
+            builtin: true,
+            pane2_role: "commentary",
+            pane3_role: "notes",
+            split_2_pct: 56u32,
+            split_3_p1_pct: 34u32,
+            split_3_p2_pct: 33u32,
+            primary_pack: "",
+            secondary_pack: "",
+            inspector_tab: "notes",
+            link_pane2: true,
+            link_inspector: true,
+            link_inspector_scroll: false,
+            show_vnums: true,
+            show_headings: true,
+            line_spacing: 1u32,
+            measure_mode: 1u32,
+            verse_layout: 0u32,
+        },
+        SavedWorkspace {
+            id: "devotional",
+            name: "Devotional",
+            builtin: true,
+            pane2_role: "none",
+            pane3_role: "none",
+            split_2_pct: 56u32,
+            split_3_p1_pct: 36u32,
+            split_3_p2_pct: 32u32,
+            primary_pack: "",
+            secondary_pack: "",
+            inspector_tab: "notes",
+            link_pane2: true,
+            link_inspector: true,
+            link_inspector_scroll: false,
+            show_vnums: false,
+            show_headings: false,
+            line_spacing: 2u32,
+            measure_mode: 0u32,
+            verse_layout: 0u32,
+        },
+    ]
+}
+
+pub fn slugify_workspace_id(name: str) -> str {
+    let buf = std.bytes.Bytes.new()
+    let prev_dash = true
+    for i in 0u64..name.len() {
+        let b = name.byte(i)
+        if b >= 65u8 && b <= 90u8 {
+            buf.push_byte(b + 32u8)
+            prev_dash = false
+        } else if (b >= 97u8 && b <= 122u8) || (b >= 48u8 && b <= 57u8) {
+            buf.push_byte(b)
+            prev_dash = false
+        } else if !prev_dash {
+            buf.push_byte(45u8)
+            prev_dash = true
+        }
+    }
+    let raw = std.text.from_utf8_slice(buf.view_of()) ?? ""
+    let trimmed = raw.trim_matches("-")
+    if trimmed.is_empty() {
+        "custom-workspace"
+    } else {
+        "custom-${trimmed}"
     }
 }
 
@@ -77,6 +324,7 @@ priv fn ensure_user_schema(mut db: bsqlite.Database) needs { std.sys.Fs } fails 
         "CREATE VIRTUAL TABLE IF NOT EXISTS notes_fts USING fts5(title, body)",
         "CREATE TABLE IF NOT EXISTS bookmarks (id INTEGER PRIMARY KEY AUTOINCREMENT, verse_id INTEGER NOT NULL, end_verse_id INTEGER, label TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT '')",
         "CREATE INDEX IF NOT EXISTS idx_bookmarks_verse ON bookmarks(verse_id)",
+        "CREATE TABLE IF NOT EXISTS saved_workspaces (id TEXT PRIMARY KEY, name TEXT NOT NULL, pane2_role TEXT NOT NULL, pane3_role TEXT NOT NULL, split_2_pct INTEGER NOT NULL DEFAULT 56, split_3_p1_pct INTEGER NOT NULL DEFAULT 36, split_3_p2_pct INTEGER NOT NULL DEFAULT 32, primary_pack TEXT NOT NULL DEFAULT '', secondary_pack TEXT NOT NULL DEFAULT '', inspector_tab TEXT NOT NULL DEFAULT 'greek', link_pane2 INTEGER NOT NULL DEFAULT 1, link_inspector INTEGER NOT NULL DEFAULT 1, link_inspector_scroll INTEGER NOT NULL DEFAULT 0, show_vnums INTEGER NOT NULL DEFAULT 1, show_headings INTEGER NOT NULL DEFAULT 1, line_spacing INTEGER NOT NULL DEFAULT 1, measure_mode INTEGER NOT NULL DEFAULT 1, verse_layout INTEGER NOT NULL DEFAULT 0)",
     ]
     for s in stmts {
         let _ = try { db.exec(s)? } catch { e => fail .Sql(e) }
@@ -109,6 +357,7 @@ pub fn load_workspace_prefs(db_path: str) -> WorkspacePrefs needs { std.sys.Fs }
     }
     defer db.close()
     let qres = try db.query("SELECT key, value FROM workspace_state")
+    let has_pane_roles = false
     if qres is .Ok(rs) {
         for row in rs.rows {
             if row.vals.len() < 2u64 { continue }
@@ -129,17 +378,96 @@ pub fn load_workspace_prefs(db_path: str) -> WorkspacePrefs needs { std.sys.Fs }
                 },
                 "theme" => prefs.theme = v,
                 "layout" => prefs.layout = v,
+                "active_workspace" => if !v.is_empty() { prefs.active_workspace = v },
+                "pane2_role" => {
+                    prefs.pane2_role = v
+                    has_pane_roles = true
+                },
+                "pane3_role" => {
+                    prefs.pane3_role = v
+                    has_pane_roles = true
+                },
+                "split_2_pct" => {
+                    let n = std.num.parse_u64(v) ?? 56u64
+                    if n >= 30u64 && n <= 75u64 { prefs.split_2_pct = n.to_u32() }
+                },
+                "split_3_p1_pct" => {
+                    let n = std.num.parse_u64(v) ?? 36u64
+                    if n >= 22u64 && n <= 56u64 { prefs.split_3_p1_pct = n.to_u32() }
+                },
+                "split_3_p2_pct" => {
+                    let n = std.num.parse_u64(v) ?? 32u64
+                    if n >= 18u64 && n <= 50u64 { prefs.split_3_p2_pct = n.to_u32() }
+                },
+                "inspector_tab" => if !v.is_empty() { prefs.inspector_tab = v },
+                "link_pane2" => prefs.link_pane2 = v != "0",
+                "link_inspector" => prefs.link_inspector = v != "0",
+                "link_inspector_scroll" => prefs.link_inspector_scroll = v == "1",
                 "prose_size" => {
                     let n = std.num.parse_u64(v) ?? 19u64
                     if n >= 15u64 && n <= 26u64 { prefs.prose_size = n.to_u32() }
                 },
+                "line_spacing" => {
+                    let n = std.num.parse_u64(v) ?? 1u64
+                    if n <= 2u64 { prefs.line_spacing = n.to_u32() }
+                },
+                "measure_mode" => {
+                    let n = std.num.parse_u64(v) ?? 1u64
+                    if n <= 2u64 { prefs.measure_mode = n.to_u32() }
+                },
+                "verse_layout" => {
+                    let n = std.num.parse_u64(v) ?? 0u64
+                    if n <= 1u64 { prefs.verse_layout = n.to_u32() }
+                },
                 "show_vnums" => prefs.show_vnums = v != "0",
+                "show_headings" => prefs.show_headings = v != "0",
+                "show_footnotes" => prefs.show_footnotes = v != "0",
+                "show_dropcaps" => prefs.show_dropcaps = v != "0",
+                "show_highlights" => prefs.show_highlights = v != "0",
+                "show_margin_marks" => prefs.show_margin_marks = v != "0",
                 "use_alt_serif" => prefs.use_alt_serif = v == "1",
+                "scroll_speed" => {
+                    let n = std.num.parse_u64(v) ?? 1u64
+                    if n <= 2u64 { prefs.scroll_speed = n.to_u32() }
+                },
+                "zen_mode" => prefs.zen_mode = v == "1",
+                "enabled_tabs" => if !v.is_empty() { prefs.enabled_tabs = v },
+                "show_gutter_rail" => prefs.show_gutter_rail = v != "0",
+                "inline_word_clicks" => prefs.inline_word_clicks = v != "0",
+                "startup_workspace" => if !v.is_empty() { prefs.startup_workspace = v },
+                "bible_priority" => prefs.bible_priority = v,
+                "comm_priority" => prefs.comm_priority = v,
+                "hl_label_brass" => if !v.is_empty() { prefs.hl_label_brass = v },
+                "hl_label_sage" => if !v.is_empty() { prefs.hl_label_sage = v },
+                "hl_label_slate" => if !v.is_empty() { prefs.hl_label_slate = v },
+                "hl_label_crimson" => if !v.is_empty() { prefs.hl_label_crimson = v },
+                "hl_label_lavender" => if !v.is_empty() { prefs.hl_label_lavender = v },
+                "copy_ref_pos" => {
+                    let n = std.num.parse_u64(v) ?? 0u64
+                    if n <= 2u64 { prefs.copy_ref_pos = n.to_u32() }
+                },
+                "copy_include_trans" => prefs.copy_include_trans = v != "0",
+                "copy_include_vnum" => prefs.copy_include_vnum = v == "1",
                 "primary_pack" => if !v.is_empty() { prefs.primary_pack = v },
                 "secondary_pack" => if !v.is_empty() { prefs.secondary_pack = v },
                 "unmounted_packs" => prefs.unmounted_packs = v,
                 _ => {},
             }
+        }
+    }
+    if !has_pane_roles {
+        if prefs.layout == "inspector" {
+            prefs.pane2_role = "inspector"
+            prefs.pane3_role = "none"
+            prefs.active_workspace = "study"
+        } else if prefs.layout == "workbench" {
+            prefs.pane2_role = "parallel"
+            prefs.pane3_role = "inspector"
+            prefs.active_workspace = "workbench"
+        } else {
+            prefs.pane2_role = "none"
+            prefs.pane3_role = "none"
+            prefs.active_workspace = "focus"
         }
     }
     if book_by_id(prefs.book_id) is .Some(b) {
@@ -167,12 +495,134 @@ pub fn save_workspace_prefs(db_path: str, prefs: WorkspacePrefs) needs { std.sys
     put_ws_kv(mut db, "active_verse", "${prefs.active_verse}")?
     put_ws_kv(mut db, "theme", prefs.theme)?
     put_ws_kv(mut db, "layout", prefs.layout)?
+    put_ws_kv(mut db, "active_workspace", prefs.active_workspace)?
+    put_ws_kv(mut db, "pane2_role", prefs.pane2_role)?
+    put_ws_kv(mut db, "pane3_role", prefs.pane3_role)?
+    put_ws_kv(mut db, "split_2_pct", "${prefs.split_2_pct}")?
+    put_ws_kv(mut db, "split_3_p1_pct", "${prefs.split_3_p1_pct}")?
+    put_ws_kv(mut db, "split_3_p2_pct", "${prefs.split_3_p2_pct}")?
+    put_ws_kv(mut db, "inspector_tab", prefs.inspector_tab)?
+    put_ws_kv(mut db, "link_pane2", if prefs.link_pane2 { "1" } else { "0" })?
+    put_ws_kv(mut db, "link_inspector", if prefs.link_inspector { "1" } else { "0" })?
+    put_ws_kv(mut db, "link_inspector_scroll", if prefs.link_inspector_scroll { "1" } else { "0" })?
     put_ws_kv(mut db, "prose_size", "${prefs.prose_size}")?
+    put_ws_kv(mut db, "line_spacing", "${prefs.line_spacing}")?
+    put_ws_kv(mut db, "measure_mode", "${prefs.measure_mode}")?
+    put_ws_kv(mut db, "verse_layout", "${prefs.verse_layout}")?
     put_ws_kv(mut db, "show_vnums", if prefs.show_vnums { "1" } else { "0" })?
+    put_ws_kv(mut db, "show_headings", if prefs.show_headings { "1" } else { "0" })?
+    put_ws_kv(mut db, "show_footnotes", if prefs.show_footnotes { "1" } else { "0" })?
+    put_ws_kv(mut db, "show_dropcaps", if prefs.show_dropcaps { "1" } else { "0" })?
+    put_ws_kv(mut db, "show_highlights", if prefs.show_highlights { "1" } else { "0" })?
+    put_ws_kv(mut db, "show_margin_marks", if prefs.show_margin_marks { "1" } else { "0" })?
     put_ws_kv(mut db, "use_alt_serif", if prefs.use_alt_serif { "1" } else { "0" })?
+    put_ws_kv(mut db, "scroll_speed", "${prefs.scroll_speed}")?
+    put_ws_kv(mut db, "zen_mode", if prefs.zen_mode { "1" } else { "0" })?
+    put_ws_kv(mut db, "enabled_tabs", prefs.enabled_tabs)?
+    put_ws_kv(mut db, "show_gutter_rail", if prefs.show_gutter_rail { "1" } else { "0" })?
+    put_ws_kv(mut db, "inline_word_clicks", if prefs.inline_word_clicks { "1" } else { "0" })?
+    put_ws_kv(mut db, "startup_workspace", prefs.startup_workspace)?
+    put_ws_kv(mut db, "bible_priority", prefs.bible_priority)?
+    put_ws_kv(mut db, "comm_priority", prefs.comm_priority)?
+    put_ws_kv(mut db, "hl_label_brass", prefs.hl_label_brass)?
+    put_ws_kv(mut db, "hl_label_sage", prefs.hl_label_sage)?
+    put_ws_kv(mut db, "hl_label_slate", prefs.hl_label_slate)?
+    put_ws_kv(mut db, "hl_label_crimson", prefs.hl_label_crimson)?
+    put_ws_kv(mut db, "hl_label_lavender", prefs.hl_label_lavender)?
+    put_ws_kv(mut db, "copy_ref_pos", "${prefs.copy_ref_pos}")?
+    put_ws_kv(mut db, "copy_include_trans", if prefs.copy_include_trans { "1" } else { "0" })?
+    put_ws_kv(mut db, "copy_include_vnum", if prefs.copy_include_vnum { "1" } else { "0" })?
     put_ws_kv(mut db, "primary_pack", prefs.primary_pack)?
     put_ws_kv(mut db, "secondary_pack", prefs.secondary_pack)?
     put_ws_kv(mut db, "unmounted_packs", prefs.unmounted_packs)?
+}
+
+// ============================================================================
+// SAVED CUSTOM WORKSPACES
+// ============================================================================
+pub fn list_saved_workspaces(db_path: str) -> Vec<SavedWorkspace> needs { std.sys.Fs } {
+    let out: Vec<SavedWorkspace> = []
+    if !(std.sys.Fs.exists(db_path) ?? false) {
+        return out
+    }
+    let open_res = try open_user_db(db_path)
+    let db = match move open_res {
+        .Ok(d) => move d,
+        .Err(_) => return out,
+    }
+    defer db.close()
+    let qres = try db.query(
+        "SELECT id, name, pane2_role, pane3_role, split_2_pct, split_3_p1_pct, split_3_p2_pct, primary_pack, secondary_pack, inspector_tab, link_pane2, link_inspector, link_inspector_scroll, show_vnums, show_headings, line_spacing, measure_mode, verse_layout FROM saved_workspaces ORDER BY name ASC",
+    )
+    if qres is .Ok(rs) {
+        for row in rs.rows {
+            if row.vals.len() < 18u64 { continue }
+            out.push(SavedWorkspace {
+                id: uval_str(row.vals[0u64]),
+                name: uval_str(row.vals[1u64]),
+                builtin: false,
+                pane2_role: uval_str(row.vals[2u64]),
+                pane3_role: uval_str(row.vals[3u64]),
+                split_2_pct: std.num.clamp(uval_i64(row.vals[4u64]), 30i64, 75i64).to_u32(),
+                split_3_p1_pct: std.num.clamp(uval_i64(row.vals[5u64]), 22i64, 56i64).to_u32(),
+                split_3_p2_pct: std.num.clamp(uval_i64(row.vals[6u64]), 18i64, 50i64).to_u32(),
+                primary_pack: uval_str(row.vals[7u64]),
+                secondary_pack: uval_str(row.vals[8u64]),
+                inspector_tab: uval_str(row.vals[9u64]),
+                link_pane2: uval_i64(row.vals[10u64]) != 0i64,
+                link_inspector: uval_i64(row.vals[11u64]) != 0i64,
+                link_inspector_scroll: uval_i64(row.vals[12u64]) != 0i64,
+                show_vnums: uval_i64(row.vals[13u64]) != 0i64,
+                show_headings: uval_i64(row.vals[14u64]) != 0i64,
+                line_spacing: std.num.clamp(uval_i64(row.vals[15u64]), 0i64, 2i64).to_u32(),
+                measure_mode: std.num.clamp(uval_i64(row.vals[16u64]), 0i64, 2i64).to_u32(),
+                verse_layout: std.num.clamp(uval_i64(row.vals[17u64]), 0i64, 1i64).to_u32(),
+            })
+        }
+    }
+    out
+}
+
+pub fn save_custom_workspace(db_path: str, ws: SavedWorkspace) needs { std.sys.Fs } fails { PackError } {
+    let db = open_user_db(db_path)?
+    defer db.close()
+    let nm = ws.name.trim()
+    if nm.is_empty() { return }
+    let wid = if ws.id.trim().is_empty() { slugify_workspace_id(nm) } else { ws.id.trim() }
+    let _ = try {
+        db.exec_params(
+            "INSERT OR REPLACE INTO saved_workspaces(id, name, pane2_role, pane3_role, split_2_pct, split_3_p1_pct, split_3_p2_pct, primary_pack, secondary_pack, inspector_tab, link_pane2, link_inspector, link_inspector_scroll, show_vnums, show_headings, line_spacing, measure_mode, verse_layout) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+            [
+                bsqlite.OwnedVal.Text(std.bytes.of_str(wid)),
+                bsqlite.OwnedVal.Text(std.bytes.of_str(nm)),
+                bsqlite.OwnedVal.Text(std.bytes.of_str(ws.pane2_role)),
+                bsqlite.OwnedVal.Text(std.bytes.of_str(ws.pane3_role)),
+                bsqlite.OwnedVal.Int(ws.split_2_pct.to_i64()),
+                bsqlite.OwnedVal.Int(ws.split_3_p1_pct.to_i64()),
+                bsqlite.OwnedVal.Int(ws.split_3_p2_pct.to_i64()),
+                bsqlite.OwnedVal.Text(std.bytes.of_str(ws.primary_pack)),
+                bsqlite.OwnedVal.Text(std.bytes.of_str(ws.secondary_pack)),
+                bsqlite.OwnedVal.Text(std.bytes.of_str(ws.inspector_tab)),
+                bsqlite.OwnedVal.Int(if ws.link_pane2 { 1i64 } else { 0i64 }),
+                bsqlite.OwnedVal.Int(if ws.link_inspector { 1i64 } else { 0i64 }),
+                bsqlite.OwnedVal.Int(if ws.link_inspector_scroll { 1i64 } else { 0i64 }),
+                bsqlite.OwnedVal.Int(if ws.show_vnums { 1i64 } else { 0i64 }),
+                bsqlite.OwnedVal.Int(if ws.show_headings { 1i64 } else { 0i64 }),
+                bsqlite.OwnedVal.Int(ws.line_spacing.to_i64()),
+                bsqlite.OwnedVal.Int(ws.measure_mode.to_i64()),
+                bsqlite.OwnedVal.Int(ws.verse_layout.to_i64()),
+            ],
+        )?
+    } catch { e => fail .Sql(e) }
+}
+
+pub fn delete_custom_workspace(db_path: str, id: str) needs { std.sys.Fs } fails { PackError } {
+    if !(std.sys.Fs.exists(db_path) ?? false) { return }
+    let db = open_user_db(db_path)?
+    defer db.close()
+    let _ = try {
+        db.exec_params("DELETE FROM saved_workspaces WHERE id = ?", [bsqlite.OwnedVal.Text(std.bytes.of_str(id))])?
+    } catch { e => fail .Sql(e) }
 }
 
 // ============================================================================

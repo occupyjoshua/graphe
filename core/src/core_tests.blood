@@ -515,3 +515,136 @@ test "audit regressions: em-dash alignment, exact gloss_filter, deterministic pa
         assert clamped_p.chapter == 1u32
     }
 }
+
+test "customization: saved workspaces, extended prefs, resource priority, capability CSV, and copy formatting" {
+    provide { std.sys.Host } {
+        let tmp = std.r#test.TempDir.with_prefix("graphe-custom-")?
+        defer { let _ = try tmp.close() }
+        let db = tmp.join("notes.db")?
+
+        // 1. Extended WorkspacePrefs round-trip
+        let p = default_workspace_prefs()
+        p.active_workspace = "sermon-prep"
+        p.pane2_role = "commentary"
+        p.pane3_role = "notes"
+        p.split_2_pct = 62u32
+        p.split_3_p1_pct = 38u32
+        p.split_3_p2_pct = 30u32
+        p.inspector_tab = "comm"
+        p.link_pane2 = false
+        p.link_inspector = true
+        p.link_inspector_scroll = true
+        p.line_spacing = 2u32
+        p.measure_mode = 0u32
+        p.verse_layout = 1u32
+        p.show_headings = false
+        p.show_footnotes = false
+        p.show_dropcaps = false
+        p.show_highlights = false
+        p.show_margin_marks = false
+        p.scroll_speed = 2u32
+        p.zen_mode = true
+        p.enabled_tabs = "comm,notes,search"
+        p.show_gutter_rail = false
+        p.inline_word_clicks = false
+        p.startup_workspace = "sermon-prep"
+        p.bible_priority = "kjv,bsb"
+        p.comm_priority = "church-fathers,chrysostom,calvin"
+        p.hl_label_brass = "Promises"
+        p.hl_label_sage = "Commands"
+        p.hl_label_crimson = "Christology"
+        p.copy_ref_pos = 1u32
+        p.copy_include_trans = false
+        p.copy_include_vnum = true
+
+        save_workspace_prefs(db, p)?
+        let loaded = load_workspace_prefs(db)
+        assert loaded == p
+
+        // 2. Builtin + custom saved workspaces CRUD
+        let builtins = builtin_workspaces()
+        assert builtins.len() == 6u64
+        assert slugify_workspace_id("Sunday Teaching!") == "custom-sunday-teaching"
+
+        let custom = SavedWorkspace {
+            id: "",
+            name: "Sunday Teaching",
+            builtin: false,
+            pane2_role: "commentary",
+            pane3_role: "notes",
+            split_2_pct: 60u32,
+            split_3_p1_pct: 36u32,
+            split_3_p2_pct: 32u32,
+            primary_pack: "bsb",
+            secondary_pack: "kjv",
+            inspector_tab: "comm",
+            link_pane2: true,
+            link_inspector: true,
+            link_inspector_scroll: true,
+            show_vnums: true,
+            show_headings: false,
+            line_spacing: 2u32,
+            measure_mode: 1u32,
+            verse_layout: 0u32,
+        }
+        save_custom_workspace(db, custom)?
+        let saved = list_saved_workspaces(db)
+        assert saved.len() == 1u64
+        assert saved[0u64].id == "custom-sunday-teaching"
+        assert saved[0u64].name == "Sunday Teaching"
+        assert saved[0u64].pane2_role == "commentary"
+        assert saved[0u64].link_inspector_scroll
+
+        delete_custom_workspace(db, "custom-sunday-teaching")?
+        assert list_saved_workspaces(db).is_empty()
+
+        // 3. Resource prioritization
+        let packs = discover_packs("resources")
+        let sorted = sort_packs_by_priority(packs, "kjv,bsb", "jfb,calvin")
+        assert sorted[0u64].id == "kjv"
+        assert sorted[1u64].id == "bsb"
+        let moved = move_pack_priority(sorted, "bible", "bsb", -1i32)
+        assert moved == "bsb,kjv"
+
+        // 4. Capability CSV toggling (guards last tab)
+        let order: Vec<str> = ["greek", "xrefs", "parallel", "comm", "notes", "search"]
+        let t1 = csv_toggle_token("greek,notes", "greek", order)
+        assert t1 == "notes"
+        let t2 = csv_toggle_token("notes", "notes", order)
+        assert t2 == "notes"
+        let t3 = csv_toggle_token("notes", "comm", order)
+        assert t3 == "comm,notes"
+
+        // 5. Copy verse citation formatter
+        let c_after = format_copied_verse(CopyVerseSpec {
+            ref_label: "John 1:1",
+            pack_short: "BSB",
+            verse_num: 1u32,
+            text: "In the beginning was the Word.",
+            ref_pos: 0u32,
+            include_trans: true,
+            include_vnum: false,
+        })
+        assert c_after == "\"In the beginning was the Word.\" — John 1:1 (BSB)"
+        let c_before = format_copied_verse(CopyVerseSpec {
+            ref_label: "John 1:1",
+            pack_short: "BSB",
+            verse_num: 1u32,
+            text: "In the beginning was the Word.",
+            ref_pos: 1u32,
+            include_trans: false,
+            include_vnum: true,
+        })
+        assert c_before == "John 1:1 — 1 In the beginning was the Word."
+        let c_plain = format_copied_verse(CopyVerseSpec {
+            ref_label: "John 1:1",
+            pack_short: "BSB",
+            verse_num: 1u32,
+            text: "In the beginning was the Word.",
+            ref_pos: 2u32,
+            include_trans: true,
+            include_vnum: false,
+        })
+        assert c_plain == "In the beginning was the Word."
+    }
+}

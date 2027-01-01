@@ -8,6 +8,17 @@ pub enum LayoutState {
 }
 
 @derive(Copy, Eq, Show)
+pub enum PaneRole {
+    None
+    Parallel
+    Inspector
+    Greek
+    CrossRefs
+    Commentary
+    Notes
+}
+
+@derive(Copy, Eq, Show)
 pub enum InspectorTab {
     Greek
     CrossRefs
@@ -26,6 +37,8 @@ pub enum ActiveOverlay {
     AaPopover
     TransPopover
     LinkPopover
+    WorkspacePopover
+    PrefsModal
 }
 
 pub enum Msg {
@@ -34,6 +47,42 @@ pub enum Msg {
     ToggleInspector
     ToggleWorkbench
     SetInspectorTab(InspectorTab)
+    ToggleWorkspacePopover
+    SetColumnCount(u32)
+    SetPaneRole { pane: u8, role: PaneRole }
+    ClosePane(u8)
+    ApplyWorkspace(str)
+    WsSaveNameInput(str)
+    SaveCustomWorkspace
+    DeleteCustomWorkspace(str)
+    StartResizeDivider(u8)
+    DragResizeDivider { div: u8, abs_x: f32, vw: f32 }
+    EndResizeDivider
+    ResetPaneWidths
+    // Preferences modal & capability / reading / resource customization
+    OpenPrefs(PrefsTab)
+    SetPrefsTab(PrefsTab)
+    ToggleCapabilityTab(str)
+    ToggleShowGutterRail
+    ToggleInlineWordClicks
+    SetStartupWorkspace(str)
+    SetLineSpacing(u32)
+    SetMeasureMode(u32)
+    SetVerseLayout(u32)
+    ToggleShowHeadings
+    ToggleShowFootnotes
+    ToggleShowDropcaps
+    ToggleShowHighlights
+    ToggleShowMarginMarks
+    SetScrollSpeed(u32)
+    ToggleZenMode
+    MovePackPriority { kind: str, pack_id: str, delta: i32 }
+    SetHighlightLabel { color: str, label: str }
+    ResetHighlightLabels
+    SetCopyRefPos(u32)
+    ToggleCopyIncludeTrans
+    ToggleCopyIncludeVnum
+    ResetAllPrefs
     PrevChapter
     NextChapter
     StepVerse(i32)
@@ -182,15 +231,49 @@ pub struct AppState {
     commentaries: Vec<graphe_core.CommentaryEntry>
     comm_pack_filter: str
     expanded_comm_keys: Map<str, bool>
-    // Layout, typography, overlays
+    // Layout, flexible 1-3 columns, drag-resize, workspaces, & customization prefs
     layout: LayoutState
+    active_workspace: str = "focus"
+    pane2_role: PaneRole = .None
+    pane3_role: PaneRole = .None
+    split_2_pct: u32 = 56u32
+    split_3_p1_pct: u32 = 36u32
+    split_3_p2_pct: u32 = 32u32
+    drag_divider: u8 = 0u8
+    custom_workspaces: Vec<graphe_core.SavedWorkspace> = []
+    ws_save_name: str = ""
+    prefs_tab: PrefsTab = .Capabilities
     inspector_tab: InspectorTab
     notes_sub_tab: NotesSubTab
     overlay: ActiveOverlay
     theme: ThemeMode
     prose_size: f32
+    line_spacing: u32 = 1u32
+    measure_mode: u32 = 1u32
+    verse_layout: u32 = 0u32
     show_vnums: bool
+    show_headings: bool = true
+    show_footnotes: bool = true
+    show_dropcaps: bool = true
+    show_highlights: bool = true
+    show_margin_marks: bool = true
     use_alt_serif: bool
+    scroll_speed: u32 = 1u32
+    zen_mode: bool = false
+    enabled_tabs: str = "greek,xrefs,parallel,comm,notes,search"
+    show_gutter_rail: bool = true
+    inline_word_clicks: bool = true
+    startup_workspace: str = "last"
+    bible_priority: str = ""
+    comm_priority: str = ""
+    hl_label_brass: str = "Brass"
+    hl_label_sage: str = "Sage"
+    hl_label_slate: str = "Slate"
+    hl_label_crimson: str = "Crimson"
+    hl_label_lavender: str = "Lavender"
+    copy_ref_pos: u32 = 0u32
+    copy_include_trans: bool = true
+    copy_include_vnum: bool = false
     lexicon_expanded: bool
     // Command Palette
     palette_query: str
@@ -224,6 +307,267 @@ pub struct AppState {
     hover_tip_text: str
     hover_tip_x: f32
     hover_tip_y: f32
+}
+
+pub fn parse_pane_role(raw: str) -> PaneRole {
+    match raw.trim() {
+        "parallel" => .Parallel,
+        "inspector" => .Inspector,
+        "greek" => .Greek,
+        "xrefs" => .CrossRefs,
+        "commentary" | "comm" => .Commentary,
+        "notes" => .Notes,
+        _ => .None,
+    }
+}
+
+pub fn pane_role_id(r: PaneRole) -> str {
+    match r {
+        .None => "none",
+        .Parallel => "parallel",
+        .Inspector => "inspector",
+        .Greek => "greek",
+        .CrossRefs => "xrefs",
+        .Commentary => "commentary",
+        .Notes => "notes",
+    }
+}
+
+pub fn pane_role_label(r: PaneRole) -> str {
+    match r {
+        .None => "Off",
+        .Parallel => "Parallel",
+        .Inspector => "Inspector",
+        .Greek => "Greek/Heb",
+        .CrossRefs => "Refs",
+        .Commentary => "Comm",
+        .Notes => "Notes",
+    }
+}
+
+pub fn parse_inspector_tab(raw: str) -> InspectorTab {
+    match raw.trim() {
+        "xrefs" | "refs" => .CrossRefs,
+        "parallel" => .Parallel,
+        "comm" | "commentary" => .Commentary,
+        "notes" => .Notes,
+        "search" => .Search,
+        _ => .Greek,
+    }
+}
+
+pub fn inspector_tab_id(t: InspectorTab) -> str {
+    match t {
+        .Greek => "greek",
+        .CrossRefs => "xrefs",
+        .Parallel => "parallel",
+        .Commentary => "comm",
+        .Notes => "notes",
+        .Search => "search",
+    }
+}
+
+pub fn visible_column_count(s: AppState) -> u32 {
+    if s.pane2_role is .None {
+        1u32
+    } else if s.pane3_role is .None {
+        2u32
+    } else {
+        3u32
+    }
+}
+
+pub fn active_workspace_label(s: AppState) -> str {
+    for bw in graphe_core.builtin_workspaces() {
+        if bw.id == s.active_workspace {
+            return bw.name.clone()
+        }
+    }
+    for cw in s.custom_workspaces {
+        if cw.id == s.active_workspace {
+            return cw.name.clone()
+        }
+    }
+    match visible_column_count(s) {
+        1u32 => "Focus",
+        2u32 => "Custom (2)",
+        _ => "Custom (3)",
+    }
+}
+
+pub fn workspace_summary(ws: graphe_core.SavedWorkspace) -> str {
+    let p2 = parse_pane_role(ws.pane2_role)
+    let p3 = parse_pane_role(ws.pane3_role)
+    if p2 is .None {
+        if !ws.show_vnums && !ws.show_headings { "Quiet reader" } else { "1 pane" }
+    } else if p3 is .None {
+        "Bible · ${pane_role_label(p2)}"
+    } else {
+        "Bible · ${pane_role_label(p2)} · ${pane_role_label(p3)}"
+    }
+}
+
+pub fn highlight_label(s: AppState, color: str) -> str {
+    let raw = match color {
+        "brass" => s.hl_label_brass.trim(),
+        "sage" => s.hl_label_sage.trim(),
+        "slate" => s.hl_label_slate.trim(),
+        "crimson" => s.hl_label_crimson.trim(),
+        "lavender" => s.hl_label_lavender.trim(),
+        _ => "",
+    }
+    if !raw.is_empty() {
+        return raw.clone()
+    }
+    match color {
+        "brass" => "Brass",
+        "sage" => "Sage",
+        "slate" => "Slate",
+        "crimson" => "Crimson",
+        "lavender" => "Lavender",
+        _ => "Highlight",
+    }
+}
+
+pub fn line_height_mult(s: AppState) -> f32 {
+    match s.line_spacing {
+        0u32 => 1.46,
+        2u32 => 1.88,
+        _ => 1.66,
+    }
+}
+
+pub fn measure_pt(s: AppState) -> f32 {
+    let base: f32 = match s.measure_mode {
+        0u32 => 540.0,
+        2u32 => 780.0,
+        _ => 635.0,
+    }
+    if s.layout is .Focus { base } else if base > 640.0 { 640.0 } else { base }
+}
+
+pub fn scroll_speed_mult(s: AppState) -> f32 {
+    match s.scroll_speed {
+        0u32 => 0.72,
+        2u32 => 1.38,
+        _ => 1.0,
+    }
+}
+
+priv fn sync_layout_from_panes(mut s: AppState) {
+    if (s.pane2_role is .None) && !(s.pane3_role is .None) {
+        s.pane2_role = s.pane3_role
+        s.pane3_role = .None
+    }
+    s.layout = if s.pane2_role is .None {
+        .Focus
+    } else if s.pane3_role is .None {
+        .Inspector
+    } else {
+        .Workbench
+    }
+}
+
+priv fn set_layout_preset(mut s: AppState, lay: LayoutState) {
+    match lay {
+        .Focus => {
+            s.pane2_role = .None
+            s.pane3_role = .None
+            s.active_workspace = "focus"
+        },
+        .Inspector => {
+            s.pane2_role = .Inspector
+            s.pane3_role = .None
+            s.active_workspace = "study"
+        },
+        .Workbench => {
+            s.pane2_role = .Parallel
+            s.pane3_role = .Inspector
+            s.active_workspace = "workbench"
+        },
+    }
+    sync_layout_from_panes(mut s)
+}
+
+priv fn has_parallel_pane(s: AppState) -> bool {
+    (s.pane2_role is .Parallel) || (s.pane3_role is .Parallel)
+}
+
+priv fn ensure_study_pane_open(mut s: AppState, desired_tab: InspectorTab) {
+    s.inspector_tab = desired_tab
+    if s.pane2_role is .None {
+        s.pane2_role = .Inspector
+        s.active_workspace = "study"
+        sync_layout_from_panes(mut s)
+    }
+}
+
+priv fn ensure_enabled_inspector_tab(mut s: AppState) {
+    let cur_id = inspector_tab_id(s.inspector_tab)
+    if graphe_core.csv_has_token(s.enabled_tabs, cur_id) {
+        return
+    }
+    let order: Vec<str> = ["greek", "xrefs", "parallel", "comm", "notes", "search"]
+    for tok in order {
+        if graphe_core.csv_has_token(s.enabled_tabs, tok) {
+            s.inspector_tab = parse_inspector_tab(tok)
+            return
+        }
+    }
+}
+
+priv fn find_workspace_by_id(s: AppState, id: str) -> Option<graphe_core.SavedWorkspace> {
+    for bw in graphe_core.builtin_workspaces() {
+        if bw.id == id {
+            return .Some(bw.clone())
+        }
+    }
+    for cw in s.custom_workspaces {
+        if cw.id == id {
+            return .Some(cw.clone())
+        }
+    }
+    .None
+}
+
+priv fn apply_workspace_spec(mut s: AppState, ws: graphe_core.SavedWorkspace) needs { std.sys.Fs } {
+    s.active_workspace = ws.id.clone()
+    s.pane2_role = parse_pane_role(ws.pane2_role)
+    s.pane3_role = parse_pane_role(ws.pane3_role)
+    s.split_2_pct = std.num.clamp(ws.split_2_pct.to_i64(), 30i64, 75i64).to_u32()
+    s.split_3_p1_pct = std.num.clamp(ws.split_3_p1_pct.to_i64(), 22i64, 56i64).to_u32()
+    s.split_3_p2_pct = std.num.clamp(ws.split_3_p2_pct.to_i64(), 18i64, 50i64).to_u32()
+    if !ws.primary_pack.is_empty() && pack_is_mounted(s, ws.primary_pack) {
+        s.primary_pack_id = ws.primary_pack.clone()
+    }
+    if !ws.secondary_pack.is_empty() && pack_is_mounted(s, ws.secondary_pack) {
+        s.secondary_pack_id = ws.secondary_pack.clone()
+    }
+    s.inspector_tab = parse_inspector_tab(ws.inspector_tab)
+    ensure_enabled_inspector_tab(mut s)
+    s.link_pane2 = ws.link_pane2
+    s.link_inspector = ws.link_inspector
+    s.link_inspector_scroll = ws.link_inspector_scroll
+    s.show_vnums = ws.show_vnums
+    s.show_headings = ws.show_headings
+    s.line_spacing = ws.line_spacing
+    s.measure_mode = ws.measure_mode
+    s.verse_layout = ws.verse_layout
+    s.zen_mode = false
+    sync_layout_from_panes(mut s)
+    sync_pack_paths(mut s)
+    if !(s.layout is .Focus) && s.active_verse is .None {
+        let tv = gutter_target_id(s)
+        let dec = graphe_core.decode_verse_id(tv)
+        s.active_verse = .Some(dec.verse)
+        s.range_end_verse = .Some(dec.verse)
+        s.active_vid = tv
+        s.range_end_vid = tv
+    }
+    if has_parallel_pane(s) && s.secondary_verses.is_empty() {
+        reload_secondary_stream(mut s)
+    }
+    refresh_anchored_study(mut s)
 }
 
 pub fn chapter_crumb(book_id: u32, chapter: u32) -> str {
@@ -336,6 +680,8 @@ priv fn find_pack_entry(packs: Vec<graphe_core.PackEntry>, id: str) -> Option<gr
 }
 
 priv fn sync_pack_paths(mut s: AppState) {
+    // Keep mounted packs ordered by user's Bible & Commentary priority lists
+    s.packs = graphe_core.sort_packs_by_priority(s.packs, s.bible_priority, s.comm_priority)
     // Primary Bible pack (fallback to first mounted Bible if requested pack isn't found)
     let pri_opt = find_pack_entry(s.packs, s.primary_pack_id)
     let pri_valid: Option<graphe_core.PackEntry> = match pri_opt {
@@ -419,9 +765,43 @@ priv fn persist_workspace(mut s: AppState) needs { std.sys.Fs } {
         active_verse: s.active_verse ?? 0u32,
         theme: theme_str,
         layout: layout_str,
+        active_workspace: s.active_workspace.clone(),
+        pane2_role: pane_role_id(s.pane2_role),
+        pane3_role: pane_role_id(s.pane3_role),
+        split_2_pct: s.split_2_pct,
+        split_3_p1_pct: s.split_3_p1_pct,
+        split_3_p2_pct: s.split_3_p2_pct,
+        inspector_tab: inspector_tab_id(s.inspector_tab),
+        link_pane2: s.link_pane2,
+        link_inspector: s.link_inspector,
+        link_inspector_scroll: s.link_inspector_scroll,
         prose_size: s.prose_size.to_u32(),
+        line_spacing: s.line_spacing,
+        measure_mode: s.measure_mode,
+        verse_layout: s.verse_layout,
         show_vnums: s.show_vnums,
+        show_headings: s.show_headings,
+        show_footnotes: s.show_footnotes,
+        show_dropcaps: s.show_dropcaps,
+        show_highlights: s.show_highlights,
+        show_margin_marks: s.show_margin_marks,
         use_alt_serif: s.use_alt_serif,
+        scroll_speed: s.scroll_speed,
+        zen_mode: s.zen_mode,
+        enabled_tabs: s.enabled_tabs.clone(),
+        show_gutter_rail: s.show_gutter_rail,
+        inline_word_clicks: s.inline_word_clicks,
+        startup_workspace: s.startup_workspace.clone(),
+        bible_priority: s.bible_priority.clone(),
+        comm_priority: s.comm_priority.clone(),
+        hl_label_brass: s.hl_label_brass.clone(),
+        hl_label_sage: s.hl_label_sage.clone(),
+        hl_label_slate: s.hl_label_slate.clone(),
+        hl_label_crimson: s.hl_label_crimson.clone(),
+        hl_label_lavender: s.hl_label_lavender.clone(),
+        copy_ref_pos: s.copy_ref_pos,
+        copy_include_trans: s.copy_include_trans,
+        copy_include_vnum: s.copy_include_vnum,
         primary_pack: s.primary_pack_id.clone(),
         secondary_pack: s.secondary_pack_id.clone(),
         unmounted_packs: std.text.join(unmounted, ","),
@@ -897,22 +1277,21 @@ priv fn run_palette_action(mut s: AppState, move act: PaletteAction, mut cmds: u
         .Jump(ref_s) => execute_jump_or_search(mut s, ref_s),
         .OpenHit { book_id, chapter, verse } => {
             load_chapter_into(mut s, book_id, chapter, .Some(verse), .Some(verse))
-            if s.layout is .Focus { s.layout = .Inspector }
+            let cur_tab = s.inspector_tab
+            ensure_study_pane_open(mut s, cur_tab)
             persist_workspace(mut s)
         },
         .OpenStrongs(sid) => {
             s.word_occ_limit = 16i64
             s.word_study_usage_mode = true
             refresh_word_study(mut s, sid, "", 0u32)
-            if s.layout is .Focus { s.layout = .Inspector }
-            s.inspector_tab = .Greek
+            ensure_study_pane_open(mut s, .Greek)
             persist_workspace(mut s)
         },
         .OpenNote { verse_id } => {
             let dec = graphe_core.decode_verse_id(verse_id)
             load_chapter_into(mut s, dec.book_id, dec.chapter, .Some(dec.verse), .Some(dec.verse))
-            if s.layout is .Focus { s.layout = .Inspector }
-            s.inspector_tab = .Notes
+            ensure_study_pane_open(mut s, .Notes)
             s.notes_sub_tab = .Editor
             persist_workspace(mut s)
         },
@@ -920,8 +1299,7 @@ priv fn run_palette_action(mut s: AppState, move act: PaletteAction, mut cmds: u
             let hits = graphe_core.search_pack(s.db_path, q, 80i64) ?? []
             s.search_hits = move hits
             s.last_search = q.clone()
-            if s.layout is .Focus { s.layout = .Inspector }
-            s.inspector_tab = .Search
+            ensure_study_pane_open(mut s, .Search)
             persist_workspace(mut s)
         },
         .SetTheme(th) => {
@@ -930,7 +1308,7 @@ priv fn run_palette_action(mut s: AppState, move act: PaletteAction, mut cmds: u
             persist_workspace(mut s)
         },
         .SetLayout(lay) => {
-            s.layout = lay
+            set_layout_preset(mut s, lay)
             if !(lay is .Focus) && s.active_verse is .None {
                 let tv = gutter_target_id(s)
                 let dec = graphe_core.decode_verse_id(tv)
@@ -940,6 +1318,29 @@ priv fn run_palette_action(mut s: AppState, move act: PaletteAction, mut cmds: u
                 s.range_end_vid = tv
                 refresh_anchored_study(mut s)
             }
+            persist_workspace(mut s)
+        },
+        .ApplyWorkspace(wid) => {
+            if find_workspace_by_id(s, wid) is .Some(ws) {
+                let wname = ws.name.clone()
+                apply_workspace_spec(mut s, ws)
+                s.toast = "Workspace: ${wname}"
+                persist_workspace(mut s)
+            }
+        },
+        .OpenPrefs => {
+            s.overlay = .PrefsModal
+        },
+        .ToggleZen => {
+            s.zen_mode = !s.zen_mode
+            s.toast = if s.zen_mode { "Zen mode (Esc to exit)" } else { "Standard chrome" }
+            persist_workspace(mut s)
+        },
+        .ResetWidths => {
+            s.split_2_pct = 56u32
+            s.split_3_p1_pct = 36u32
+            s.split_3_p2_pct = 32u32
+            s.toast = "Pane widths reset"
             persist_workspace(mut s)
         },
         .OpenPicker => {
@@ -953,14 +1354,13 @@ priv fn run_palette_action(mut s: AppState, move act: PaletteAction, mut cmds: u
             s.overlay = .PackLibrary
         },
         .OpenSavedHub => {
-            if s.layout is .Focus { s.layout = .Inspector }
-            s.inspector_tab = .Notes
+            ensure_study_pane_open(mut s, .Notes)
             s.notes_sub_tab = .Saved
             refresh_saved_hub(mut s)
             persist_workspace(mut s)
         },
         .OpenCommentary(pack_id) => {
-            if s.layout is .Focus { s.layout = .Inspector }
+            ensure_study_pane_open(mut s, .Commentary)
             if s.active_verse is .None {
                 let tv = gutter_target_id(s)
                 let dec = graphe_core.decode_verse_id(tv)
@@ -970,7 +1370,6 @@ priv fn run_palette_action(mut s: AppState, move act: PaletteAction, mut cmds: u
                 s.range_end_vid = tv
                 refresh_anchored_study(mut s)
             }
-            s.inspector_tab = .Commentary
             s.comm_pack_filter = move pack_id
             persist_workspace(mut s)
         },
@@ -1223,19 +1622,49 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         color: .Some(p.muted),
         font: mono_font(10.0),
     })
-    let seg_wrap_st = v.style(ui.Style {
-        bg: .Some(p.well),
-        border: .Some(p.hairline),
-        border_w: 1.0,
-        radius: 2.0,
-        pad: ui.Insets.all(2.0),
-    })
     let toast_st = v.style(ui.Style {
         color: .Some(p.brass),
         font: ui_font(11.0, ui.FACE_REGULAR),
     })
 
     let wide_chrome = v.vw <= 0.0 || v.vw >= 780.0
+    let ws_btn_st = v.style(ui.Style {
+        bg: if s.overlay is .WorkspacePopover { .Some(p.rubric_soft) } else { .Some(p.elevated) },
+        hover_bg: .Some(p.hover),
+        border: .Some(if s.overlay is .WorkspacePopover { p.rubric_border } else { p.hairline }),
+        hover_border: .Some(p.border_strong),
+        border_w: 1.0,
+        radius: 2.0,
+        pad: ui.Insets.xy(8.0, 3.0),
+    })
+    let ws_lbl_st = v.style(ui.Style {
+        color: .Some(if s.overlay is .WorkspacePopover { p.rubric } else { p.text }),
+        font: ui_font(11.5, ui.FACE_MEDIUM),
+    })
+    let col_cnt = visible_column_count(s)
+    let ws_label = active_workspace_label(s)
+
+    if s.zen_mode {
+        v.col("chrome_wrap", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+            v.row("zen_bar", ui.Box { w: .Fill, h: .Fixed { pt: 30.0 }, justify: .SpaceBetween, align: .Center, style: chrome_st }) { mut v =>
+                v.row("zen_left", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                    v.row("zen_crumb", ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center, style: crumb_btn_st }) { mut v =>
+                        v.on_click(Msg.OpenBookPicker)
+                        v.text("zen_cr_t", current_verse_crumb(s), kbd_st)
+                    }
+                    v.text("zen_pack", "· ${s.pack_short}", kbd_st)
+                }
+                v.row("zen_right", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                    ghost_btn(mut v, "zen_aa", "AA", p, s.overlay is .AaPopover, Msg.ToggleAaPopover)
+                    ghost_btn(mut v, "zen_exit", "Exit Zen", p, false, Msg.ToggleZenMode)
+                    attach_tooltip(mut v, "Exit Zen mode (Esc)")
+                }
+            }
+            hairline_h(mut v, "chrome_rule", p.hairline)
+        }
+        return
+    }
+
     v.col("chrome_wrap", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
         if wide_chrome {
             v.grid(
@@ -1289,13 +1718,16 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                     v.text("cmd_kbd", "Ctrl+K", kbd_st)
                 }
 
-                // Right: Focus | Inspector | Workbench + Saved Bookmarks + AA Popover
+                // Right: Quiet Workspace switcher + Saved Bookmarks + AA + Preferences
                 v.row("chrome_right", ui.Box { w: .Fill, h: .Fill, gap: 5.0, align: .Center, justify: .End }) { mut v =>
-                    v.row("layout_seg", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .Center, style: seg_wrap_st }) { mut v =>
-                        seg_btn(mut v, "seg_focus", "Focus", p, s.layout is .Focus, Msg.SetLayout(.Focus))
-                        seg_btn(mut v, "seg_insp", "Inspector", p, s.layout is .Inspector, Msg.SetLayout(.Inspector))
-                        seg_btn(mut v, "seg_wb", "Workbench", p, s.layout is .Workbench, Msg.SetLayout(.Workbench))
+                    v.row("btn_workspace", ui.Box { w: .Hug, h: .Fixed { pt: 24.0 }, gap: 6.0, align: .Center, style: ws_btn_st }) { mut v =>
+                        v.on_click(Msg.ToggleWorkspacePopover)
+                        draw_icon_columns(mut v, "ws_col_ic", if s.overlay is .WorkspacePopover { p.rubric } else { p.secondary }, col_cnt)
+                        v.text("ws_cur_lbl", ws_label, ws_lbl_st)
+                        draw_icon_chevron_down(mut v, "ws_chev", p.muted)
                     }
+                    attach_tooltip(mut v, "Workspaces & panes")
+
                     let saved_active = !(s.layout is .Focus) && (s.inspector_tab is .Notes) && (s.notes_sub_tab is .Saved)
                     let bm_cnt = s.bookmarks.len()
                     let saved_btn_st = v.style(ui.Style {
@@ -1315,7 +1747,21 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                     }
                     attach_tooltip(mut v, "Bookmarks (${bm_cnt})")
                     ghost_btn(mut v, "btn_aa", "AA", p, s.overlay is .AaPopover, Msg.ToggleAaPopover)
-                    attach_tooltip(mut v, "Typography")
+                    attach_tooltip(mut v, "Reading & display")
+
+                    let prefs_btn_st = v.style(ui.Style {
+                        bg: if s.overlay is .PrefsModal { .Some(p.rubric_soft) } else { .None },
+                        hover_bg: .Some(p.hover),
+                        border: if s.overlay is .PrefsModal { .Some(p.rubric_border) } else { .None },
+                        border_w: if s.overlay is .PrefsModal { 1.0 } else { 0.0 },
+                        radius: 2.0,
+                        pad: ui.Insets.xy(6.0, 4.0),
+                    })
+                    v.row("btn_prefs", ui.Box { w: .Hug, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center, style: prefs_btn_st }) { mut v =>
+                        v.on_click(Msg.OpenPrefs(s.prefs_tab))
+                        draw_icon_sliders(mut v, "chrome_prefs_ic", if s.overlay is .PrefsModal { p.rubric } else { p.secondary })
+                    }
+                    attach_tooltip(mut v, "Preferences (Ctrl+,)")
                 }
             }
         } else {
@@ -1368,13 +1814,16 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                 }
             }
 
-            // Right: Focus | Inspector | Workbench + Saved Bookmarks + AA Popover
+            // Right: Workspace switcher + Saved Bookmarks + AA + Preferences
             v.row("chrome_right", ui.Box { w: .Hug, h: .Fill, gap: 5.0, align: .Center, justify: .End }) { mut v =>
-                v.row("layout_seg", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .Center, style: seg_wrap_st }) { mut v =>
-                    seg_btn(mut v, "seg_focus", "Focus", p, s.layout is .Focus, Msg.SetLayout(.Focus))
-                    seg_btn(mut v, "seg_insp", "Inspector", p, s.layout is .Inspector, Msg.SetLayout(.Inspector))
-                    seg_btn(mut v, "seg_wb", "Workbench", p, s.layout is .Workbench, Msg.SetLayout(.Workbench))
+                v.row("btn_workspace", ui.Box { w: .Hug, h: .Fixed { pt: 24.0 }, gap: 6.0, align: .Center, style: ws_btn_st }) { mut v =>
+                    v.on_click(Msg.ToggleWorkspacePopover)
+                    draw_icon_columns(mut v, "ws_col_ic", if s.overlay is .WorkspacePopover { p.rubric } else { p.secondary }, col_cnt)
+                    v.text("ws_cur_lbl", ws_label, ws_lbl_st)
+                    draw_icon_chevron_down(mut v, "ws_chev", p.muted)
                 }
+                attach_tooltip(mut v, "Workspaces & panes")
+
                 let saved_active = !(s.layout is .Focus) && (s.inspector_tab is .Notes) && (s.notes_sub_tab is .Saved)
                 let bm_cnt = s.bookmarks.len()
                 let saved_btn_st = v.style(ui.Style {
@@ -1394,7 +1843,21 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                 }
                 attach_tooltip(mut v, "Bookmarks (${bm_cnt})")
                 ghost_btn(mut v, "btn_aa", "AA", p, s.overlay is .AaPopover, Msg.ToggleAaPopover)
-                attach_tooltip(mut v, "Typography")
+                attach_tooltip(mut v, "Reading & display")
+
+                let prefs_btn_st = v.style(ui.Style {
+                    bg: if s.overlay is .PrefsModal { .Some(p.rubric_soft) } else { .None },
+                    hover_bg: .Some(p.hover),
+                    border: if s.overlay is .PrefsModal { .Some(p.rubric_border) } else { .None },
+                    border_w: if s.overlay is .PrefsModal { 1.0 } else { 0.0 },
+                    radius: 2.0,
+                    pad: ui.Insets.xy(6.0, 4.0),
+                })
+                v.row("btn_prefs", ui.Box { w: .Hug, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center, style: prefs_btn_st }) { mut v =>
+                    v.on_click(Msg.OpenPrefs(s.prefs_tab))
+                    draw_icon_sliders(mut v, "chrome_prefs_ic", if s.overlay is .PrefsModal { p.rubric } else { p.secondary })
+                }
+                attach_tooltip(mut v, "Preferences (Ctrl+,)")
             }
             }
         }
@@ -1417,23 +1880,19 @@ priv fn ascii_to_upper(s: str) -> str {
 
 priv fn compute_verse_col_w(v: ui.View<Msg>, s: AppState, poetry_indent: f32) -> f32 {
     let vw = if v.vw > 100.0 { v.vw } else { 1240.0 }
-    let inner_w = match s.layout {
-        .Focus => {
-            let inner = vw - 20.0 - 96.0
-            if inner < 635.0 { inner } else { 635.0 }
-        },
-        .Inspector => {
-            let usable = vw - 20.0 - 38.0
-            let insp_w = if usable * 0.5 < 490.0 { usable * 0.5 } else { 490.0 }
-            let left = usable - insp_w - 68.0
-            if left < 600.0 { left } else { 600.0 }
-        },
-        .Workbench => {
-            let usable = vw - 36.0
-            let insp_w = if usable / 3.0 < 430.0 { usable / 3.0 } else { 430.0 }
-            let col_w = (usable - insp_w) * 0.5
-            col_w - 60.0
-        },
+    let max_m = measure_pt(s)
+    let inner_w = if s.zen_mode || (s.layout is .Focus) {
+        let inner = vw - 20.0 - 96.0
+        if inner < max_m { inner } else { max_m }
+    } else if s.layout is .Inspector {
+        let mid_w: f32 = if s.show_gutter_rail { 38.0 } else { 10.0 }
+        let usable = vw - 20.0 - mid_w
+        let left = usable * (s.split_2_pct.to_f32() / 100.0) - 68.0
+        if left < max_m { left } else { max_m }
+    } else {
+        let usable = vw - 40.0
+        let col_w = usable * (s.split_3_p1_pct.to_f32() / 100.0)
+        col_w - 60.0
     }
     let bar_w: f32 = if s.theme is .Blood { 12.5 } else { 0.0 }
     let avail = inner_w - 8.0 - bar_w - poetry_indent - 4.0
@@ -1444,7 +1903,7 @@ priv fn compute_prose_avail_w(v: ui.View<Msg>, s: AppState, is_first_verse: bool
     let col_w = compute_verse_col_w(v, s, poetry_indent)
     let gutter_w: f32 = if is_first_verse {
         0.0
-    } else if s.show_vnums {
+    } else if s.show_vnums || s.show_margin_marks {
         26.0
     } else {
         0.0
@@ -1465,26 +1924,34 @@ priv fn estimate_verse_row_h(s: AppState, idx: u64, cpl_safe: f32, line_h: f32) 
         } else {
             64.0
         }
-    } else if vr.heading is .Some(_) {
+    } else if s.show_headings && vr.heading is .Some(_) {
         38.0
     } else {
         0.0
     }
-    let top_sp: f32 = if vr.verse > 1u32 && vr.para_start && vr.heading is .None { 12.0 } else { 2.0 }
+    let top_sp: f32 = if s.verse_layout == 1u32 {
+        6.0
+    } else if vr.verse > 1u32 && vr.para_start && (!s.show_headings || vr.heading is .None) {
+        12.0
+    } else {
+        2.0
+    }
     let lf = (vr.text.len().to_f32() / cpl_safe) + 0.55
     let ls = if lf < 1.0 { 1.0 } else { lf }
-    let extra_v1: f32 = if vr.verse == 1u32 { 10.0 } else { 0.0 }
-    let fn_h: f32 = if is_verse_anchored(s, vr.verse_id) && vr.footnotes is .Some(_) { 26.0 } else { 0.0 }
+    let extra_v1: f32 = if vr.verse == 1u32 && s.show_dropcaps { 10.0 } else { 0.0 }
+    let fn_h: f32 = if s.show_footnotes && is_verse_anchored(s, vr.verse_id) && vr.footnotes is .Some(_) { 26.0 } else { 0.0 }
     hdr_h + ls * line_h + top_sp + 5.0 + extra_v1 + fn_h
 }
 
 priv fn compute_visible_row_idx(s: AppState) -> u64 {
     if s.verses.is_empty() { return 0u64 }
-    let line_h = s.prose_size * 1.66
-    let cpl: f32 = match s.layout {
-        .Focus => 62.0 * (19.0 / s.prose_size),
-        .Inspector => 52.0 * (19.0 / s.prose_size),
-        .Workbench => 34.0 * (19.0 / s.prose_size),
+    let line_h = s.prose_size * line_height_mult(s)
+    let cpl: f32 = if s.zen_mode || (s.layout is .Focus) {
+        62.0 * (19.0 / s.prose_size)
+    } else if s.layout is .Inspector {
+        52.0 * (19.0 / s.prose_size)
+    } else {
+        34.0 * (19.0 / s.prose_size)
     }
     let cpl_safe = if cpl < 16.0 { 16.0 } else { cpl }
     let n = s.verses.len()
@@ -1523,26 +1990,22 @@ priv fn compute_visible_row_idx(s: AppState) -> u64 {
 priv fn compute_scroll_bounds(s: AppState, anchor_row: u64, vw_raw: f32, vh_raw: f32) -> (f32, f32) {
     let vw = if vw_raw > 100.0 { vw_raw } else { 1240.0 }
     let vh = if vh_raw > 200.0 { vh_raw } else { 760.0 }
-    let pane_w = match s.layout {
-        .Focus => {
-            let inner = vw - 20.0 - 88.0
-            if inner < 635.0 { inner } else { 635.0 }
-        },
-        .Inspector => {
-            let usable = vw - 20.0 - 38.0
-            let insp_w = if usable * 0.5 < 490.0 { usable * 0.5 } else { 490.0 }
-            let left = usable - insp_w - 52.0
-            if left < 600.0 { left } else { 600.0 }
-        },
-        .Workbench => {
-            let usable = vw - 36.0
-            let insp_w = if usable / 3.0 < 430.0 { usable / 3.0 } else { 430.0 }
-            (usable - insp_w) * 0.5 - 48.0
-        },
+    let max_m = measure_pt(s)
+    let pane_w = if s.zen_mode || (s.layout is .Focus) {
+        let inner = vw - 20.0 - 88.0
+        if inner < max_m { inner } else { max_m }
+    } else if s.layout is .Inspector {
+        let mid_w: f32 = if s.show_gutter_rail { 38.0 } else { 10.0 }
+        let usable = vw - 20.0 - mid_w
+        let left = usable * (s.split_2_pct.to_f32() / 100.0) - 52.0
+        if left < max_m { left } else { max_m }
+    } else {
+        let usable = vw - 40.0
+        usable * (s.split_3_p1_pct.to_f32() / 100.0) - 48.0
     }
     let avail_w = if pane_w - 34.0 < 140.0 { 140.0 } else { pane_w - 34.0 }
     let font_sz = if s.theme is .Blood { s.prose_size + 1.0 } else { s.prose_size }
-    let line_h = s.prose_size * 1.66
+    let line_h = s.prose_size * line_height_mult(s)
     let cpl = avail_w / (font_sz * 0.47)
     let cpl_safe = if cpl < 16.0 { 16.0 } else { cpl }
 
@@ -1565,9 +2028,17 @@ priv fn compute_scroll_bounds(s: AppState, anchor_row: u64, vw_raw: f32, vh_raw:
 
 priv fn compute_pane2_avail_w(v: ui.View<Msg>, s: AppState) -> f32 {
     let vw = if v.vw > 100.0 { v.vw } else { 1240.0 }
-    let usable = vw - 36.0
-    let insp_w = if usable / 3.0 < 430.0 { usable / 3.0 } else { 430.0 }
-    let col_w = (usable - insp_w) * 0.5
+    let col_w: f32 = if s.layout is .Workbench {
+        let usable = vw - 40.0
+        if s.pane2_role is .Parallel {
+            usable * (s.split_3_p2_pct.to_f32() / 100.0)
+        } else {
+            usable * ((100u32 - s.split_3_p1_pct - s.split_3_p2_pct).to_f32() / 100.0)
+        }
+    } else {
+        let mid_w: f32 = if s.show_gutter_rail { 38.0 } else { 10.0 }
+        (vw - 20.0 - mid_w) * ((100u32 - s.split_2_pct).to_f32() / 100.0)
+    }
     let gutter_w: f32 = if s.show_vnums { 24.0 } else { 0.0 }
     let avail = col_w - 88.0 - gutter_w - 14.0
     if avail < 40.0 { 40.0 } else { avail }
@@ -1958,7 +2429,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
             serif_display_font(46.0, 44.0)
         },
     })
-    let line_h = s.prose_size * 1.66
+    let line_h = s.prose_size * line_height_mult(s)
     let prose_f = if s.primary_is_rtl {
         hebrew_font(s.prose_size + 1.5, line_h * 1.15)
     } else {
@@ -2021,14 +2492,16 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     let anchor_bar_st = v.style(ui.Style { bg: .Some(p.brass_underline) })
     let blood_bar_st = v.style(ui.Style { bg: .Some(p.rubric) })
 
-    let pad_x = match s.layout {
-        .Focus => 28.0,
-        .Inspector => 14.0,
-        .Workbench => 10.0,
+    let pad_x = if s.zen_mode || (s.layout is .Focus) {
+        28.0
+    } else if s.layout is .Inspector {
+        14.0
+    } else {
+        10.0
     }
-    let pad_top = if s.layout is .Focus { 18.0 } else { 8.0 }
+    let pad_top = if s.zen_mode || (s.layout is .Focus) { 18.0 } else { 8.0 }
     let hdr_pad_l: f32 = if s.theme is .Blood { 16.5 } else { 4.0 }
-    let measure = if s.layout is .Focus { 635.0 } else { 600.0 }
+    let measure = measure_pt(s)
 
     // Continuous Bible stream: 0-based rows directly over s.verses (+ quiet end marker at Revelation 22)
     let at_bible_end = next_chapter_pos(s.loaded_end_book, s.loaded_end_ch) is .None
@@ -2087,11 +2560,25 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                         let is_new_book = row_i == 0u64 || s.verses[row_i - 1u64].book_id != verse.book_id
                         let anchored = is_verse_anchored(s, verse.verse_id)
                         let near_vis = (row_i + 30u64 >= vis_row_idx) && (row_i <= vis_row_idx + 42u64)
-                        let hl_name = s.highlights.lookup(verse.verse_id) ?? ""
-                        let has_bm = s.chapter_bookmarks.lookup(verse.verse_id) ?? false
-                        let has_note = s.chapter_note_ids.lookup(verse.verse_id) ?? false
-                        let poetry_indent: f32 = if verse.poetry_level >= 2u32 { 38.0 } else if verse.poetry_level == 1u32 { 20.0 } else { 0.0 }
-                        let top_space: f32 = if verse.verse > 1u32 && verse.para_start && verse.heading is .None { 12.0 } else { 2.0 }
+                        let hl_name = if s.show_highlights { s.highlights.lookup(verse.verse_id) ?? "" } else { "" }
+                        let has_bm = s.show_margin_marks && (s.chapter_bookmarks.lookup(verse.verse_id) ?? false)
+                        let has_note = s.show_margin_marks && (s.chapter_note_ids.lookup(verse.verse_id) ?? false)
+                        let poetry_indent: f32 = if s.verse_layout == 1u32 {
+                            0.0
+                        } else if verse.poetry_level >= 2u32 {
+                            38.0
+                        } else if verse.poetry_level == 1u32 {
+                            20.0
+                        } else {
+                            0.0
+                        }
+                        let top_space: f32 = if s.verse_layout == 1u32 {
+                            6.0
+                        } else if verse.verse > 1u32 && verse.para_start && (!s.show_headings || verse.heading is .None) {
+                            12.0
+                        } else {
+                            2.0
+                        }
 
                         let row_st = match highlight_wash(p, hl_name) {
                             .Some(wash) => v.style(ui.Style {
@@ -2130,16 +2617,20 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                             }
                                             v.text("book_title_${verse.verse_id}", vb_name, book_title_st)
                                         }
-                                        let ch_hdg = match verse.heading {
-                                            .Some(h) => h.clone(),
-                                            .None => "CHAPTER ${verse.chapter}",
+                                        let ch_hdg = if s.show_headings {
+                                            match verse.heading {
+                                                .Some(h) => h.clone(),
+                                                .None => "CHAPTER ${verse.chapter}",
+                                            }
+                                        } else {
+                                            "CHAPTER ${verse.chapter}"
                                         }
                                         let ch_hdg_disp = if s.theme is .Blood { ascii_to_upper(ch_hdg) } else { ch_hdg }
                                         v.col("pericope_wrap_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 6.0, pad: ui.Insets { left: 0.0, top: if is_new_book { 12.0 } else { 4.0 }, right: 0.0, bottom: 8.0 } }) { mut v =>
                                             v.text("ch_eyebrow_${verse.verse_id}", ch_hdg_disp, pericope_st)
                                         }
                                     }
-                                } else if verse.heading is .Some(hdg) {
+                                } else if s.show_headings && verse.heading is .Some(hdg) {
                                     // Mid-chapter pericope heading
                                     v.col("hdg_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, pad: ui.Insets { left: hdr_pad_l, top: 18.0, right: 0.0, bottom: 6.0 } }) { mut v =>
                                         let hdg_disp = if s.theme is .Blood { ascii_to_upper(hdg) } else { hdg.clone() }
@@ -2175,7 +2666,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                                 v.rect("vbar_sp_${verse.verse_id}", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fixed { pt: 1.0 } })
                                             }
                                         }
-                                        if verse.verse == 1u32 {
+                                        if verse.verse == 1u32 && s.show_dropcaps {
                                             if verse.text.is_empty() {
                                                 v.row("v1_emp_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Start }) { mut v =>
                                                     if s.theme is .Blood {
@@ -2187,7 +2678,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                                 }
                                             } else {
                                                 let empty_toks: Vec<graphe_core.InlineToken> = []
-                                                let v1_toks = if near_vis || anchored {
+                                                let v1_toks = if s.inline_word_clicks && (near_vis || anchored) {
                                                     s.chapter_tokens.lookup(verse.verse_id) ?? empty_toks
                                                 } else {
                                                     empty_toks
@@ -2213,7 +2704,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                             if s.show_vnums || has_bm || has_note {
                                                 v.col("vnw_${verse.verse_id}", ui.Box { w: .Fixed { pt: 20.0 }, h: .Hug, align: .End, gap: 3.0, pad: ui.Insets { left: 0.0, top: 4.5, right: 0.0, bottom: 0.0 } }) { mut v =>
                                                     if s.show_vnums {
-                                                        let v_lbl = if verse.footnotes is .Some(_) { "${verse.verse}†" } else { "${verse.verse}" }
+                                                        let v_lbl = if s.show_footnotes && verse.footnotes is .Some(_) { "${verse.verse}†" } else { "${verse.verse}" }
                                                         v.text("vn_${verse.verse_id}", v_lbl, if anchored { vnum_active_st } else { vnum_st })
                                                     }
                                                     if has_bm {
@@ -2236,7 +2727,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                                 v.text_box("vt_${verse.verse_id}", "[Omitted in critical text]", ui.Sizing.Fill, ui.Sizing.Hug, omitted_st)
                                             } else {
                                                 let avail_w = compute_prose_avail_w(v, s, false, poetry_indent)
-                                                let use_inline = !(s.layout is .Focus) && (near_vis || anchored)
+                                                let use_inline = s.inline_word_clicks && !(s.layout is .Focus) && !s.zen_mode && (near_vis || anchored)
                                                 if use_inline {
                                                     match s.chapter_tokens.lookup(verse.verse_id) {
                                                         .Some(toks) if !toks.is_empty() => {
@@ -2264,7 +2755,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                     }
 
                                     // Quiet translation footnote shown inline beneath anchored verse
-                                    if anchored {
+                                    if s.show_footnotes && anchored {
                                         if verse.footnotes is .Some(fn_txt) {
                                             let fn_pad_l: f32 = if verse.verse == 1u32 && s.theme is .Blood { 12.5 } else { 26.0 }
                                             v.row("vfn_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 6.0, pad: ui.Insets { left: fn_pad_l, top: 4.0, right: 0.0, bottom: 2.0 } }) { mut v =>
@@ -2355,7 +2846,7 @@ priv fn draw_parallel_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         font: mono_font(10.5),
     })
     let kjv_size = s.prose_size - 1.5
-    let kjv_line = kjv_size * 1.65
+    let kjv_line = kjv_size * line_height_mult(s)
     let kjv_f = if s.secondary_is_rtl {
         hebrew_font(kjv_size + 1.5, kjv_line * 1.15)
     } else {
@@ -2545,17 +3036,9 @@ priv fn draw_parallel_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
 // ============================================================================
 // 38PX CENTER GUTTER RAIL (STATE 2)
 // ============================================================================
-priv fn draw_swatch_dot(mut v: ui.View<Msg>, key: str, color_name: str, fill: ui.Color, active_color: str, p: Palette) {
+priv fn draw_swatch_dot(mut v: ui.View<Msg>, key: str, color_name: str, label: str, fill: ui.Color, active_color: str, p: Palette) {
     let is_active = active_color == color_name
     let next_val = if is_active { "" } else { color_name.clone() }
-    let tip_lbl = match color_name {
-        "brass" => "Highlight: brass",
-        "sage" => "Highlight: sage",
-        "slate" => "Highlight: slate",
-        "crimson" => "Highlight: crimson",
-        "lavender" => "Highlight: lavender",
-        _ => "Highlight",
-    }
     let st = v.style(ui.Style {
         bg: .Some(fill),
         hover_bg: .Some(fill),
@@ -2567,14 +3050,53 @@ priv fn draw_swatch_dot(mut v: ui.View<Msg>, key: str, color_name: str, fill: ui
     v.row(key, ui.Box { w: .Fixed { pt: 15.0 }, h: .Fixed { pt: 15.0 }, style: st }) { mut v =>
         v.on_click(Msg.SetHighlight(move next_val))
     }
-    attach_tooltip(mut v, tip_lbl)
+    attach_tooltip(mut v, "Highlight: ${label}")
 }
 
-priv fn draw_gutter_rail(s: AppState, p: Palette, mut v: ui.View<Msg>) {
+priv fn draw_resize_divider(s: AppState, p: Palette, div_idx: u8, vw: f32, mut v: ui.View<Msg>) {
+    let is_drag = s.drag_divider == div_idx
+    let bar_st = v.style(ui.Style {
+        bg: if is_drag { .Some(p.brass) } else { .Some(p.hairline) },
+        hover_bg: .Some(p.border_strong),
+        radius: 1.0,
+    })
+    let wrap_st = v.style(ui.Style {
+        hover_bg: .Some(p.elevated),
+        radius: 2.0,
+    })
+    v.col("res_div_${div_idx}", ui.Box { w: .Fixed { pt: 10.0 }, h: .Fill, align: .Center, justify: .Center, style: wrap_st }) { mut v =>
+        v.rect("res_bar_${div_idx}", ui.Box { w: .Fixed { pt: if is_drag { 2.0 } else { 1.0 } }, h: .Fixed { pt: 48.0 }, style: bar_st })
+    }
+    let mask = ui.InputMask.of(.Down).with(.Move).with(.Up).with(.Cancel).with(.Leave)
+    let tip = "Drag to resize · double-click to reset"
+    v.on_input_masked(mask, { move ev =>
+        match ev.kind {
+            .Down { button: _, clicks } => {
+                if clicks >= 2u32 {
+                    .Send(Msg.ResetPaneWidths)
+                } else {
+                    .Send(Msg.StartResizeDivider(div_idx))
+                }
+            },
+            .Move => if is_drag {
+                .Send(Msg.DragResizeDivider { div: div_idx, abs_x: ev.rect.x + ev.x, vw })
+            } else {
+                .Send(Msg.SetTooltip { text: tip.clone(), x: ev.rect.x + ev.rect.w * 0.5, y: ev.rect.y + 36.0 })
+            },
+            .Leave => .Send(Msg.ClearTooltip(tip.clone())),
+            .Up { button: _ } => if is_drag { .Send(Msg.EndResizeDivider) } else { .Pass },
+            .Cancel => if is_drag { .Send(Msg.EndResizeDivider) } else { .Pass },
+            _ => .Pass,
+        }
+    })
+}
+
+priv fn draw_gutter_rail(s: AppState, p: Palette, vw: f32, mut v: ui.View<Msg>) {
     let target_vid = gutter_target_id(s)
     let target_ref = gutter_target_ref(s)
     let active_hl = s.highlights.lookup(target_vid) ?? ""
     let is_bm = s.chapter_bookmarks.lookup(target_vid) ?? false
+    let is_drag = s.drag_divider == 1u8
     let pill_st = v.style(ui.Style {
         bg: .None,
         border: .None,
@@ -2588,19 +3110,53 @@ priv fn draw_gutter_rail(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         hover_bg: .Some(p.elevated),
         radius: 2.0,
     })
+    let grip_st = v.style(ui.Style {
+        bg: if is_drag { .Some(p.elevated) } else { .None },
+        hover_bg: .Some(p.elevated),
+        radius: 2.0,
+    })
 
     v.col("gutter_rail", ui.Box { w: .Fixed { pt: 38.0 }, h: .Fill, align: .Center, justify: .Center, gap: 12.0 }) { mut v =>
+        // Drag-resize grip at top of annotation rail
+        v.row("gutter_grip", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 28.0 }, align: .Center, justify: .Center, style: grip_st }) { mut v =>
+            draw_icon_grip_v(mut v, "gutter_grip_ic", if is_drag { p.brass } else { p.muted })
+        }
+        let grip_mask = ui.InputMask.of(.Down).with(.Move).with(.Up).with(.Cancel).with(.Leave)
+        let grip_tip = "Drag to resize · double-click to reset"
+        v.on_input_masked(grip_mask, { move ev =>
+            match ev.kind {
+                .Down { button: _, clicks } => {
+                    if clicks >= 2u32 {
+                        .Send(Msg.ResetPaneWidths)
+                    } else {
+                        .Send(Msg.StartResizeDivider(1u8))
+                    }
+                },
+                .Move => if is_drag {
+                    .Send(Msg.DragResizeDivider { div: 1u8, abs_x: ev.rect.x + ev.x, vw })
+                } else {
+                    .Send(Msg.SetTooltip { text: grip_tip.clone(), x: ev.rect.x + ev.rect.w * 0.5, y: ev.rect.y + ev.rect.h + 6.0 })
+                },
+                .Leave => .Send(Msg.ClearTooltip(grip_tip.clone())),
+                .Up { button: _ } => if is_drag { .Send(Msg.EndResizeDivider) } else { .Pass },
+                .Cancel => if is_drag { .Send(Msg.EndResizeDivider) } else { .Pass },
+                _ => .Pass,
+            }
+        })
+
+        v.rect("gutter_div0", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 1.0 }, style: div_st })
+
         v.col("gutter_hl_pill", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center, style: pill_st }) { mut v =>
             v.row("hl_clear", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center, style: icon_btn_st }) { mut v =>
                 v.on_click(Msg.SetHighlight(""))
                 draw_icon_clear_hl(mut v, "hl_clear_ic", p.muted)
             }
             attach_tooltip(mut v, "Clear highlight · ${target_ref}")
-            draw_swatch_dot(mut v, "dot_brass", "brass", p.dot_brass, active_hl, p)
-            draw_swatch_dot(mut v, "dot_sage", "sage", p.dot_sage, active_hl, p)
-            draw_swatch_dot(mut v, "dot_slate", "slate", p.dot_slate, active_hl, p)
-            draw_swatch_dot(mut v, "dot_crimson", "crimson", p.dot_crimson, active_hl, p)
-            draw_swatch_dot(mut v, "dot_lavender", "lavender", p.dot_lavender, active_hl, p)
+            draw_swatch_dot(mut v, "dot_brass", "brass", highlight_label(s, "brass"), p.dot_brass, active_hl, p)
+            draw_swatch_dot(mut v, "dot_sage", "sage", highlight_label(s, "sage"), p.dot_sage, active_hl, p)
+            draw_swatch_dot(mut v, "dot_slate", "slate", highlight_label(s, "slate"), p.dot_slate, active_hl, p)
+            draw_swatch_dot(mut v, "dot_crimson", "crimson", highlight_label(s, "crimson"), p.dot_crimson, active_hl, p)
+            draw_swatch_dot(mut v, "dot_lavender", "lavender", highlight_label(s, "lavender"), p.dot_lavender, active_hl, p)
         }
 
         v.rect("gutter_div", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 1.0 }, style: div_st })
@@ -2631,10 +3187,21 @@ priv fn draw_gutter_rail(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn draw_pane_for_role(s: AppState, p: Palette, role: PaneRole, pane_slot: u8, mut v: ui.View<Msg>) {
+    match role {
+        .Parallel => draw_parallel_sheet(s, p, mut v),
+        .Inspector => draw_inspector_sheet(s, p, pane_slot, mut v),
+        .Greek | .CrossRefs | .Commentary | .Notes => draw_tool_pane(s, p, role, pane_slot, mut v),
+        .None => {},
+    }
+}
+
 // ============================================================================
 // ROOT DRAW & UPDATE
 // ============================================================================
 priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
+    v.reads_viewport = true
+    let vw = if v.vw > 100.0 { v.vw } else { 1240.0 }
     let p = palette_for(s.theme)
     let stage_st = v.style(ui.Style {
         bg: .Some(p.well),
@@ -2646,14 +3213,16 @@ priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Char { ch: 107u32 }, ui.Mods { cmd: true }, Msg.OpenPalette)             // Ctrl+K
         v.key(ui.KeyIn.Char { ch: 103u32 }, ui.Mods { cmd: true }, Msg.OpenBookPicker)          // Ctrl+G
         v.key(ui.KeyIn.Char { ch: 108u32 }, ui.Mods { cmd: true }, Msg.OpenPackLibrary)         // Ctrl+L
+        v.key(ui.KeyIn.Char { ch: 44u32 }, ui.Mods { cmd: true }, Msg.OpenPrefs(s.prefs_tab))   // Ctrl+,
         v.key(ui.KeyIn.Char { ch: 105u32 }, ui.Mods { cmd: true }, Msg.ToggleInspector)         // Ctrl+I
         v.key(ui.KeyIn.Char { ch: 92u32 }, ui.Mods { cmd: true }, Msg.ToggleWorkbench)          // Ctrl+\
         v.key(ui.KeyIn.Char { ch: 98u32 }, ui.Mods { cmd: true }, Msg.ToggleBookmarkActive)     // Ctrl+B
         v.key(ui.KeyIn.Char { ch: 116u32 }, ui.Mods { cmd: true, shift: true }, Msg.CycleTheme) // Ctrl+Shift+T
+        v.key(ui.KeyIn.Char { ch: 102u32 }, ui.Mods { cmd: true, shift: true }, Msg.ToggleZenMode) // Ctrl+Shift+F
         v.key(ui.KeyIn.Left, ui.Mods { opt: true }, Msg.PrevChapter)                            // Alt+Left
         v.key(ui.KeyIn.Right, ui.Mods { opt: true }, Msg.NextChapter)                           // Alt+Right
         let modal_open = match s.overlay {
-            .CommandPalette | .BookPicker | .PackLibrary => true,
+            .CommandPalette | .BookPicker | .PackLibrary | .PrefsModal | .WorkspacePopover => true,
             _ => false,
         }
         if !modal_open && !s.note_body_focused {
@@ -2672,23 +3241,52 @@ priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Escape)
         v.key(ui.KeyIn.Char { ch: 113u32 }, ui.Mods { cmd: true }, Msg.Quit)                    // Ctrl+Q
 
-        // Base stage: unified 36px chrome bar + 3-state progressive workspace
+        // Base stage: unified 36px chrome bar + flexible 1-3 column resizable workspace
         v.col("stage", ui.Box { w: .Fill, h: .Fill, gap: 8.0, style: stage_st }) { mut v =>
             draw_chrome_bar(s, p, mut v)
 
-            let ws_gap = if s.layout is .Workbench { 8.0 } else { 0.0 }
-            v.row("workspace", ui.Box { w: .Fill, h: .Fill, gap: ws_gap }) { mut v =>
-                draw_reader_sheet(s, p, mut v)
-                match s.layout {
-                    .Focus => {},
-                    .Inspector => {
-                        draw_gutter_rail(s, p, mut v)
-                        draw_inspector_sheet(s, p, mut v)
-                    },
-                    .Workbench => {
-                        draw_parallel_sheet(s, p, mut v)
-                        draw_inspector_sheet(s, p, mut v)
-                    },
+            let cols = if s.zen_mode { 1u32 } else { visible_column_count(s) }
+            if cols == 1u32 {
+                v.row("workspace", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                    draw_reader_sheet(s, p, mut v)
+                }
+            } else if cols == 2u32 {
+                let p1_fr = s.split_2_pct.to_f32()
+                let p2_fr = (100u32 - s.split_2_pct).to_f32()
+                let mid_pt: f32 = if s.show_gutter_rail { 38.0 } else { 10.0 }
+                v.grid(
+                    "workspace",
+                    ui.Box { w: .Fill, h: .Fill, gap: 0.0 },
+                    [ui.GridTrack.Fr { n: p1_fr }, ui.GridTrack.Fixed { pt: mid_pt }, ui.GridTrack.Fr { n: p2_fr }],
+                ) { mut v =>
+                    draw_reader_sheet(s, p, mut v)
+                    if s.show_gutter_rail {
+                        draw_gutter_rail(s, p, vw, mut v)
+                    } else {
+                        draw_resize_divider(s, p, 1u8, vw, mut v)
+                    }
+                    draw_pane_for_role(s, p, s.pane2_role, 2u8, mut v)
+                }
+            } else {
+                let p1_fr = s.split_3_p1_pct.to_f32()
+                let p2_fr = s.split_3_p2_pct.to_f32()
+                let p3_fr = (100u32 - s.split_3_p1_pct - s.split_3_p2_pct).to_f32()
+                v.grid(
+                    "workspace",
+                    ui.Box { w: .Fill, h: .Fill, gap: 0.0 },
+                    [
+                        ui.GridTrack.Fr { n: p1_fr },
+                        ui.GridTrack.Fixed { pt: 10.0 },
+                        ui.GridTrack.Fr { n: p2_fr },
+                        ui.GridTrack.Fixed { pt: 10.0 },
+                        ui.GridTrack.Fr { n: p3_fr },
+                    ],
+                ) { mut v =>
+                    draw_reader_sheet(s, p, mut v)
+                    draw_resize_divider(s, p, 1u8, vw, mut v)
+                    draw_pane_for_role(s, p, s.pane2_role, 2u8, mut v)
+                    draw_resize_divider(s, p, 2u8, vw, mut v)
+                    draw_pane_for_role(s, p, s.pane3_role, 3u8, mut v)
                 }
             }
         }
@@ -2702,6 +3300,8 @@ priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
             .AaPopover => draw_aa_popover(s, p, mut v),
             .TransPopover => draw_translation_popover(s, p, mut v),
             .LinkPopover => draw_link_popover(s, p, mut v),
+            .WorkspacePopover => draw_workspace_popover(s, p, mut v),
+            .PrefsModal => draw_prefs_modal(s, p, mut v),
         }
 
         // Hover tooltip layer (click-through, top-most)
@@ -2785,7 +3385,8 @@ priv fn apply_note_insert(mut s: AppState, txt: str) {
 priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.sys.Fs } {
     match move msg {
         .SetLayout(lay) => {
-            s.layout = lay
+            set_layout_preset(mut s, lay)
+            s.zen_mode = false
             s.overlay = .None
             s.pane1_menu_open = false
             s.pane2_menu_open = false
@@ -2799,14 +3400,18 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                 s.range_end_vid = tv
                 refresh_anchored_study(mut s)
             }
+            if has_parallel_pane(s) && s.secondary_verses.is_empty() {
+                reload_secondary_stream(mut s)
+            }
             persist_workspace(mut s)
         },
         .ToggleInspector => {
             s.overlay = .None
             s.pane1_menu_open = false
             s.pane2_menu_open = false
+            s.zen_mode = false
             if s.layout is .Focus {
-                s.layout = .Inspector
+                set_layout_preset(mut s, .Inspector)
                 if s.active_verse is .None {
                     let tv = gutter_target_id(s)
                     let dec = graphe_core.decode_verse_id(tv)
@@ -2817,7 +3422,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                     refresh_anchored_study(mut s)
                 }
             } else {
-                s.layout = .Focus
+                set_layout_preset(mut s, .Focus)
             }
             persist_workspace(mut s)
         },
@@ -2825,10 +3430,11 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             s.overlay = .None
             s.pane1_menu_open = false
             s.pane2_menu_open = false
+            s.zen_mode = false
             if s.layout is .Workbench {
-                s.layout = .Inspector
+                set_layout_preset(mut s, .Inspector)
             } else {
-                s.layout = .Workbench
+                set_layout_preset(mut s, .Workbench)
                 if s.active_verse is .None {
                     let tv = gutter_target_id(s)
                     let dec = graphe_core.decode_verse_id(tv)
@@ -2838,18 +3444,344 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                     s.range_end_vid = tv
                     refresh_anchored_study(mut s)
                 }
+                if s.secondary_verses.is_empty() {
+                    reload_secondary_stream(mut s)
+                }
             }
             persist_workspace(mut s)
         },
         .SetInspectorTab(tab) => {
-            if s.overlay is .AaPopover || s.overlay is .TransPopover || s.overlay is .LinkPopover { s.overlay = .None }
+            if s.overlay is .AaPopover || s.overlay is .TransPopover || s.overlay is .LinkPopover || s.overlay is .WorkspacePopover { s.overlay = .None }
             s.pane1_menu_open = false
             s.pane2_menu_open = false
-            if s.layout is .Focus { s.layout = .Inspector }
-            s.inspector_tab = tab
+            ensure_study_pane_open(mut s, tab)
             if s.link_inspector {
                 refresh_anchored_study(mut s)
             }
+            persist_workspace(mut s)
+        },
+        .ToggleWorkspacePopover => {
+            s.overlay = if s.overlay is .WorkspacePopover { .None } else { .WorkspacePopover }
+            s.hover_tip_text = ""
+        },
+        .SetColumnCount(cnt) => {
+            s.zen_mode = false
+            if cnt <= 1u32 {
+                s.pane2_role = .None
+                s.pane3_role = .None
+                s.active_workspace = "focus"
+            } else if cnt == 2u32 {
+                if s.pane2_role is .None { s.pane2_role = .Inspector }
+                s.pane3_role = .None
+                s.active_workspace = if s.pane2_role is .Inspector { "study" } else { "custom" }
+            } else {
+                if s.pane2_role is .None { s.pane2_role = .Parallel }
+                if s.pane3_role is .None {
+                    s.pane3_role = if s.pane2_role is .Inspector { .Notes } else { .Inspector }
+                }
+                s.active_workspace = if (s.pane2_role is .Parallel) && (s.pane3_role is .Inspector) { "workbench" } else { "custom" }
+            }
+            sync_layout_from_panes(mut s)
+            if !(s.layout is .Focus) && s.active_verse is .None {
+                let tv = gutter_target_id(s)
+                let dec = graphe_core.decode_verse_id(tv)
+                s.active_verse = .Some(dec.verse)
+                s.range_end_verse = .Some(dec.verse)
+                s.active_vid = tv
+                s.range_end_vid = tv
+            }
+            if has_parallel_pane(s) && s.secondary_verses.is_empty() {
+                reload_secondary_stream(mut s)
+            }
+            refresh_anchored_study(mut s)
+            persist_workspace(mut s)
+        },
+        .SetPaneRole { pane, role } => {
+            s.zen_mode = false
+            if pane == 2u8 {
+                s.pane2_role = role
+            } else if pane == 3u8 {
+                s.pane3_role = role
+            }
+            s.active_workspace = "custom"
+            sync_layout_from_panes(mut s)
+            if has_parallel_pane(s) && s.secondary_verses.is_empty() {
+                reload_secondary_stream(mut s)
+            }
+            refresh_anchored_study(mut s)
+            persist_workspace(mut s)
+        },
+        .ClosePane(pane) => {
+            if pane == 2u8 {
+                s.pane2_role = s.pane3_role
+                s.pane3_role = .None
+            } else if pane == 3u8 {
+                s.pane3_role = .None
+            }
+            sync_layout_from_panes(mut s)
+            s.active_workspace = if s.layout is .Focus { "focus" } else { "custom" }
+            persist_workspace(mut s)
+        },
+        .ApplyWorkspace(wid) => {
+            if find_workspace_by_id(s, wid) is .Some(ws) {
+                let wname = ws.name.clone()
+                apply_workspace_spec(mut s, ws)
+                s.overlay = .None
+                s.toast = "Workspace: ${wname}"
+                persist_workspace(mut s)
+            }
+        },
+        .WsSaveNameInput(txt) => s.ws_save_name = move txt,
+        .SaveCustomWorkspace => {
+            let nm = s.ws_save_name.trim()
+            if nm.is_empty() {
+                s.toast = "Enter a workspace name"
+            } else {
+                let wid = graphe_core.slugify_workspace_id(nm)
+                let ws = graphe_core.SavedWorkspace {
+                    id: wid.clone(),
+                    name: nm.clone(),
+                    builtin: false,
+                    pane2_role: pane_role_id(s.pane2_role),
+                    pane3_role: pane_role_id(s.pane3_role),
+                    split_2_pct: s.split_2_pct,
+                    split_3_p1_pct: s.split_3_p1_pct,
+                    split_3_p2_pct: s.split_3_p2_pct,
+                    primary_pack: s.primary_pack_id.clone(),
+                    secondary_pack: s.secondary_pack_id.clone(),
+                    inspector_tab: inspector_tab_id(s.inspector_tab),
+                    link_pane2: s.link_pane2,
+                    link_inspector: s.link_inspector,
+                    link_inspector_scroll: s.link_inspector_scroll,
+                    show_vnums: s.show_vnums,
+                    show_headings: s.show_headings,
+                    line_spacing: s.line_spacing,
+                    measure_mode: s.measure_mode,
+                    verse_layout: s.verse_layout,
+                }
+                try {
+                    graphe_core.save_custom_workspace(s.user_db_path, ws)?
+                    s.custom_workspaces = graphe_core.list_saved_workspaces(s.user_db_path)
+                    s.active_workspace = wid
+                    s.ws_save_name = ""
+                    s.toast = "Saved workspace: ${nm}"
+                    persist_workspace(mut s)
+                } catch {
+                    e => s.toast = "Workspace error: ${e}",
+                }
+            }
+        },
+        .DeleteCustomWorkspace(wid) => {
+            try {
+                graphe_core.delete_custom_workspace(s.user_db_path, wid)?
+                s.custom_workspaces = graphe_core.list_saved_workspaces(s.user_db_path)
+                if s.active_workspace == wid { s.active_workspace = "custom" }
+                if s.startup_workspace == wid { s.startup_workspace = "last" }
+                s.toast = "Workspace deleted"
+                persist_workspace(mut s)
+            } catch {
+                e => s.toast = "Delete error: ${e}",
+            }
+        },
+        .StartResizeDivider(div) => {
+            s.drag_divider = div
+            s.hover_tip_text = ""
+        },
+        .DragResizeDivider { div, abs_x, vw } => {
+            if s.drag_divider != div || vw <= 200.0 { return }
+            let cols = visible_column_count(s)
+            if cols == 2u32 && div == 1u8 {
+                let mid_w: f32 = if s.show_gutter_rail { 38.0 } else { 10.0 }
+                let usable = vw - 20.0 - mid_w
+                if usable > 100.0 {
+                    let raw = ((abs_x - 10.0) / usable * 100.0).to_i64()
+                    s.split_2_pct = std.num.clamp(raw, 30i64, 74i64).to_u32()
+                }
+            } else if cols == 3u32 {
+                let usable = vw - 40.0
+                if usable > 160.0 {
+                    if div == 1u8 {
+                        let raw = ((abs_x - 10.0) / usable * 100.0).to_i64()
+                        let max_p1 = 100i64 - s.split_3_p2_pct.to_i64() - 18i64
+                        let hi = if max_p1 < 56i64 { max_p1 } else { 56i64 }
+                        s.split_3_p1_pct = std.num.clamp(raw, 22i64, if hi > 22i64 { hi } else { 22i64 }).to_u32()
+                    } else if div == 2u8 {
+                        let raw_sum = ((abs_x - 20.0) / usable * 100.0).to_i64()
+                        let raw_p2 = raw_sum - s.split_3_p1_pct.to_i64()
+                        let max_p2 = 100i64 - s.split_3_p1_pct.to_i64() - 18i64
+                        let hi = if max_p2 < 50i64 { max_p2 } else { 50i64 }
+                        s.split_3_p2_pct = std.num.clamp(raw_p2, 18i64, if hi > 18i64 { hi } else { 18i64 }).to_u32()
+                    }
+                }
+            }
+        },
+        .EndResizeDivider => {
+            if s.drag_divider != 0u8 {
+                s.drag_divider = 0u8
+                persist_workspace(mut s)
+            }
+        },
+        .ResetPaneWidths => {
+            s.split_2_pct = 56u32
+            s.split_3_p1_pct = 36u32
+            s.split_3_p2_pct = 32u32
+            s.drag_divider = 0u8
+            s.toast = "Pane widths reset"
+            persist_workspace(mut s)
+        },
+        .OpenPrefs(tab) => {
+            s.prefs_tab = tab
+            s.overlay = .PrefsModal
+            s.hover_tip_text = ""
+        },
+        .SetPrefsTab(tab) => s.prefs_tab = tab,
+        .ToggleCapabilityTab(tok) => {
+            let order: Vec<str> = ["greek", "xrefs", "parallel", "comm", "notes", "search"]
+            let next_csv = graphe_core.csv_toggle_token(s.enabled_tabs, tok, order)
+            if next_csv == s.enabled_tabs {
+                s.toast = "Keep at least one tab enabled"
+            } else {
+                s.enabled_tabs = move next_csv
+                ensure_enabled_inspector_tab(mut s)
+                persist_workspace(mut s)
+            }
+        },
+        .ToggleShowGutterRail => {
+            s.show_gutter_rail = !s.show_gutter_rail
+            persist_workspace(mut s)
+        },
+        .ToggleInlineWordClicks => {
+            s.inline_word_clicks = !s.inline_word_clicks
+            persist_workspace(mut s)
+        },
+        .SetStartupWorkspace(wid) => {
+            s.startup_workspace = move wid
+            persist_workspace(mut s)
+        },
+        .SetLineSpacing(mode) => {
+            s.line_spacing = if mode > 2u32 { 1u32 } else { mode }
+            persist_workspace(mut s)
+        },
+        .SetMeasureMode(mode) => {
+            s.measure_mode = if mode > 2u32 { 1u32 } else { mode }
+            persist_workspace(mut s)
+        },
+        .SetVerseLayout(mode) => {
+            s.verse_layout = if mode > 1u32 { 0u32 } else { mode }
+            persist_workspace(mut s)
+        },
+        .ToggleShowHeadings => {
+            s.show_headings = !s.show_headings
+            persist_workspace(mut s)
+        },
+        .ToggleShowFootnotes => {
+            s.show_footnotes = !s.show_footnotes
+            persist_workspace(mut s)
+        },
+        .ToggleShowDropcaps => {
+            s.show_dropcaps = !s.show_dropcaps
+            persist_workspace(mut s)
+        },
+        .ToggleShowHighlights => {
+            s.show_highlights = !s.show_highlights
+            persist_workspace(mut s)
+        },
+        .ToggleShowMarginMarks => {
+            s.show_margin_marks = !s.show_margin_marks
+            persist_workspace(mut s)
+        },
+        .SetScrollSpeed(spd) => {
+            s.scroll_speed = if spd > 2u32 { 1u32 } else { spd }
+            persist_workspace(mut s)
+        },
+        .ToggleZenMode => {
+            s.zen_mode = !s.zen_mode
+            if s.zen_mode { s.overlay = .None }
+            s.toast = if s.zen_mode { "Zen mode (Esc to exit)" } else { "" }
+            persist_workspace(mut s)
+        },
+        .MovePackPriority { kind, pack_id, delta } => {
+            let next_csv = graphe_core.move_pack_priority(s.packs, kind, pack_id, delta)
+            if kind == "bible" {
+                s.bible_priority = move next_csv
+            } else if kind == "commentary" {
+                s.comm_priority = move next_csv
+            }
+            sync_pack_paths(mut s)
+            refresh_anchored_study(mut s)
+            persist_workspace(mut s)
+        },
+        .SetHighlightLabel { color, label } => {
+            match color {
+                "brass" => s.hl_label_brass = move label,
+                "sage" => s.hl_label_sage = move label,
+                "slate" => s.hl_label_slate = move label,
+                "crimson" => s.hl_label_crimson = move label,
+                "lavender" => s.hl_label_lavender = move label,
+                _ => {},
+            }
+            persist_workspace(mut s)
+        },
+        .ResetHighlightLabels => {
+            s.hl_label_brass = "Brass"
+            s.hl_label_sage = "Sage"
+            s.hl_label_slate = "Slate"
+            s.hl_label_crimson = "Crimson"
+            s.hl_label_lavender = "Lavender"
+            s.toast = "Highlight labels reset"
+            persist_workspace(mut s)
+        },
+        .SetCopyRefPos(pos) => {
+            s.copy_ref_pos = if pos > 2u32 { 0u32 } else { pos }
+            persist_workspace(mut s)
+        },
+        .ToggleCopyIncludeTrans => {
+            s.copy_include_trans = !s.copy_include_trans
+            persist_workspace(mut s)
+        },
+        .ToggleCopyIncludeVnum => {
+            s.copy_include_vnum = !s.copy_include_vnum
+            persist_workspace(mut s)
+        },
+        .ResetAllPrefs => {
+            let d = graphe_core.default_workspace_prefs()
+            s.theme = .Obsidian
+            set_layout_preset(mut s, .Focus)
+            s.split_2_pct = d.split_2_pct
+            s.split_3_p1_pct = d.split_3_p1_pct
+            s.split_3_p2_pct = d.split_3_p2_pct
+            s.prose_size = d.prose_size.to_f32()
+            s.line_spacing = d.line_spacing
+            s.measure_mode = d.measure_mode
+            s.verse_layout = d.verse_layout
+            s.show_vnums = d.show_vnums
+            s.show_headings = d.show_headings
+            s.show_footnotes = d.show_footnotes
+            s.show_dropcaps = d.show_dropcaps
+            s.show_highlights = d.show_highlights
+            s.show_margin_marks = d.show_margin_marks
+            s.use_alt_serif = d.use_alt_serif
+            s.scroll_speed = d.scroll_speed
+            s.zen_mode = d.zen_mode
+            s.enabled_tabs = d.enabled_tabs
+            s.show_gutter_rail = d.show_gutter_rail
+            s.inline_word_clicks = d.inline_word_clicks
+            s.startup_workspace = d.startup_workspace
+            s.bible_priority = d.bible_priority
+            s.comm_priority = d.comm_priority
+            s.hl_label_brass = d.hl_label_brass
+            s.hl_label_sage = d.hl_label_sage
+            s.hl_label_slate = d.hl_label_slate
+            s.hl_label_crimson = d.hl_label_crimson
+            s.hl_label_lavender = d.hl_label_lavender
+            s.copy_ref_pos = d.copy_ref_pos
+            s.copy_include_trans = d.copy_include_trans
+            s.copy_include_vnum = d.copy_include_vnum
+            s.link_pane2 = d.link_pane2
+            s.link_inspector = d.link_inspector
+            s.link_inspector_scroll = d.link_inspector_scroll
+            s.toast = "Preferences reset to defaults"
+            persist_workspace(mut s)
         },
         .PrevChapter => step_chapter(mut s, -1i32),
         .NextChapter => step_chapter(mut s, 1i32),
@@ -2910,8 +3842,8 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             s.toast = ""
         },
         .ScrollReader { dy, precise, fast, has_bounds, min_top, max_top, pane } => {
-            // Laptop-friendly scroll speed: brisk touchpad (2.2x), faster wheel (2.6x), Shift+wheel turbo (4.8x/5.5x)
-            let mult: f32 = if has_bounds {
+            // Laptop-friendly scroll speed scaled by user's ScrollSpeed pref (Calm / Standard / Brisk)
+            let base_mult: f32 = if has_bounds {
                 if precise {
                     if fast { 4.8 } else { 2.2 }
                 } else {
@@ -2920,6 +3852,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             } else {
                 1.0
             }
+            let mult = base_mult * scroll_speed_mult(s)
             let step = dy * mult
             // Independent scroll for Workbench Pane 2 when unlinked from Link Set A
             if pane == 2u8 && !s.link_pane2 {
@@ -3147,8 +4080,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             s.pane1_menu_open = false
             s.pane2_menu_open = false
             s.hover_tip_text = ""
-            if s.layout is .Focus { s.layout = .Inspector }
-            s.inspector_tab = .Notes
+            ensure_study_pane_open(mut s, .Notes)
             s.notes_sub_tab = .Saved
             refresh_saved_hub(mut s)
             persist_workspace(mut s)
@@ -3204,7 +4136,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             s.range_end_vid = verse_id
             s.scrolled_verse = dec.verse
             s.scrolled_vid = verse_id
-            if s.layout is .Focus { s.layout = .Inspector }
+            ensure_study_pane_open(mut s, .Greek)
             if verse_changed {
                 refresh_anchored_study(mut s)
             }
@@ -3233,7 +4165,8 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                     s.highlights.insert(vid, color.clone())
                 }
                 refresh_saved_hub(mut s)
-                s.toast = if color.is_empty() { "Highlight cleared · ${vref}" } else { "Highlighted ${vref} (${color})" }
+                let hlbl = highlight_label(s, color)
+                s.toast = if color.is_empty() { "Highlight cleared · ${vref}" } else { "Highlighted ${vref} (${hlbl})" }
             } catch {
                 e => s.toast = "Highlight error: ${e}",
             }
@@ -3261,10 +4194,19 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         },
         .CopyActiveVerse => {
             let vid = gutter_target_id(s)
+            let dec = graphe_core.decode_verse_id(vid)
             let vref = format_vid_ref(vid)
             let txt = verse_text_by_id(s, vid)
             if !txt.is_empty() {
-                s.pending_clipboard = "${vref} (${s.pack_short}) — ${txt}"
+                s.pending_clipboard = graphe_core.format_copied_verse(graphe_core.CopyVerseSpec {
+                    ref_label: vref.clone(),
+                    pack_short: s.pack_short.clone(),
+                    verse_num: dec.verse,
+                    text: move txt,
+                    ref_pos: s.copy_ref_pos,
+                    include_trans: s.copy_include_trans,
+                    include_vnum: s.copy_include_vnum,
+                })
                 s.toast = "Copied ${vref}"
             }
         },
@@ -3272,8 +4214,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             let vid = gutter_target_id(s)
             let dec = graphe_core.decode_verse_id(vid)
             let changed = s.active_vid != vid
-            if s.layout is .Focus { s.layout = .Inspector }
-            s.inspector_tab = .Notes
+            ensure_study_pane_open(mut s, .Notes)
             s.notes_sub_tab = .Editor
             s.book_id = dec.book_id
             s.chapter = dec.chapter
@@ -3291,8 +4232,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             s.word_occ_limit = 16i64
             s.word_study_usage_mode = false
             refresh_word_study(mut s, sid, "", 0u32)
-            if s.layout is .Focus { s.layout = .Inspector }
-            s.inspector_tab = .Greek
+            ensure_study_pane_open(mut s, .Greek)
         },
         .SetWordStudyUsageMode(usage) => s.word_study_usage_mode = usage,
         .FilterWordGloss(g) => {
@@ -3671,6 +4611,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         },
         .Escape => {
             s.hover_tip_text = ""
+            s.drag_divider = 0u8
             if s.pane1_menu_open || s.pane2_menu_open {
                 s.pane1_menu_open = false
                 s.pane2_menu_open = false
@@ -3684,11 +4625,17 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             } else if s.note_body_focused {
                 s.note_body_focused = false
                 cmds.focus(ui.Id.none())
-            } else if s.layout is .Workbench {
-                s.layout = .Inspector
+            } else if s.zen_mode {
+                s.zen_mode = false
                 persist_workspace(mut s)
-            } else if s.layout is .Inspector {
-                s.layout = .Focus
+            } else if !(s.pane3_role is .None) {
+                s.pane3_role = .None
+                sync_layout_from_panes(mut s)
+                persist_workspace(mut s)
+            } else if !(s.pane2_role is .None) {
+                s.pane2_role = .None
+                s.active_workspace = "focus"
+                sync_layout_from_panes(mut s)
                 persist_workspace(mut s)
             }
         },
@@ -3848,12 +4795,17 @@ pub fn main() -> u8 {
             "blood" => .Blood,
             _ => .Obsidian,
         }
-        let init_layout: LayoutState = match prefs.layout {
-            "workbench" => .Workbench,
-            "inspector" => .Inspector,
-            _ => .Focus,
+        let init_p2 = parse_pane_role(prefs.pane2_role)
+        let init_p3 = parse_pane_role(prefs.pane3_role)
+        let init_layout: LayoutState = if init_p2 is .None {
+            .Focus
+        } else if init_p3 is .None {
+            .Inspector
+        } else {
+            .Workbench
         }
         let init_active_v: Option<u32> = if prefs.active_verse > 0u32 { .Some(prefs.active_verse) } else { .None }
+        let saved_ws_list = graphe_core.list_saved_workspaces(user_db_path)
 
         let state = AppState {
             resources_dir: res_dir.clone(),
@@ -3891,9 +4843,9 @@ pub fn main() -> u8 {
             loaded_chapters: 0u32,
             pane2_scroll_anchor_row: 0u64,
             pane2_scroll_top_pt: 0.0,
-            link_pane2: true,
-            link_inspector: true,
-            link_inspector_scroll: true,
+            link_pane2: prefs.link_pane2,
+            link_inspector: prefs.link_inspector,
+            link_inspector_scroll: prefs.link_inspector_scroll,
             inspector_verse_id: 0i64,
             verses: [],
             chapter_tokens: Map.new<i64, Vec<graphe_core.InlineToken>>(),
@@ -3917,13 +4869,47 @@ pub fn main() -> u8 {
             comm_pack_filter: "all",
             expanded_comm_keys: Map.new<str, bool>(),
             layout: init_layout,
-            inspector_tab: .Greek,
+            active_workspace: prefs.active_workspace,
+            pane2_role: init_p2,
+            pane3_role: init_p3,
+            split_2_pct: prefs.split_2_pct,
+            split_3_p1_pct: prefs.split_3_p1_pct,
+            split_3_p2_pct: prefs.split_3_p2_pct,
+            drag_divider: 0u8,
+            custom_workspaces: move saved_ws_list,
+            ws_save_name: "",
+            prefs_tab: .Capabilities,
+            inspector_tab: parse_inspector_tab(prefs.inspector_tab),
             notes_sub_tab: .Editor,
             overlay: .None,
             theme: init_theme,
             prose_size: prefs.prose_size.to_f32(),
+            line_spacing: prefs.line_spacing,
+            measure_mode: prefs.measure_mode,
+            verse_layout: prefs.verse_layout,
             show_vnums: prefs.show_vnums,
+            show_headings: prefs.show_headings,
+            show_footnotes: prefs.show_footnotes,
+            show_dropcaps: prefs.show_dropcaps,
+            show_highlights: prefs.show_highlights,
+            show_margin_marks: prefs.show_margin_marks,
             use_alt_serif: prefs.use_alt_serif,
+            scroll_speed: prefs.scroll_speed,
+            zen_mode: prefs.zen_mode,
+            enabled_tabs: prefs.enabled_tabs,
+            show_gutter_rail: prefs.show_gutter_rail,
+            inline_word_clicks: prefs.inline_word_clicks,
+            startup_workspace: prefs.startup_workspace,
+            bible_priority: prefs.bible_priority,
+            comm_priority: prefs.comm_priority,
+            hl_label_brass: prefs.hl_label_brass,
+            hl_label_sage: prefs.hl_label_sage,
+            hl_label_slate: prefs.hl_label_slate,
+            hl_label_crimson: prefs.hl_label_crimson,
+            hl_label_lavender: prefs.hl_label_lavender,
+            copy_ref_pos: prefs.copy_ref_pos,
+            copy_include_trans: prefs.copy_include_trans,
+            copy_include_vnum: prefs.copy_include_vnum,
             lexicon_expanded: false,
             palette_query: "",
             palette_sel: 0u64,
@@ -3955,6 +4941,13 @@ pub fn main() -> u8 {
             hover_tip_y: 0.0,
         }
         sync_pack_paths(mut state)
+        ensure_enabled_inspector_tab(mut state)
+        if state.startup_workspace != "last" {
+            let sw = state.startup_workspace.clone()
+            if find_workspace_by_id(state, sw) is .Some(ws) {
+                apply_workspace_spec(mut state, ws)
+            }
+        }
 
         let cli_jump = ""
         let start_search = ""
@@ -3982,9 +4975,15 @@ pub fn main() -> u8 {
                 i = i + 2u64
             } else if args[i] == "--layout" && i + 1u64 < args.len() {
                 let lay = args[i + 1u64]
-                if lay == "workbench" { state.layout = .Workbench }
-                else if lay == "inspector" || lay == "split" { state.layout = .Inspector }
-                else { state.layout = .Focus }
+                if lay == "workbench" { set_layout_preset(mut state, .Workbench) }
+                else if lay == "inspector" || lay == "split" { set_layout_preset(mut state, .Inspector) }
+                else { set_layout_preset(mut state, .Focus) }
+                i = i + 2u64
+            } else if args[i] == "--workspace" && i + 1u64 < args.len() {
+                let wid = args[i + 1u64].clone()
+                if find_workspace_by_id(state, wid) is .Some(ws) {
+                    apply_workspace_spec(mut state, ws)
+                }
                 i = i + 2u64
             } else if args[i] == "--tab" && i + 1u64 < args.len() {
                 let tb = args[i + 1u64]
@@ -4004,6 +5003,12 @@ pub fn main() -> u8 {
                 i = i + 1u64
             } else if args[i] == "--library" {
                 state.overlay = .PackLibrary
+                i = i + 1u64
+            } else if args[i] == "--prefs" {
+                state.overlay = .PrefsModal
+                i = i + 1u64
+            } else if args[i] == "--workspaces" {
+                state.overlay = .WorkspacePopover
                 i = i + 1u64
             } else if args[i] == "--aa" {
                 state.overlay = .AaPopover
@@ -4041,8 +5046,7 @@ pub fn main() -> u8 {
         if !start_strongs.is_empty() {
             state.word_study_usage_mode = true
             refresh_word_study(mut state, start_strongs, "", 0u32)
-            if state.layout is .Focus { state.layout = .Inspector }
-            state.inspector_tab = .Greek
+            ensure_study_pane_open(mut state, .Greek)
         }
 
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
@@ -4431,7 +5435,7 @@ test "audit UI regressions: modal click bubbling, slash in import, note editor k
         assert s.active_verse == .Some(1u32) // Inspector is open so verse 1 stays anchored
 
         // 5. Chrome bar: clicking app_mark collapses to Focus; clicking non-button area of chrome_left does NOT
-        s.layout = .Inspector
+        set_layout_preset(mut s, .Inspector)
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
         // app_mark is near left edge (x~28, y~28); separator/gap area around link pill is further right (x~195, y~28)
         w.input_with(mut s, ui.Input.Down { x: 195.0, y: 28.0 }, test_draw, test_on)
@@ -4640,5 +5644,72 @@ test "audit UI regressions: modal click bubbling, slash in import, note editor k
         assert saw_sample
         on(mut s, Msg.CopyActiveVerse, mut c_ws)
         assert !s.pending_clipboard.is_empty()
+
+        // 17. Customization layer: workspaces, flexible 1-3 panes, drag-resize, capabilities, priority, highlight labels, copy format, Zen mode
+        on(mut s, Msg.ApplyWorkspace("sermon-prep"), mut c_ws)
+        assert s.active_workspace == "sermon-prep"
+        assert s.pane2_role is .Commentary
+        assert s.pane3_role is .Notes
+        assert visible_column_count(s) == 3u32
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+
+        // Custom pane roles & drag-resize dividers
+        on(mut s, Msg.SetColumnCount(2u32), mut c_ws)
+        assert visible_column_count(s) == 2u32
+        on(mut s, Msg.SetPaneRole { pane: 2u8, role: .Notes }, mut c_ws)
+        assert s.pane2_role is .Notes
+        on(mut s, Msg.StartResizeDivider(1u8), mut c_ws)
+        on(mut s, Msg.DragResizeDivider { div: 1u8, abs_x: 780.0, vw: 1240.0 }, mut c_ws)
+        on(mut s, Msg.EndResizeDivider, mut c_ws)
+        assert s.split_2_pct >= 60u32
+        on(mut s, Msg.ResetPaneWidths, mut c_ws)
+        assert s.split_2_pct == 56u32
+
+        // Save, apply, and delete a custom workspace
+        on(mut s, Msg.WsSaveNameInput("Pastor Prep"), mut c_ws)
+        on(mut s, Msg.SaveCustomWorkspace, mut c_ws)
+        assert s.custom_workspaces.len() == 1u64
+        assert s.active_workspace == "custom-pastor-prep"
+        on(mut s, Msg.ApplyWorkspace("devotional"), mut c_ws)
+        assert !s.show_vnums && !s.show_headings && s.line_spacing == 2u32
+        on(mut s, Msg.ApplyWorkspace("custom-pastor-prep"), mut c_ws)
+        assert s.pane2_role is .Notes
+        on(mut s, Msg.DeleteCustomWorkspace("custom-pastor-prep"), mut c_ws)
+        assert s.custom_workspaces.is_empty()
+
+        // Capabilities tab toggling & auto-switch away from disabled tab
+        on(mut s, Msg.SetLayout(.Inspector), mut c_ws)
+        on(mut s, Msg.SetInspectorTab(.Greek), mut c_ws)
+        on(mut s, Msg.ToggleCapabilityTab("greek"), mut c_ws)
+        assert !graphe_core.csv_has_token(s.enabled_tabs, "greek")
+        assert !(s.inspector_tab is .Greek)
+
+        // Custom highlight labels & citation copy format
+        on(mut s, Msg.SetHighlightLabel { color: "brass", label: "Promises" }, mut c_ws)
+        assert highlight_label(s, "brass") == "Promises"
+        on(mut s, Msg.SetCopyRefPos(1u32), mut c_ws)
+        on(mut s, Msg.ToggleCopyIncludeVnum, mut c_ws)
+        load_chapter_into(mut s, 43u32, 1u32, .Some(1u32), .Some(1u32))
+        on(mut s, Msg.CopyActiveVerse, mut c_ws)
+        assert s.pending_clipboard.starts_with("John 1:1 (BSB) — 1 ")
+
+        // Resource prioritization
+        on(mut s, Msg.MovePackPriority { kind: "bible", pack_id: "kjv", delta: -1i32 }, mut c_ws)
+        assert s.packs[0u64].id == "kjv"
+
+        // Preferences modal & Workspace popover draw cleanly without crashing, and Zen mode exits on Esc
+        on(mut s, Msg.ToggleWorkspacePopover, mut c_ws)
+        assert s.overlay is .WorkspacePopover
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        on(mut s, Msg.OpenPrefs(.Highlights), mut c_ws)
+        assert s.overlay is .PrefsModal
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        on(mut s, Msg.Escape, mut c_ws)
+        assert s.overlay is .None
+        on(mut s, Msg.ToggleZenMode, mut c_ws)
+        assert s.zen_mode
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        on(mut s, Msg.Escape, mut c_ws)
+        assert !s.zen_mode
     }
 }

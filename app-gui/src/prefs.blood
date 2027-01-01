@@ -1,0 +1,668 @@
+namespace graphe_gui
+
+@derive(Copy, Eq, Show)
+pub enum PrefsTab {
+    Capabilities
+    Reading
+    Resources
+    Highlights
+    Behavior
+}
+
+priv fn draw_prefs_nav_item(mut v: ui.View<Msg>, key: str, label: str, active: bool, p: Palette, move msg: Msg) {
+    let st = v.style(ui.Style {
+        bg: if active { .Some(p.rubric_soft) } else { .None },
+        hover_bg: .Some(p.hover),
+        border: if active { .Some(p.rubric_border) } else { .None },
+        border_w: if active { 1.0 } else { 0.0 },
+        radius: 5.0,
+        pad: ui.Insets.xy(10.0, 7.0),
+    })
+    let lbl_st = v.style(ui.Style {
+        color: .Some(if active { p.rubric } else { p.secondary }),
+        hover_color: .Some(p.text),
+        inherit_hover: true,
+        font: ui_font(12.0, if active { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }),
+    })
+    v.row(key, ui.Box { w: .Fill, h: .Hug, align: .Center, style: st }) { mut v =>
+        v.on_click(move msg)
+        v.text("${key}_t", label, lbl_st)
+    }
+}
+
+priv fn draw_pref_toggle_row(
+    mut v: ui.View<Msg>,
+    key: str,
+    title: str,
+    subtitle: str,
+    checked: bool,
+    p: Palette,
+    move msg: Msg,
+) {
+    let ttl_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: ui_font(12.5, ui.FACE_MEDIUM),
+    })
+    let sub_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: ui_font(11.0, ui.FACE_REGULAR),
+    })
+    v.row(key, ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, gap: 12.0 }) { mut v =>
+        v.col("${key}_l", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+            v.text("${key}_t", title, ttl_st)
+            if !subtitle.is_empty() {
+                v.text("${key}_s", subtitle, sub_st)
+            }
+        }
+        draw_toggle_switch(mut v, "${key}_sw", checked, p, move msg)
+    }
+}
+
+priv fn draw_pane_role_chip(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    role: PaneRole,
+    current: PaneRole,
+    pane_slot: u8,
+    p: Palette,
+) {
+    ghost_btn(mut v, key, label, p, role == current, Msg.SetPaneRole { pane: pane_slot, role })
+}
+
+// ============================================================================
+// FLOATING WORKSPACE & COLUMN POPOVER (TOP-BAR RIGHT)
+// ============================================================================
+pub fn draw_workspace_popover(s: AppState, p: Palette, mut v: ui.View<Msg>) {
+    let scrim_st = v.style(ui.Style {
+        bg: .None,
+        overlay: true,
+        blocks_input: false,
+        pad: ui.Insets { left: 16.0, top: 52.0, right: 16.0, bottom: 16.0 },
+    })
+    let card_st = v.style(ui.Style {
+        bg: .Some(p.elevated),
+        border: .Some(p.border_strong),
+        border_w: 1.0,
+        radius: 9.0,
+        shadow_blur: 24.0,
+        shadow_dy: 10.0,
+        shadow_alpha: p.shadow_alpha,
+        pad: ui.Insets.all(14.0),
+    })
+    let hdr_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: ui_font(10.5, ui.FACE_SEMIBOLD),
+    })
+    let lbl_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: ui_font(12.0, ui.FACE_MEDIUM),
+    })
+    let sub_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: ui_font(10.5, ui.FACE_REGULAR),
+    })
+    let row_st = v.style(ui.Style {
+        hover_bg: .Some(p.hover),
+        radius: 5.0,
+        pad: ui.Insets.xy(8.0, 5.0),
+    })
+    let active_row_st = v.style(ui.Style {
+        bg: .Some(p.rubric_soft),
+        hover_bg: .Some(p.rubric_soft),
+        border: .Some(p.rubric_border),
+        border_w: 1.0,
+        radius: 5.0,
+        pad: ui.Insets.xy(8.0, 5.0),
+    })
+    let seg_wrap_st = v.style(ui.Style {
+        bg: .Some(p.well),
+        border: .Some(p.hairline),
+        border_w: 1.0,
+        radius: 5.0,
+        pad: ui.Insets.all(2.0),
+    })
+    let input_st = v.style(ui.Style {
+        bg: .Some(p.surface),
+        border: .Some(p.hairline),
+        hover_border: .Some(p.border_strong),
+        border_w: 1.0,
+        radius: 4.0,
+        color: .Some(p.text),
+        font: ui_font(12.0, ui.FACE_REGULAR),
+        pad: ui.Insets.xy(8.0, 5.0),
+    })
+
+    let col_cnt = visible_column_count(s)
+    let builtins = graphe_core.builtin_workspaces()
+
+    v.col("ws_scrim", ui.Box { w: .Fill, h: .Fill, align: .End, style: scrim_st }) { mut v =>
+        v.col("ws_card", ui.Box { w: .Fixed { pt: 344.0 }, h: .Hug, max_h: 640.0, gap: 10.0, style: card_st }) { mut v =>
+            v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.CloseOverlay)
+
+            // Header
+            v.row("ws_hdr", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("ws_hdr_l", "Workspaces & panes", hdr_st)
+                draw_icon_close_btn(mut v, "ws_close", p, Msg.CloseOverlay)
+                attach_tooltip(mut v, "Close (Esc)")
+            }
+            hairline_h(mut v, "ws_d0", p.hairline)
+
+            v.scroll("ws_scroll", ui.Box { w: .Fill, h: .Hug, max_h: 560.0 }) { mut v =>
+                v.col("ws_body", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+                    // 1. Columns count (1 / 2 / 3)
+                    v.row("ws_cols_r", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                        v.text("ws_cols_l", "Columns", lbl_st)
+                        v.row("ws_cols_g", ui.Box { w: .Hug, h: .Hug, gap: 2.0, style: seg_wrap_st }) { mut v =>
+                            seg_btn(mut v, "wsc_1", "1", p, col_cnt == 1u32, Msg.SetColumnCount(1u32))
+                            seg_btn(mut v, "wsc_2", "2", p, col_cnt == 2u32, Msg.SetColumnCount(2u32))
+                            seg_btn(mut v, "wsc_3", "3", p, col_cnt == 3u32, Msg.SetColumnCount(3u32))
+                        }
+                    }
+
+                    // Pane 2 role picker
+                    if col_cnt >= 2u32 {
+                        v.col("ws_p2_sec", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+                            v.text("ws_p2_l", "Column 2", sub_st)
+                            v.row("ws_p2_r1", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                                draw_pane_role_chip(mut v, "p2_insp", "Inspector", .Inspector, s.pane2_role, 2u8, p)
+                                draw_pane_role_chip(mut v, "p2_par", "Parallel", .Parallel, s.pane2_role, 2u8, p)
+                                draw_pane_role_chip(mut v, "p2_grk", "Greek/Heb", .Greek, s.pane2_role, 2u8, p)
+                            }
+                            v.row("ws_p2_r2", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                                draw_pane_role_chip(mut v, "p2_ref", "Refs", .CrossRefs, s.pane2_role, 2u8, p)
+                                draw_pane_role_chip(mut v, "p2_com", "Comm", .Commentary, s.pane2_role, 2u8, p)
+                                draw_pane_role_chip(mut v, "p2_not", "Notes", .Notes, s.pane2_role, 2u8, p)
+                            }
+                        }
+                    }
+
+                    // Pane 3 role picker
+                    if col_cnt >= 3u32 {
+                        v.col("ws_p3_sec", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+                            v.text("ws_p3_l", "Column 3", sub_st)
+                            v.row("ws_p3_r1", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                                draw_pane_role_chip(mut v, "p3_insp", "Inspector", .Inspector, s.pane3_role, 3u8, p)
+                                draw_pane_role_chip(mut v, "p3_par", "Parallel", .Parallel, s.pane3_role, 3u8, p)
+                                draw_pane_role_chip(mut v, "p3_grk", "Greek/Heb", .Greek, s.pane3_role, 3u8, p)
+                            }
+                            v.row("ws_p3_r2", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                                draw_pane_role_chip(mut v, "p3_ref", "Refs", .CrossRefs, s.pane3_role, 3u8, p)
+                                draw_pane_role_chip(mut v, "p3_com", "Comm", .Commentary, s.pane3_role, 3u8, p)
+                                draw_pane_role_chip(mut v, "p3_not", "Notes", .Notes, s.pane3_role, 3u8, p)
+                            }
+                        }
+                    }
+
+                    if col_cnt >= 2u32 {
+                        let ratio_lbl = if col_cnt == 2u32 {
+                            "${s.split_2_pct}% / ${100u32 - s.split_2_pct}%"
+                        } else {
+                            "${s.split_3_p1_pct}% / ${s.split_3_p2_pct}% / ${100u32 - s.split_3_p1_pct - s.split_3_p2_pct}%"
+                        }
+                        v.row("ws_w_row", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                            v.text("ws_w_lbl", "Widths · ${ratio_lbl} (drag divider)", sub_st)
+                            ghost_btn(mut v, "ws_w_rst", "Reset", p, false, Msg.ResetPaneWidths)
+                        }
+                    }
+
+                    hairline_h(mut v, "ws_d1", p.hairline)
+
+                    // 2. Built-in presets
+                    v.text("ws_bi_h", "Presets", hdr_st)
+                    v.col("ws_bi_list", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                        for bw in builtins {
+                            let is_cur = s.active_workspace == bw.id
+                            let desc = workspace_summary(bw)
+                            v.row("wsp_${bw.id}", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, gap: 8.0, style: if is_cur { active_row_st } else { row_st } }) { mut v =>
+                                v.on_click(Msg.ApplyWorkspace(bw.id.clone()))
+                                v.text("wspn_${bw.id}", bw.name, lbl_st)
+                                v.text("wspd_${bw.id}", desc, sub_st)
+                            }
+                        }
+                    }
+
+                    // 3. Custom saved workspaces
+                    if !s.custom_workspaces.is_empty() {
+                        hairline_h(mut v, "ws_d2", p.hairline)
+                        v.text("ws_cu_h", "Saved", hdr_st)
+                        v.col("ws_cu_list", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                            for cw in s.custom_workspaces {
+                                let is_cur = s.active_workspace == cw.id
+                                let desc = workspace_summary(cw)
+                                v.row("wscu_${cw.id}", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, gap: 6.0, style: if is_cur { active_row_st } else { row_st } }) { mut v =>
+                                    v.on_click(Msg.ApplyWorkspace(cw.id.clone()))
+                                    v.col("wscul_${cw.id}", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+                                        v.text("wscun_${cw.id}", cw.name, lbl_st)
+                                        v.text("wscud_${cw.id}", desc, sub_st)
+                                    }
+                                    draw_icon_close_btn(mut v, "wscudl_${cw.id}", p, Msg.DeleteCustomWorkspace(cw.id.clone()))
+                                    attach_tooltip(mut v, "Delete workspace")
+                                }
+                            }
+                        }
+                    }
+
+                    hairline_h(mut v, "ws_d3", p.hairline)
+
+                    // 4. Save current setup as a named workspace
+                    v.col("ws_save_sec", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                        v.text("ws_sv_h", "Save current layout", hdr_st)
+                        v.row("ws_sv_r", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                            v.field(
+                                "ws_name_input",
+                                "Workspace name…",
+                                s.ws_save_name,
+                                ui.FieldSpec { w: .Fill, h: .Fixed { pt: 28.0 }, style: input_st },
+                                { move txt => Msg.WsSaveNameInput(move txt) },
+                            )
+                            ghost_btn(mut v, "ws_save_btn", "Save", p, !s.ws_save_name.trim().is_empty(), Msg.SaveCustomWorkspace)
+                        }
+                    }
+
+                    hairline_h(mut v, "ws_d4", p.hairline)
+                    v.row("ws_foot", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                        ghost_btn(mut v, "ws_open_prefs", "Preferences…", p, false, Msg.OpenPrefs(.Capabilities))
+                        v.text("ws_foot_k", "Ctrl+,", sub_st)
+                    }
+                }
+            }
+        }
+        v.on_input_masked(ui.InputMask.of(.Down), { move _ev => .Take })
+    }
+}
+
+// ============================================================================
+// PREFERENCES MODAL (CTRL+,) — CAPABILITIES, READING, RESOURCES, HIGHLIGHTS, BEHAVIOR
+// ============================================================================
+pub fn draw_prefs_modal(s: AppState, p: Palette, mut v: ui.View<Msg>) {
+    let scrim_st = v.style(ui.Style {
+        bg: .Some(p.scrim),
+        overlay: true,
+        pad: ui.Insets.all(28.0),
+    })
+    let modal_st = v.style(ui.Style {
+        bg: .Some(p.elevated),
+        border: .Some(p.border_strong),
+        border_w: 1.0,
+        radius: 10.0,
+        shadow_blur: 32.0,
+        shadow_dy: 14.0,
+        shadow_alpha: p.shadow_alpha,
+        clip_children: true,
+    })
+    let hdr_st = v.style(ui.Style {
+        pad: ui.Insets.xy(18.0, 12.0),
+    })
+    let title_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: ui_font(14.5, ui.FACE_SEMIBOLD),
+    })
+    let sec_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: ui_font(10.5, ui.FACE_SEMIBOLD),
+    })
+    let lbl_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: ui_font(12.5, ui.FACE_MEDIUM),
+    })
+    let sub_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: ui_font(11.0, ui.FACE_REGULAR),
+    })
+    let nav_st = v.style(ui.Style {
+        bg: .Some(p.surface),
+        pad: ui.Insets.all(10.0),
+    })
+    let seg_wrap_st = v.style(ui.Style {
+        bg: .Some(p.well),
+        border: .Some(p.hairline),
+        border_w: 1.0,
+        radius: 5.0,
+        pad: ui.Insets.all(2.0),
+    })
+    let row_card_st = v.style(ui.Style {
+        bg: .Some(p.surface),
+        border: .Some(p.hairline),
+        border_w: 1.0,
+        radius: 5.0,
+        pad: ui.Insets.xy(10.0, 7.0),
+    })
+    let badge_st = v.style(ui.Style {
+        color: .Some(p.brass),
+        font: mono_font(10.5),
+    })
+    let input_st = v.style(ui.Style {
+        bg: .Some(p.surface),
+        border: .Some(p.hairline),
+        hover_border: .Some(p.border_strong),
+        border_w: 1.0,
+        radius: 4.0,
+        color: .Some(p.text),
+        font: ui_font(12.0, ui.FACE_REGULAR),
+        pad: ui.Insets.xy(8.0, 5.0),
+    })
+    let preview_st = v.style(ui.Style {
+        bg: .Some(p.surface),
+        border: .Some(p.hairline),
+        border_w: 1.0,
+        radius: 5.0,
+        pad: ui.Insets.xy(12.0, 9.0),
+    })
+    let preview_txt_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: serif_font(13.0, 20.0),
+    })
+    let icon_sm_st = v.style(ui.Style {
+        hover_bg: .Some(p.hover),
+        border: .Some(p.hairline),
+        border_w: 1.0,
+        radius: 3.0,
+    })
+
+    v.col("pref_scrim", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: scrim_st }) { mut v =>
+        v.on_click(Msg.CloseOverlay)
+
+        v.col("pref_modal", ui.Box { w: .Fill, max_w: 780.0, h: .Fixed { pt: 570.0 }, style: modal_st }) { mut v =>
+            v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.CloseOverlay)
+            v.key(ui.KeyIn.Char { ch: 44u32 }, ui.Mods { cmd: true }, Msg.CloseOverlay)
+
+            // Header
+            v.row("pref_hdr", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, style: hdr_st }) { mut v =>
+                v.row("pref_hdr_l", ui.Box { w: .Hug, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                    v.text("pref_title", "Preferences", title_st)
+                    v.text("pref_sub", "Tailor tools, reading layout, and resources", sub_st)
+                }
+                draw_icon_close_btn(mut v, "pref_close", p, Msg.CloseOverlay)
+                attach_tooltip(mut v, "Close (Esc)")
+            }
+            hairline_h(mut v, "pref_hrule", p.hairline)
+
+            // 2-column body: Left category rail | Right settings scroll
+            v.row("pref_body", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.col("pref_nav", ui.Box { w: .Fixed { pt: 174.0 }, h: .Fill, gap: 4.0, style: nav_st }) { mut v =>
+                    draw_prefs_nav_item(mut v, "pn_cap", "Capabilities", s.prefs_tab is .Capabilities, p, Msg.SetPrefsTab(.Capabilities))
+                    draw_prefs_nav_item(mut v, "pn_read", "Reading", s.prefs_tab is .Reading, p, Msg.SetPrefsTab(.Reading))
+                    draw_prefs_nav_item(mut v, "pn_res", "Resources", s.prefs_tab is .Resources, p, Msg.SetPrefsTab(.Resources))
+                    draw_prefs_nav_item(mut v, "pn_hl", "Highlights & copy", s.prefs_tab is .Highlights, p, Msg.SetPrefsTab(.Highlights))
+                    draw_prefs_nav_item(mut v, "pn_beh", "Behavior", s.prefs_tab is .Behavior, p, Msg.SetPrefsTab(.Behavior))
+                }
+                v.rect("pref_vdiv", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fill, style: v.style(ui.Style { bg: .Some(p.hairline) }) })
+
+                v.scroll("pref_scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(18.0) }) { mut v =>
+                    v.col("pref_content", ui.Box { w: .Fill, h: .Hug, gap: 14.0 }) { mut v =>
+                        match s.prefs_tab {
+                            .Capabilities => {
+                                v.text("pc_h1", "Inspector tabs", sec_st)
+                                v.text("pc_d1", "Hide tabs you do not use. At least one tab stays active.", sub_st)
+                                draw_pref_toggle_row(mut v, "pt_grk", "Greek & Hebrew", "Interlinear cards, Strong's lexicon, word frequency", graphe_core.csv_has_token(s.enabled_tabs, "greek"), p, Msg.ToggleCapabilityTab("greek"))
+                                draw_pref_toggle_row(mut v, "pt_ref", "Cross-references", "Ranked Scripture cross-references (TSK)", graphe_core.csv_has_token(s.enabled_tabs, "xrefs"), p, Msg.ToggleCapabilityTab("xrefs"))
+                                draw_pref_toggle_row(mut v, "pt_par", "Parallel", "Verse comparison across mounted Bibles and original text", graphe_core.csv_has_token(s.enabled_tabs, "parallel"), p, Msg.ToggleCapabilityTab("parallel"))
+                                draw_pref_toggle_row(mut v, "pt_com", "Commentary", "Synced commentary excerpts from mounted packs", graphe_core.csv_has_token(s.enabled_tabs, "comm"), p, Msg.ToggleCapabilityTab("comm"))
+                                draw_pref_toggle_row(mut v, "pt_not", "Notes & saved", "Personal verse-range notes, bookmarks, and highlights", graphe_core.csv_has_token(s.enabled_tabs, "notes"), p, Msg.ToggleCapabilityTab("notes"))
+                                draw_pref_toggle_row(mut v, "pt_src", "Search", "Full-text Bible search results panel", graphe_core.csv_has_token(s.enabled_tabs, "search"), p, Msg.ToggleCapabilityTab("search"))
+
+                                hairline_h(mut v, "pc_div1", p.hairline)
+                                v.text("pc_h2", "Workspace chrome", sec_st)
+                                draw_pref_toggle_row(mut v, "pt_rail", "Center annotation rail", "Highlight dots, note, copy, and bookmark strip in 2-pane mode", s.show_gutter_rail, p, Msg.ToggleShowGutterRail)
+                                draw_pref_toggle_row(mut v, "pt_iwc", "Inline word clicks", "Click individual English words to open their Strong's lemma", s.inline_word_clicks, p, Msg.ToggleInlineWordClicks)
+
+                                hairline_h(mut v, "pc_div2", p.hairline)
+                                v.text("pc_h3", "On startup", sec_st)
+                                v.text("pc_d3", "Choose whether Graphe resumes your last layout or opens a fixed workspace.", sub_st)
+                                v.col("pc_start_wrap", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+                                    v.row("pc_st_r1", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+                                        ghost_btn(mut v, "st_last", "Last session", p, s.startup_workspace == "last", Msg.SetStartupWorkspace("last"))
+                                        ghost_btn(mut v, "st_foc", "Focus", p, s.startup_workspace == "focus", Msg.SetStartupWorkspace("focus"))
+                                        ghost_btn(mut v, "st_stu", "Study", p, s.startup_workspace == "study", Msg.SetStartupWorkspace("study"))
+                                        ghost_btn(mut v, "st_wb", "Workbench", p, s.startup_workspace == "workbench", Msg.SetStartupWorkspace("workbench"))
+                                    }
+                                    v.row("pc_st_r2", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+                                        ghost_btn(mut v, "st_exe", "Exegesis", p, s.startup_workspace == "exegesis", Msg.SetStartupWorkspace("exegesis"))
+                                        ghost_btn(mut v, "st_ser", "Sermon Prep", p, s.startup_workspace == "sermon-prep", Msg.SetStartupWorkspace("sermon-prep"))
+                                        ghost_btn(mut v, "st_dev", "Devotional", p, s.startup_workspace == "devotional", Msg.SetStartupWorkspace("devotional"))
+                                    }
+                                    if !s.custom_workspaces.is_empty() {
+                                        v.row("pc_st_r3", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+                                            for cw in s.custom_workspaces {
+                                                ghost_btn(mut v, "st_c_${cw.id}", cw.name, p, s.startup_workspace == cw.id, Msg.SetStartupWorkspace(cw.id.clone()))
+                                            }
+                                        }
+                                    }
+                                }
+                            },
+                            .Reading => {
+                                v.text("pr_h1", "Typography & measure", sec_st)
+                                v.row("pr_sz", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                                    v.text("pr_sz_l", "Text size", lbl_st)
+                                    v.row("pr_sz_g", ui.Box { w: .Hug, h: .Hug, gap: 2.0, style: seg_wrap_st }) { mut v =>
+                                        seg_btn(mut v, "pr_sz_dn", "A−", p, false, Msg.StepFontSize(-1.0))
+                                        seg_btn(mut v, "pr_sz_rs", "${s.prose_size.to_u32()}", p, true, Msg.ResetFontSize)
+                                        seg_btn(mut v, "pr_sz_up", "A+", p, false, Msg.StepFontSize(1.0))
+                                    }
+                                }
+                                v.row("pr_fc", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                                    v.text("pr_fc_l", "Typeface", lbl_st)
+                                    v.row("pr_fc_g", ui.Box { w: .Hug, h: .Hug, gap: 2.0, style: seg_wrap_st }) { mut v =>
+                                        seg_btn(mut v, "pr_fc_lit", "Literata", p, !s.use_alt_serif, Msg.SetProseFace(false))
+                                        seg_btn(mut v, "pr_fc_gar", "Garamond", p, s.use_alt_serif, Msg.SetProseFace(true))
+                                    }
+                                }
+                                v.row("pr_ls", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                                    v.text("pr_ls_l", "Line spacing", lbl_st)
+                                    v.row("pr_ls_g", ui.Box { w: .Hug, h: .Hug, gap: 2.0, style: seg_wrap_st }) { mut v =>
+                                        seg_btn(mut v, "pr_ls_0", "Compact", p, s.line_spacing == 0u32, Msg.SetLineSpacing(0u32))
+                                        seg_btn(mut v, "pr_ls_1", "Book", p, s.line_spacing == 1u32, Msg.SetLineSpacing(1u32))
+                                        seg_btn(mut v, "pr_ls_2", "Airy", p, s.line_spacing == 2u32, Msg.SetLineSpacing(2u32))
+                                    }
+                                }
+                                v.row("pr_ms", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                                    v.text("pr_ms_l", "Column width", lbl_st)
+                                    v.row("pr_ms_g", ui.Box { w: .Hug, h: .Hug, gap: 2.0, style: seg_wrap_st }) { mut v =>
+                                        seg_btn(mut v, "pr_ms_0", "Narrow", p, s.measure_mode == 0u32, Msg.SetMeasureMode(0u32))
+                                        seg_btn(mut v, "pr_ms_1", "Book", p, s.measure_mode == 1u32, Msg.SetMeasureMode(1u32))
+                                        seg_btn(mut v, "pr_ms_2", "Wide", p, s.measure_mode == 2u32, Msg.SetMeasureMode(2u32))
+                                    }
+                                }
+                                v.row("pr_vl", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                                    v.text("pr_vl_l", "Verse layout", lbl_st)
+                                    v.row("pr_vl_g", ui.Box { w: .Hug, h: .Hug, gap: 2.0, style: seg_wrap_st }) { mut v =>
+                                        seg_btn(mut v, "pr_vl_0", "Paragraph", p, s.verse_layout == 0u32, Msg.SetVerseLayout(0u32))
+                                        seg_btn(mut v, "pr_vl_1", "Per verse", p, s.verse_layout == 1u32, Msg.SetVerseLayout(1u32))
+                                    }
+                                }
+                                v.row("pr_th", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                                    v.text("pr_th_l", "Theme", lbl_st)
+                                    v.row("pr_th_g", ui.Box { w: .Hug, h: .Hug, gap: 2.0, style: seg_wrap_st }) { mut v =>
+                                        seg_btn(mut v, "pr_th_obs", "Obsidian", p, s.theme is .Obsidian, Msg.SetTheme(.Obsidian))
+                                        seg_btn(mut v, "pr_th_lin", "Linen", p, s.theme is .Linen, Msg.SetTheme(.Linen))
+                                        seg_btn(mut v, "pr_th_bld", "Blood", p, s.theme is .Blood, Msg.SetTheme(.Blood))
+                                    }
+                                }
+
+                                hairline_h(mut v, "pr_div1", p.hairline)
+                                v.text("pr_h2", "Visual filters", sec_st)
+                                draw_pref_toggle_row(mut v, "pf_vn", "Verse numbers", "Show superscript verse markers", s.show_vnums, p, Msg.ToggleVerseNums)
+                                draw_pref_toggle_row(mut v, "pf_hd", "Pericope headings", "Show section titles between passages", s.show_headings, p, Msg.ToggleShowHeadings)
+                                draw_pref_toggle_row(mut v, "pf_fn", "Footnotes", "Show translation footnote markers and notes", s.show_footnotes, p, Msg.ToggleShowFootnotes)
+                                draw_pref_toggle_row(mut v, "pf_dc", "Chapter drop-caps", "Show large chapter numbers at verse 1", s.show_dropcaps, p, Msg.ToggleShowDropcaps)
+                                draw_pref_toggle_row(mut v, "pf_hl", "Highlight washes", "Temporarily hide highlight colors without deleting them", s.show_highlights, p, Msg.ToggleShowHighlights)
+                                draw_pref_toggle_row(mut v, "pf_mg", "Margin indicators", "Show bookmark ribbons and note markers beside verses", s.show_margin_marks, p, Msg.ToggleShowMarginMarks)
+                                draw_pref_toggle_row(mut v, "pf_zn", "Zen reading mode (Ctrl+Shift+F)", "Hide the top bar and side panes for uninterrupted reading", s.zen_mode, p, Msg.ToggleZenMode)
+                            },
+                            .Resources => {
+                                v.row("pres_top", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                                    v.col("pres_top_l", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                                        v.text("pres_h1", "Resource priority", sec_st)
+                                        v.text("pres_d1", "Order determines how Bibles and commentaries appear in Parallel, dropdowns, and Commentary.", sub_st)
+                                    }
+                                    ghost_btn(mut v, "pres_lib", "Pack library…", p, false, Msg.OpenPackLibrary)
+                                }
+
+                                v.text("pres_bh", "Bible translations", sec_st)
+                                v.col("pres_blist", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+                                    let b_idx: u64 = 0u64
+                                    for pk in s.packs {
+                                        if pk.kind != "bible" { continue }
+                                        let role_tag = if pk.id == s.primary_pack_id {
+                                            "Primary"
+                                        } else if pk.id == s.secondary_pack_id {
+                                            "Pane 2"
+                                        } else if !pk.mounted {
+                                            "Off"
+                                        } else {
+                                            ""
+                                        }
+                                        v.row("pb_${pk.id}", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, gap: 8.0, style: row_card_st }) { mut v =>
+                                            v.row("pbl_${pk.id}", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                                                v.text("pbn_${pk.id}", "${b_idx + 1u64}.", sub_st)
+                                                v.text("pbs_${pk.id}", pk.short_name, badge_st)
+                                                v.text("pbt_${pk.id}", pk.name, lbl_st)
+                                                if !role_tag.is_empty() {
+                                                    v.text("pbr_${pk.id}", "· ${role_tag}", sub_st)
+                                                }
+                                            }
+                                            v.row("pba_${pk.id}", ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                                                v.row("pbu_${pk.id}", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center, style: icon_sm_st }) { mut v =>
+                                                    v.on_click(Msg.MovePackPriority { kind: "bible", pack_id: pk.id.clone(), delta: -1i32 })
+                                                    draw_icon_arrow_v(mut v, "pbui_${pk.id}", p.secondary, true)
+                                                }
+                                                v.row("pbd_${pk.id}", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center, style: icon_sm_st }) { mut v =>
+                                                    v.on_click(Msg.MovePackPriority { kind: "bible", pack_id: pk.id.clone(), delta: 1i32 })
+                                                    draw_icon_arrow_v(mut v, "pbdi_${pk.id}", p.secondary, false)
+                                                }
+                                            }
+                                        }
+                                        b_idx = b_idx + 1u64
+                                    }
+                                }
+
+                                hairline_h(mut v, "pres_div1", p.hairline)
+                                v.text("pres_ch", "Commentaries", sec_st)
+                                v.col("pres_clist", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+                                    let c_idx: u64 = 0u64
+                                    for pk in s.packs {
+                                        if pk.kind != "commentary" { continue }
+                                        v.row("pc_${pk.id}", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, gap: 8.0, style: row_card_st }) { mut v =>
+                                            v.row("pcl_${pk.id}", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                                                v.text("pcn_${pk.id}", "${c_idx + 1u64}.", sub_st)
+                                                v.text("pcs_${pk.id}", pk.short_name, badge_st)
+                                                v.text("pct_${pk.id}", pk.name, lbl_st)
+                                                if !pk.mounted {
+                                                    v.text("pco_${pk.id}", "· Off", sub_st)
+                                                }
+                                            }
+                                            v.row("pca_${pk.id}", ui.Box { w: .Hug, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                                                v.row("pcu_${pk.id}", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center, style: icon_sm_st }) { mut v =>
+                                                    v.on_click(Msg.MovePackPriority { kind: "commentary", pack_id: pk.id.clone(), delta: -1i32 })
+                                                    draw_icon_arrow_v(mut v, "pcui_${pk.id}", p.secondary, true)
+                                                }
+                                                v.row("pcd_${pk.id}", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 22.0 }, align: .Center, justify: .Center, style: icon_sm_st }) { mut v =>
+                                                    v.on_click(Msg.MovePackPriority { kind: "commentary", pack_id: pk.id.clone(), delta: 1i32 })
+                                                    draw_icon_arrow_v(mut v, "pcdi_${pk.id}", p.secondary, false)
+                                                }
+                                            }
+                                        }
+                                        c_idx = c_idx + 1u64
+                                    }
+                                }
+                            },
+                            .Highlights => {
+                                v.row("ph_top", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                                    v.col("ph_top_l", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                                        v.text("ph_h1", "Highlight labels", sec_st)
+                                        v.text("ph_d1", "Give each highlight color a study meaning (shown in tooltips and Saved highlights).", sub_st)
+                                    }
+                                    ghost_btn(mut v, "ph_rst", "Reset labels", p, false, Msg.ResetHighlightLabels)
+                                }
+
+                                let hl_specs: Vec<(str, str, ui.Color, str)> = [
+                                    ("brass", "Brass", p.dot_brass, s.hl_label_brass.clone()),
+                                    ("sage", "Sage", p.dot_sage, s.hl_label_sage.clone()),
+                                    ("slate", "Slate", p.dot_slate, s.hl_label_slate.clone()),
+                                    ("crimson", "Crimson", p.dot_crimson, s.hl_label_crimson.clone()),
+                                    ("lavender", "Lavender", p.dot_lavender, s.hl_label_lavender.clone()),
+                                ]
+                                v.col("ph_rows", ui.Box { w: .Fill, h: .Hug, gap: 7.0 }) { mut v =>
+                                    for spec in hl_specs {
+                                        let (cname, fallback_lbl, dot_c, cur_lbl) = spec
+                                        let dot_st = v.style(ui.Style { bg: .Some(dot_c), corners: .Circle })
+                                        let cname_cb = cname.clone()
+                                        v.row("phl_${cname}", ui.Box { w: .Fill, h: .Hug, gap: 10.0, align: .Center }) { mut v =>
+                                            v.rect("phld_${cname}", ui.Box { w: .Fixed { pt: 14.0 }, h: .Fixed { pt: 14.0 }, style: dot_st })
+                                            v.text("phlf_${cname}", fallback_lbl, sub_st)
+                                            v.field(
+                                                "phli_${cname}",
+                                                fallback_lbl,
+                                                cur_lbl,
+                                                ui.FieldSpec { w: .Fill, h: .Fixed { pt: 28.0 }, style: input_st },
+                                                { move txt => Msg.SetHighlightLabel { color: cname_cb.clone(), label: move txt } },
+                                            )
+                                        }
+                                    }
+                                }
+
+                                hairline_h(mut v, "ph_div1", p.hairline)
+                                v.text("ph_h2", "Copy verse format", sec_st)
+                                v.row("ph_pos", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                                    v.text("ph_pos_l", "Reference placement", lbl_st)
+                                    v.row("ph_pos_g", ui.Box { w: .Hug, h: .Hug, gap: 2.0, style: seg_wrap_st }) { mut v =>
+                                        seg_btn(mut v, "cp_0", "After", p, s.copy_ref_pos == 0u32, Msg.SetCopyRefPos(0u32))
+                                        seg_btn(mut v, "cp_1", "Before", p, s.copy_ref_pos == 1u32, Msg.SetCopyRefPos(1u32))
+                                        seg_btn(mut v, "cp_2", "Text only", p, s.copy_ref_pos == 2u32, Msg.SetCopyRefPos(2u32))
+                                    }
+                                }
+                                draw_pref_toggle_row(mut v, "ph_tr", "Include translation", "Append active translation code (e.g. BSB)", s.copy_include_trans, p, Msg.ToggleCopyIncludeTrans)
+                                draw_pref_toggle_row(mut v, "ph_vn", "Include verse number", "Prefix verse text with its verse number", s.copy_include_vnum, p, Msg.ToggleCopyIncludeVnum)
+
+                                let sample = graphe_core.format_copied_verse(graphe_core.CopyVerseSpec {
+                                    ref_label: "John 1:1",
+                                    pack_short: s.pack_short.clone(),
+                                    verse_num: 1u32,
+                                    text: "In the beginning was the Word, and the Word was with God, and the Word was God.",
+                                    ref_pos: s.copy_ref_pos,
+                                    include_trans: s.copy_include_trans,
+                                    include_vnum: s.copy_include_vnum,
+                                })
+                                v.col("ph_prev_wrap", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                                    v.text("ph_prev_l", "Preview", sub_st)
+                                    v.col("ph_prev_box", ui.Box { w: .Fill, h: .Hug, style: preview_st }) { mut v =>
+                                        v.text_box("ph_prev_t", sample, ui.Sizing.Fill, ui.Sizing.Hug, preview_txt_st)
+                                    }
+                                }
+                            },
+                            .Behavior => {
+                                v.text("pb_h1", "Scrolling", sec_st)
+                                v.row("pb_spd", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                                    v.text("pb_spd_l", "Scroll speed", lbl_st)
+                                    v.row("pb_spd_g", ui.Box { w: .Hug, h: .Hug, gap: 2.0, style: seg_wrap_st }) { mut v =>
+                                        seg_btn(mut v, "spd_0", "Calm", p, s.scroll_speed == 0u32, Msg.SetScrollSpeed(0u32))
+                                        seg_btn(mut v, "spd_1", "Standard", p, s.scroll_speed == 1u32, Msg.SetScrollSpeed(1u32))
+                                        seg_btn(mut v, "spd_2", "Brisk", p, s.scroll_speed == 2u32, Msg.SetScrollSpeed(2u32))
+                                    }
+                                }
+
+                                hairline_h(mut v, "pb_div1", p.hairline)
+                                v.text("pb_h2", "Link set A defaults", sec_st)
+                                draw_pref_toggle_row(mut v, "pb_lp2", "Sync parallel Bible pane", "Scroll the parallel translation alongside the primary reader", s.link_pane2, p, Msg.ToggleLinkPane2)
+                                draw_pref_toggle_row(mut v, "pb_lin", "Link study panes on click", "Update Inspector and tool panes when clicking a verse", s.link_inspector, p, Msg.ToggleLinkInspector)
+                                draw_pref_toggle_row(mut v, "pb_lsc", "Follow reader scroll", "Live-update linked study panes as you scroll chapters", s.link_inspector_scroll, p, Msg.ToggleLinkInspectorScroll)
+
+                                hairline_h(mut v, "pb_div2", p.hairline)
+                                v.text("pb_h3", "Reset", sec_st)
+                                v.row("pb_rst_r", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, gap: 12.0 }) { mut v =>
+                                    v.col("pb_rst_t", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                                        v.text("pb_rst_l", "Reset preferences to defaults", lbl_st)
+                                        v.text("pb_rst_s", "Restores reading, layout, and tab settings. Keeps all notes, highlights, bookmarks, and saved workspaces.", sub_st)
+                                    }
+                                    ghost_btn(mut v, "pb_rst_b", "Reset", p, false, Msg.ResetAllPrefs)
+                                }
+                            },
+                        }
+                    }
+                }
+            }
+        }
+        v.on_input_masked(ui.InputMask.of(.Down), { move _ev => .Take })
+    }
+}

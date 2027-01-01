@@ -458,7 +458,7 @@ priv fn render_body_with_caret(body: str, caret_raw: u64, focused: bool) -> str 
     "${left}│${right}"
 }
 
-priv fn draw_hl_filter_dot(mut v: ui.View<Msg>, key: str, color_name: str, dot_color: ui.Color, active_filter: str, p: Palette) {
+priv fn draw_hl_filter_dot(mut v: ui.View<Msg>, key: str, color_name: str, label: str, dot_color: ui.Color, active_filter: str, p: Palette) {
     let is_act = active_filter == color_name
     let st = v.style(ui.Style {
         bg: .Some(dot_color),
@@ -469,6 +469,7 @@ priv fn draw_hl_filter_dot(mut v: ui.View<Msg>, key: str, color_name: str, dot_c
     v.row(key, ui.Box { w: .Fixed { pt: 15.0 }, h: .Fixed { pt: 15.0 }, style: st }) { mut v =>
         v.on_click(Msg.SetHighlightFilter(if is_act { "all" } else { color_name.clone() }))
     }
+    attach_tooltip(mut v, label)
 }
 
 priv fn draw_notes_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
@@ -678,11 +679,11 @@ priv fn draw_notes_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                 v.text("hl_sec", "Highlights (${s.all_highlights.len()})", sec_lbl_st)
                 v.row("hl_filter_dots", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
                     ghost_btn(mut v, "hlf_all", "All", p, s.highlight_filter == "all", Msg.SetHighlightFilter("all"))
-                    draw_hl_filter_dot(mut v, "hlf_brass", "brass", p.dot_brass, s.highlight_filter, p)
-                    draw_hl_filter_dot(mut v, "hlf_sage", "sage", p.dot_sage, s.highlight_filter, p)
-                    draw_hl_filter_dot(mut v, "hlf_slate", "slate", p.dot_slate, s.highlight_filter, p)
-                    draw_hl_filter_dot(mut v, "hlf_crimson", "crimson", p.dot_crimson, s.highlight_filter, p)
-                    draw_hl_filter_dot(mut v, "hlf_lavender", "lavender", p.dot_lavender, s.highlight_filter, p)
+                    draw_hl_filter_dot(mut v, "hlf_brass", "brass", highlight_label(s, "brass"), p.dot_brass, s.highlight_filter, p)
+                    draw_hl_filter_dot(mut v, "hlf_sage", "sage", highlight_label(s, "sage"), p.dot_sage, s.highlight_filter, p)
+                    draw_hl_filter_dot(mut v, "hlf_slate", "slate", highlight_label(s, "slate"), p.dot_slate, s.highlight_filter, p)
+                    draw_hl_filter_dot(mut v, "hlf_crimson", "crimson", highlight_label(s, "crimson"), p.dot_crimson, s.highlight_filter, p)
+                    draw_hl_filter_dot(mut v, "hlf_lavender", "lavender", highlight_label(s, "lavender"), p.dot_lavender, s.highlight_filter, p)
                 }
             }
 
@@ -698,12 +699,16 @@ priv fn draw_notes_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                         "lavender" => p.dot_lavender,
                         _ => p.dot_brass,
                     }
+                    let hl_lbl = highlight_label(s, hl.color)
                     let dot_st = v.style(ui.Style { bg: .Some(dot_c), corners: .Circle })
                     v.col("hlc_${hl.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: card_st }) { mut v =>
                         v.on_click(Msg.OpenHit { book_id: dec.book_id, chapter: dec.chapter, verse: dec.verse })
-                        v.row("hlch_${hl.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 7.0, align: .Center }) { mut v =>
-                            v.rect("hlcd_${hl.verse_id}", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: dot_st })
-                            v.text("hlcr_${hl.verse_id}", hl.ref_label, hit_ref_st)
+                        v.row("hlch_${hl.verse_id}", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                            v.row("hlch_l_${hl.verse_id}", ui.Box { w: .Hug, h: .Hug, gap: 7.0, align: .Center }) { mut v =>
+                                v.rect("hlcd_${hl.verse_id}", ui.Box { w: .Fixed { pt: 8.0 }, h: .Fixed { pt: 8.0 }, style: dot_st })
+                                v.text("hlcr_${hl.verse_id}", hl.ref_label, hit_ref_st)
+                            }
+                            v.text("hlcl_${hl.verse_id}", hl_lbl, sec_lbl_st)
                         }
                         if !hl.text.is_empty() {
                             v.text_box("hlct_${hl.verse_id}", hl.text, ui.Sizing.Fill, ui.Sizing.Hug, hit_txt_st)
@@ -715,17 +720,7 @@ priv fn draw_notes_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
-pub fn draw_inspector_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
-    let sheet_st = v.style(ui.Style {
-        bg: .Some(p.surface),
-        border: .None,
-        border_w: 0.0,
-        radius: 0.0,
-        clip_children: true,
-    })
-    let tab_bar_st = v.style(ui.Style {
-        pad: ui.Insets.xy(8.0, 0.0),
-    })
+priv fn draw_xrefs_tab(s: AppState, p: Palette, show_hdr: bool, mut v: ui.View<Msg>) {
     let sec_lbl_st = v.style(ui.Style {
         color: .Some(p.muted),
         font: ui_font(10.5, ui.FACE_SEMIBOLD),
@@ -751,6 +746,120 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         color: .Some(p.text),
         font: serif_font(13.5, 21.0),
     })
+
+    if show_hdr {
+        v.text("xref_sec", "Cross-references · ${inspector_verse_ref(s)}", sec_lbl_st)
+    }
+    if s.xrefs.is_empty() {
+        v.text_box("xref_empty", "No cross-references for ${active_verse_ref(s)}.", ui.Sizing.Fill, ui.Sizing.Hug, body_st)
+    } else {
+        for xr in s.xrefs {
+            let dec = graphe_core.decode_verse_id(xr.to_start_id)
+            v.col("xr_${xr.to_start_id}_${xr.to_end_id}", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: card_st }) { mut v =>
+                v.on_click(Msg.OpenHit {
+                    book_id: dec.book_id,
+                    chapter: dec.chapter,
+                    verse: dec.verse,
+                })
+                v.text("xrr_${xr.to_start_id}_${xr.to_end_id}", xr.ref_label, hit_ref_st)
+                if !xr.text.is_empty() {
+                    v.text_box("xrt_${xr.to_start_id}_${xr.to_end_id}", xr.text, ui.Sizing.Fill, ui.Sizing.Hug, hit_txt_st)
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_parallel_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
+    let sec_lbl_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: ui_font(10.5, ui.FACE_SEMIBOLD),
+    })
+    let body_st = v.style(ui.Style {
+        color: .Some(p.secondary),
+        font: ui_font(13.0, ui.FACE_REGULAR),
+    })
+    let card_st = v.style(ui.Style {
+        bg: .Some(p.elevated),
+        hover_bg: .Some(p.hover),
+        border: .Some(p.hairline),
+        hover_border: .Some(p.border_strong),
+        border_w: 1.0,
+        radius: 2.0,
+        pad: ui.Insets.xy(12.0, 9.0),
+    })
+    let hit_ref_st = v.style(ui.Style {
+        color: .Some(p.brass),
+        font: mono_font(11.5),
+    })
+
+    v.text("par_sec", "Parallel · ${inspector_verse_ref(s)}", sec_lbl_st)
+    if s.parallel_rows.is_empty() {
+        v.text_box("par_empty", "No other Bibles mounted.", ui.Sizing.Fill, ui.Sizing.Hug, body_st)
+    } else {
+        let par_vw = if v.vw > 100.0 { v.vw } else { 1240.0 }
+        let insp_frac = if s.layout is .Workbench { (100u32 - s.split_3_p1_pct - s.split_3_p2_pct).to_f32() / 100.0 } else { (100u32 - s.split_2_pct).to_f32() / 100.0 }
+        let insp_w = par_vw * insp_frac
+        let rtl_avail_w = if insp_w - 72.0 < 160.0 { 160.0 } else { insp_w - 72.0 }
+        let heb_f = hebrew_font(19.0, 30.0)
+        for pr in s.parallel_rows {
+            let pr_txt_st = v.style(ui.Style {
+                direction: if pr.is_rtl { ui.Direction.RightToLeft } else { ui.Direction.LeftToRight },
+                color: .Some(p.text),
+                font: if pr.is_rtl { heb_f } else { serif_font(14.0, 23.0) },
+            })
+            v.col("pr_${pr.short_name}", ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: card_st }) { mut v =>
+                v.row("prh_${pr.short_name}", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, gap: 10.0 }) { mut v =>
+                    v.text("prs_${pr.short_name}", pr.short_name, hit_ref_st)
+                    v.text("prn_${pr.short_name}", pr.name, sec_lbl_st)
+                }
+                if pr.is_rtl {
+                    let words: Vec<str> = []
+                    for w in pr.text.split(" ") {
+                        let tw = w.trim()
+                        if !tw.is_empty() { words.push(move tw) }
+                    }
+                    let sp_w = v.measure_text(" ", heb_f) + 2.0
+                    let line_no: u64 = 0u64
+                    let wi: u64 = 0u64
+                    v.col("pr_rtl_${pr.short_name}", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                        while wi < words.len() {
+                            let line_parts: Vec<str> = []
+                            let cur_w: f32 = 0.0
+                            while wi < words.len() {
+                                let ww = v.measure_text(words[wi], heb_f)
+                                let extra = if line_parts.is_empty() { ww } else { sp_w + ww }
+                                if !line_parts.is_empty() && cur_w + extra > rtl_avail_w {
+                                    break
+                                }
+                                line_parts.push(words[wi].clone())
+                                cur_w = cur_w + extra
+                                wi = wi + 1u64
+                            }
+                            let line_str = std.text.join(line_parts, " ")
+                            v.row("pr_rl_${pr.short_name}_${line_no}", ui.Box { w: .Fill, h: .Hug, justify: .End }) { mut v =>
+                                v.text("pr_rt_${pr.short_name}_${line_no}", line_str, pr_txt_st)
+                            }
+                            line_no = line_no + 1u64
+                        }
+                    }
+                } else {
+                    v.text_box("prt_${pr.short_name}", pr.text, ui.Sizing.Fill, ui.Sizing.Hug, pr_txt_st)
+                }
+            }
+        }
+    }
+}
+
+priv fn draw_comm_tab(s: AppState, p: Palette, show_hdr: bool, mut v: ui.View<Msg>) {
+    let sec_lbl_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: ui_font(10.5, ui.FACE_SEMIBOLD),
+    })
+    let body_st = v.style(ui.Style {
+        color: .Some(p.secondary),
+        font: ui_font(13.0, ui.FACE_REGULAR),
+    })
     let comm_src_st = v.style(ui.Style {
         color: .Some(p.rubric),
         font: ui_font(11.0, ui.FACE_SEMIBOLD),
@@ -760,253 +869,287 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         font: serif_font(14.0, 23.0),
     })
 
-    let max_insp_w = if s.layout is .Workbench { 430.0 } else { 490.0 }
+    if show_hdr {
+        v.text("comm_sec", "Commentary · ${inspector_verse_ref(s)}", sec_lbl_st)
+    }
+    let cf_ids: Vec<str> = ["all"]
+    let cf_lbls: Vec<str> = ["All (${s.commentaries.len()})"]
+    for pk in s.packs {
+        if !pk.mounted || pk.kind != "commentary" { continue }
+        let cnt: u64 = 0u64
+        for cm in s.commentaries {
+            if cm.pack_id == pk.id { cnt = cnt + 1u64 }
+        }
+        if cnt == 0u64 && s.comm_pack_filter != pk.id { continue }
+        let short_lbl = match pk.id {
+            "calvin" => "Calvin",
+            "chrysostom" => "Chrysostom",
+            "church-fathers" => "Fathers",
+            "matthew-henry" => "Henry",
+            _ => pk.short_name.clone(),
+        }
+        cf_ids.push(pk.id.clone())
+        cf_lbls.push("${short_lbl} (${cnt})")
+    }
+    v.col("comm_filters", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+        let ri: u64 = 0u64
+        while ri < cf_ids.len() {
+            let row_end = std.num.min(ri + 3u64, cf_ids.len())
+            v.row("cf_r_${ri}", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+                for ci_f in ri..row_end {
+                    let fid = cf_ids[ci_f]
+                    let flbl = cf_lbls[ci_f]
+                    ghost_btn(mut v, "cf_${fid}", flbl, p, s.comm_pack_filter == fid, Msg.SetCommPackFilter(fid.clone()))
+                }
+            }
+            ri = row_end
+        }
+    }
+
+    if s.commentaries.is_empty() {
+        v.text_box("comm_empty", "No commentary for ${active_verse_ref(s)}.", ui.Sizing.Fill, ui.Sizing.Hug, body_st)
+    } else {
+        let tag_lbl_st = v.style(ui.Style {
+            color: .Some(p.muted),
+            font: mono_font(10.0),
+        })
+        let ci: u64 = 0u64
+        let shown_cnt: u64 = 0u64
+        for cm in s.commentaries {
+            let matches = s.comm_pack_filter == "all" || cm.pack_id == s.comm_pack_filter
+            if matches {
+                shown_cnt = shown_cnt + 1u64
+                let ckey = "${cm.pack_id}_${ci}"
+                let is_exp = s.expanded_comm_keys.lookup(ckey) ?? false
+                let (excerpt, truncated) = lexicon_excerpt(cm.body, 520u64)
+                let disp_body = if is_exp || !truncated { cm.body.clone() } else { excerpt }
+                v.col("cm_${ci}", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+                    v.row("cmh_${ci}", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                        v.text("cmbs_${ci}", cm.pack_short, tag_lbl_st)
+                        v.text_box("cms_${ci}", "${cm.author} · ${cm.ref_label}", ui.Sizing.Fill, ui.Sizing.Hug, comm_src_st)
+                    }
+                    v.text_box("cmb_${ci}", disp_body, ui.Sizing.Fill, ui.Sizing.Hug, comm_body_st)
+                    if truncated {
+                        v.row("cmt_${ci}", ui.Box { w: .Fill, h: .Hug }) { mut v =>
+                            ghost_btn(mut v, "cmtb_${ci}", if is_exp { "Show less" } else { "Show more" }, p, false, Msg.ToggleCommExpand(ckey))
+                        }
+                    }
+                    hairline_h(mut v, "cmd_${ci}", p.hairline)
+                }
+            }
+            ci = ci + 1u64
+        }
+        if shown_cnt == 0u64 {
+            v.text_box("comm_fempty", "No entries from this source for ${active_verse_ref(s)}.", ui.Sizing.Fill, ui.Sizing.Hug, body_st)
+        }
+    }
+}
+
+priv fn draw_search_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
+    let sec_lbl_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: ui_font(10.5, ui.FACE_SEMIBOLD),
+    })
+    let body_st = v.style(ui.Style {
+        color: .Some(p.secondary),
+        font: ui_font(13.0, ui.FACE_REGULAR),
+    })
+    let card_st = v.style(ui.Style {
+        bg: .Some(p.elevated),
+        hover_bg: .Some(p.hover),
+        border: .Some(p.hairline),
+        hover_border: .Some(p.border_strong),
+        border_w: 1.0,
+        radius: 2.0,
+        pad: ui.Insets.xy(12.0, 9.0),
+    })
+    let hit_ref_st = v.style(ui.Style {
+        color: .Some(p.brass),
+        font: mono_font(11.5),
+    })
+    let hit_txt_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: serif_font(13.5, 21.0),
+    })
+
+    let hdr = if s.last_search.is_empty() {
+        "Search"
+    } else {
+        "\"${s.last_search}\" · ${s.search_hits.len()} results"
+    }
+    v.text("search_sec", hdr, sec_lbl_st)
+
+    if s.search_hits.is_empty() {
+        v.text_box(
+            "search_empty",
+            "Press Ctrl+K to search passages, Strong's numbers, or notes.",
+            ui.Sizing.Fill,
+            ui.Sizing.Hug,
+            body_st,
+        )
+        v.row("quick_chips", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
+            ghost_btn(mut v, "q_condemn", "condemnation", p, false, Msg.PaletteQuickSearch("condemnation"))
+            ghost_btn(mut v, "q_begin", "\"In the beginning\"", p, false, Msg.PaletteQuickSearch("\"In the beginning\""))
+            ghost_btn(mut v, "q_sheph", "sheph*", p, false, Msg.PaletteQuickSearch("sheph*"))
+        }
+    } else {
+        for hit in s.search_hits {
+            v.col("hit_${hit.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: card_st }) { mut v =>
+                v.on_click(Msg.OpenHit {
+                    book_id: hit.book_id,
+                    chapter: hit.chapter,
+                    verse: hit.verse,
+                })
+                v.text("hr_${hit.verse_id}", hit.ref_label, hit_ref_st)
+                v.text_box("ht_${hit.verse_id}", hit.text, ui.Sizing.Fill, ui.Sizing.Hug, hit_txt_st)
+            }
+        }
+    }
+}
+
+priv fn draw_pane_link_and_close(s: AppState, p: Palette, pane_slot: u8, key_prefix: str, mut v: ui.View<Msg>) {
+    let lnk_st = v.style(ui.Style {
+        bg: .None,
+        hover_bg: .Some(p.elevated),
+        border: .None,
+        border_w: 0.0,
+        radius: 2.0,
+        pad: ui.Insets.xy(3.0, 2.0),
+    })
+    let lnk_lbl_st = v.style(ui.Style {
+        color: .Some(if s.link_inspector { p.secondary } else { p.muted }),
+        hover_color: .Some(p.text),
+        inherit_hover: true,
+        font: mono_font(10.0),
+    })
+    v.row("${key_prefix}_acts", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .Center }) { mut v =>
+        v.row("${key_prefix}_link_btn", ui.Box { w: .Hug, h: .Hug, align: .Center, style: lnk_st }) { mut v =>
+            v.on_click(Msg.ToggleLinkPopover)
+            let lbl = if s.link_inspector && s.link_inspector_scroll { "● A" } else if s.link_inspector { "◐ A" } else { "○" }
+            v.text("${key_prefix}_link_lbl", lbl, lnk_lbl_st)
+        }
+        attach_tooltip(mut v, if s.link_inspector && s.link_inspector_scroll {
+            "Linked, follows scroll"
+        } else if s.link_inspector {
+            "Linked on click"
+        } else {
+            "Pinned"
+        })
+        draw_icon_close_btn(mut v, "${key_prefix}_close", p, Msg.ClosePane(pane_slot))
+        attach_tooltip(mut v, "Close pane")
+    }
+}
+
+pub fn draw_tool_pane(s: AppState, p: Palette, role: PaneRole, pane_slot: u8, mut v: ui.View<Msg>) {
+    let sheet_st = v.style(ui.Style {
+        bg: .Some(p.surface),
+        border: .None,
+        border_w: 0.0,
+        radius: 0.0,
+        clip_children: true,
+    })
+    let hdr_bar_st = v.style(ui.Style {
+        pad: ui.Insets.xy(10.0, 0.0),
+    })
+    let title_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: ui_font(11.5, ui.FACE_SEMIBOLD),
+    })
+    let ref_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: mono_font(10.5),
+    })
+    let kp = "tp${pane_slot}"
+    let role_title = match role {
+        .Greek => if s.book_id <= 39u32 { "Hebrew" } else { "Greek" },
+        .CrossRefs => "Cross-references",
+        .Commentary => "Commentary",
+        .Notes => "Notes",
+        _ => "Study",
+    }
+
+    v.stack("${kp}_sheet", ui.Box { w: .Fill, h: .Fill, style: sheet_st }) { mut v =>
+        draw_manuscript_border(mut v, "${kp}_frame", p, s.theme)
+        v.col("${kp}_inner", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(20.0) }) { mut v =>
+            v.row("${kp}_hdr", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, justify: .SpaceBetween, align: .Center, style: hdr_bar_st }) { mut v =>
+                v.row("${kp}_hdr_l", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                    v.text("${kp}_ttl", role_title, title_st)
+                    v.text("${kp}_ref", inspector_verse_ref(s), ref_st)
+                }
+                draw_pane_link_and_close(s, p, pane_slot, kp, mut v)
+            }
+            hairline_h(mut v, "${kp}_rule", p.hairline)
+
+            v.scroll("${kp}_scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(14.0) }) { mut v =>
+                v.col("${kp}_body", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
+                    match role {
+                        .Greek => draw_greek_tab(s, p, mut v),
+                        .CrossRefs => draw_xrefs_tab(s, p, false, mut v),
+                        .Commentary => draw_comm_tab(s, p, false, mut v),
+                        .Notes => draw_notes_tab(s, p, mut v),
+                        _ => draw_greek_tab(s, p, mut v),
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_inspector_sheet(s: AppState, p: Palette, pane_slot: u8, mut v: ui.View<Msg>) {
+    let sheet_st = v.style(ui.Style {
+        bg: .Some(p.surface),
+        border: .None,
+        border_w: 0.0,
+        radius: 0.0,
+        clip_children: true,
+    })
+    let tab_bar_st = v.style(ui.Style {
+        pad: ui.Insets.xy(8.0, 0.0),
+    })
+
     let lang_tab_lbl = if s.book_id <= 39u32 { "Hebrew" } else { "Greek" }
 
-    v.stack("inspector_sheet", ui.Box { w: .Fill, max_w: max_insp_w, h: .Fill, style: sheet_st }) { mut v =>
+    v.stack("inspector_sheet", ui.Box { w: .Fill, h: .Fill, style: sheet_st }) { mut v =>
         draw_manuscript_border(mut v, "insp_frame", p, s.theme)
         v.col("insp_inner", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(20.0) }) { mut v =>
-            // Single 40px hairline tab strip (zero pane toolbar)
+            // Single 40px hairline tab strip (only shows user-enabled capabilities)
             v.row("insp_tabs", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, justify: .SpaceBetween, align: .Center, style: tab_bar_st }) { mut v =>
                 v.row("tab_strip", ui.Box { w: .Hug, h: .Fill, gap: 5.0, align: .Center }) { mut v =>
-                draw_inspector_tab(mut v, "tab_greek", lang_tab_lbl, .Greek, s.inspector_tab, p)
-                draw_inspector_tab(mut v, "tab_xrefs", "Refs", .CrossRefs, s.inspector_tab, p)
-                draw_inspector_tab(mut v, "tab_parallel", "Parallel", .Parallel, s.inspector_tab, p)
-                draw_inspector_tab(mut v, "tab_comm", "Comm", .Commentary, s.inspector_tab, p)
-                draw_inspector_tab(mut v, "tab_notes", "Notes", .Notes, s.inspector_tab, p)
-                draw_inspector_tab(mut v, "tab_search", "Search", .Search, s.inspector_tab, p)
-            }
-            v.row("insp_r_acts", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .Center }) { mut v =>
-                let lnk_st = v.style(ui.Style {
-                    bg: .None,
-                    hover_bg: .Some(p.elevated),
-                    border: .None,
-                    border_w: 0.0,
-                    radius: 2.0,
-                    pad: ui.Insets.xy(3.0, 2.0),
-                })
-                let lnk_lbl_st = v.style(ui.Style {
-                    color: .Some(if s.link_inspector { p.secondary } else { p.muted }),
-                    hover_color: .Some(p.text),
-                    inherit_hover: true,
-                    font: mono_font(10.0),
-                })
-                v.row("insp_link_btn", ui.Box { w: .Hug, h: .Hug, align: .Center, style: lnk_st }) { mut v =>
-                    v.on_click(Msg.ToggleLinkPopover)
-                    let lbl = if s.link_inspector && s.link_inspector_scroll { "● A" } else if s.link_inspector { "◐ A" } else { "○" }
-                    v.text("insp_link_lbl", lbl, lnk_lbl_st)
+                    if graphe_core.csv_has_token(s.enabled_tabs, "greek") {
+                        draw_inspector_tab(mut v, "tab_greek", lang_tab_lbl, .Greek, s.inspector_tab, p)
+                    }
+                    if graphe_core.csv_has_token(s.enabled_tabs, "xrefs") {
+                        draw_inspector_tab(mut v, "tab_xrefs", "Refs", .CrossRefs, s.inspector_tab, p)
+                    }
+                    if graphe_core.csv_has_token(s.enabled_tabs, "parallel") {
+                        draw_inspector_tab(mut v, "tab_parallel", "Parallel", .Parallel, s.inspector_tab, p)
+                    }
+                    if graphe_core.csv_has_token(s.enabled_tabs, "comm") {
+                        draw_inspector_tab(mut v, "tab_comm", "Comm", .Commentary, s.inspector_tab, p)
+                    }
+                    if graphe_core.csv_has_token(s.enabled_tabs, "notes") {
+                        draw_inspector_tab(mut v, "tab_notes", "Notes", .Notes, s.inspector_tab, p)
+                    }
+                    if graphe_core.csv_has_token(s.enabled_tabs, "search") {
+                        draw_inspector_tab(mut v, "tab_search", "Search", .Search, s.inspector_tab, p)
+                    }
                 }
-                attach_tooltip(mut v, if s.link_inspector && s.link_inspector_scroll {
-                    "Linked, follows scroll"
-                } else if s.link_inspector {
-                    "Linked on click"
-                } else {
-                    "Pinned"
-                })
-                draw_icon_close_btn(mut v, "close_insp", p, Msg.SetLayout(.Focus))
-                attach_tooltip(mut v, "Close inspector")
+                draw_pane_link_and_close(s, p, pane_slot, "insp", mut v)
             }
-        }
-        hairline_h(mut v, "insp_rule", p.hairline)
+            hairline_h(mut v, "insp_rule", p.hairline)
 
-        v.scroll("insp_scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(14.0) }) { mut v =>
-            v.col("insp_body", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
-                match s.inspector_tab {
-                    .Greek => draw_greek_tab(s, p, mut v),
-                    .CrossRefs => {
-                        v.text("xref_sec", "Cross-references · ${inspector_verse_ref(s)}", sec_lbl_st)
-                        if s.xrefs.is_empty() {
-                            v.text_box("xref_empty", "No cross-references for ${active_verse_ref(s)}.", ui.Sizing.Fill, ui.Sizing.Hug, body_st)
-                        } else {
-                            for xr in s.xrefs {
-                                let dec = graphe_core.decode_verse_id(xr.to_start_id)
-                                v.col("xr_${xr.to_start_id}_${xr.to_end_id}", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: card_st }) { mut v =>
-                                    v.on_click(Msg.OpenHit {
-                                        book_id: dec.book_id,
-                                        chapter: dec.chapter,
-                                        verse: dec.verse,
-                                    })
-                                    v.text("xrr_${xr.to_start_id}_${xr.to_end_id}", xr.ref_label, hit_ref_st)
-                                    if !xr.text.is_empty() {
-                                        v.text_box("xrt_${xr.to_start_id}_${xr.to_end_id}", xr.text, ui.Sizing.Fill, ui.Sizing.Hug, hit_txt_st)
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    .Parallel => {
-                        v.text("par_sec", "Parallel · ${inspector_verse_ref(s)}", sec_lbl_st)
-                        if s.parallel_rows.is_empty() {
-                            v.text_box("par_empty", "No other Bibles mounted.", ui.Sizing.Fill, ui.Sizing.Hug, body_st)
-                        } else {
-                            let par_vw = if v.vw > 100.0 { v.vw } else { 1240.0 }
-                            let max_insp = if s.layout is .Workbench { 430.0 } else { 490.0 }
-                            let insp_w = if par_vw * 0.45 < max_insp { par_vw * 0.45 } else { max_insp }
-                            let rtl_avail_w = if insp_w - 64.0 < 160.0 { 160.0 } else { insp_w - 64.0 }
-                            let heb_f = hebrew_font(19.0, 30.0)
-                            for pr in s.parallel_rows {
-                                let pr_txt_st = v.style(ui.Style {
-                                    direction: if pr.is_rtl { ui.Direction.RightToLeft } else { ui.Direction.LeftToRight },
-                                    color: .Some(p.text),
-                                    font: if pr.is_rtl { heb_f } else { serif_font(14.0, 23.0) },
-                                })
-                                v.col("pr_${pr.short_name}", ui.Box { w: .Fill, h: .Hug, gap: 6.0, style: card_st }) { mut v =>
-                                    v.row("prh_${pr.short_name}", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, gap: 10.0 }) { mut v =>
-                                        v.text("prs_${pr.short_name}", pr.short_name, hit_ref_st)
-                                        v.text("prn_${pr.short_name}", pr.name, sec_lbl_st)
-                                    }
-                                    if pr.is_rtl {
-                                        // Wrap RTL Hebrew into logical top-to-bottom lines so pkg/ui shapes each line right-to-left in exact verse order
-                                        let words: Vec<str> = []
-                                        for w in pr.text.split(" ") {
-                                            let tw = w.trim()
-                                            if !tw.is_empty() { words.push(move tw) }
-                                        }
-                                        let sp_w = v.measure_text(" ", heb_f) + 2.0
-                                        let line_no: u64 = 0u64
-                                        let wi: u64 = 0u64
-                                        v.col("pr_rtl_${pr.short_name}", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
-                                            while wi < words.len() {
-                                                let line_parts: Vec<str> = []
-                                                let cur_w: f32 = 0.0
-                                                while wi < words.len() {
-                                                    let ww = v.measure_text(words[wi], heb_f)
-                                                    let extra = if line_parts.is_empty() { ww } else { sp_w + ww }
-                                                    if !line_parts.is_empty() && cur_w + extra > rtl_avail_w {
-                                                        break
-                                                    }
-                                                    line_parts.push(words[wi].clone())
-                                                    cur_w = cur_w + extra
-                                                    wi = wi + 1u64
-                                                }
-                                                let line_str = std.text.join(line_parts, " ")
-                                                v.row("pr_rl_${pr.short_name}_${line_no}", ui.Box { w: .Fill, h: .Hug, justify: .End }) { mut v =>
-                                                    v.text("pr_rt_${pr.short_name}_${line_no}", line_str, pr_txt_st)
-                                                }
-                                                line_no = line_no + 1u64
-                                            }
-                                        }
-                                    } else {
-                                        v.text_box("prt_${pr.short_name}", pr.text, ui.Sizing.Fill, ui.Sizing.Hug, pr_txt_st)
-                                    }
-                                }
-                            }
-                        }
-                    },
-                    .Commentary => {
-                        v.text("comm_sec", "Commentary · ${inspector_verse_ref(s)}", sec_lbl_st)
-                        // Source filter chips wrapped 3 per row so they never overflow a narrow Inspector
-                        let cf_ids: Vec<str> = ["all"]
-                        let cf_lbls: Vec<str> = ["All (${s.commentaries.len()})"]
-                        for pk in s.packs {
-                            if !pk.mounted || pk.kind != "commentary" { continue }
-                            let cnt: u64 = 0u64
-                            for cm in s.commentaries {
-                                if cm.pack_id == pk.id { cnt = cnt + 1u64 }
-                            }
-                            if cnt == 0u64 && s.comm_pack_filter != pk.id { continue }
-                            let short_lbl = match pk.id {
-                                "calvin" => "Calvin",
-                                "chrysostom" => "Chrysostom",
-                                "church-fathers" => "Fathers",
-                                "matthew-henry" => "Henry",
-                                _ => pk.short_name.clone(),
-                            }
-                            cf_ids.push(pk.id.clone())
-                            cf_lbls.push("${short_lbl} (${cnt})")
-                        }
-                        v.col("comm_filters", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
-                            let ri: u64 = 0u64
-                            while ri < cf_ids.len() {
-                                let row_end = std.num.min(ri + 3u64, cf_ids.len())
-                                v.row("cf_r_${ri}", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
-                                    for ci_f in ri..row_end {
-                                        let fid = cf_ids[ci_f]
-                                        let flbl = cf_lbls[ci_f]
-                                        ghost_btn(mut v, "cf_${fid}", flbl, p, s.comm_pack_filter == fid, Msg.SetCommPackFilter(fid.clone()))
-                                    }
-                                }
-                                ri = row_end
-                            }
-                        }
-
-                        if s.commentaries.is_empty() {
-                            v.text_box("comm_empty", "No commentary for ${active_verse_ref(s)}.", ui.Sizing.Fill, ui.Sizing.Hug, body_st)
-                        } else {
-                            let tag_lbl_st = v.style(ui.Style {
-                                color: .Some(p.muted),
-                                font: mono_font(10.0),
-                            })
-                            let ci: u64 = 0u64
-                            let shown_cnt: u64 = 0u64
-                            for cm in s.commentaries {
-                                let matches = s.comm_pack_filter == "all" || cm.pack_id == s.comm_pack_filter
-                                if matches {
-                                    shown_cnt = shown_cnt + 1u64
-                                    let ckey = "${cm.pack_id}_${ci}"
-                                    let is_exp = s.expanded_comm_keys.lookup(ckey) ?? false
-                                    let (excerpt, truncated) = lexicon_excerpt(cm.body, 520u64)
-                                    let disp_body = if is_exp || !truncated { cm.body.clone() } else { excerpt }
-                                    v.col("cm_${ci}", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
-                                        v.row("cmh_${ci}", ui.Box { w: .Fill, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
-                                            v.text("cmbs_${ci}", cm.pack_short, tag_lbl_st)
-                                            v.text_box("cms_${ci}", "${cm.author} · ${cm.ref_label}", ui.Sizing.Fill, ui.Sizing.Hug, comm_src_st)
-                                        }
-                                        v.text_box("cmb_${ci}", disp_body, ui.Sizing.Fill, ui.Sizing.Hug, comm_body_st)
-                                        if truncated {
-                                            v.row("cmt_${ci}", ui.Box { w: .Fill, h: .Hug }) { mut v =>
-                                                ghost_btn(mut v, "cmtb_${ci}", if is_exp { "Show less" } else { "Show more" }, p, false, Msg.ToggleCommExpand(ckey))
-                                            }
-                                        }
-                                        hairline_h(mut v, "cmd_${ci}", p.hairline)
-                                    }
-                                }
-                                ci = ci + 1u64
-                            }
-                            if shown_cnt == 0u64 {
-                                v.text_box("comm_fempty", "No entries from this source for ${active_verse_ref(s)}.", ui.Sizing.Fill, ui.Sizing.Hug, body_st)
-                            }
-                        }
-                    },
-                    .Notes => draw_notes_tab(s, p, mut v),
-                    .Search => {
-                        let hdr = if s.last_search.is_empty() {
-                            "Search"
-                        } else {
-                            "\"${s.last_search}\" · ${s.search_hits.len()} results"
-                        }
-                        v.text("search_sec", hdr, sec_lbl_st)
-
-                        if s.search_hits.is_empty() {
-                            v.text_box(
-                                "search_empty",
-                                "Press Ctrl+K to search passages, Strong's numbers, or notes.",
-                                ui.Sizing.Fill,
-                                ui.Sizing.Hug,
-                                body_st,
-                            )
-                            v.row("quick_chips", ui.Box { w: .Fill, h: .Hug, gap: 8.0 }) { mut v =>
-                                ghost_btn(mut v, "q_condemn", "condemnation", p, false, Msg.PaletteQuickSearch("condemnation"))
-                                ghost_btn(mut v, "q_begin", "\"In the beginning\"", p, false, Msg.PaletteQuickSearch("\"In the beginning\""))
-                                ghost_btn(mut v, "q_sheph", "sheph*", p, false, Msg.PaletteQuickSearch("sheph*"))
-                            }
-                        } else {
-                            for hit in s.search_hits {
-                                v.col("hit_${hit.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 4.0, style: card_st }) { mut v =>
-                                    v.on_click(Msg.OpenHit {
-                                        book_id: hit.book_id,
-                                        chapter: hit.chapter,
-                                        verse: hit.verse,
-                                    })
-                                    v.text("hr_${hit.verse_id}", hit.ref_label, hit_ref_st)
-                                    v.text_box("ht_${hit.verse_id}", hit.text, ui.Sizing.Fill, ui.Sizing.Hug, hit_txt_st)
-                                }
-                            }
-                        }
-                    },
+            v.scroll("insp_scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(14.0) }) { mut v =>
+                v.col("insp_body", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
+                    match s.inspector_tab {
+                        .Greek => draw_greek_tab(s, p, mut v),
+                        .CrossRefs => draw_xrefs_tab(s, p, true, mut v),
+                        .Parallel => draw_parallel_tab(s, p, mut v),
+                        .Commentary => draw_comm_tab(s, p, true, mut v),
+                        .Notes => draw_notes_tab(s, p, mut v),
+                        .Search => draw_search_tab(s, p, mut v),
+                    }
                 }
             }
-        }
         }
     }
 }

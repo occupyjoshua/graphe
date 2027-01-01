@@ -2,7 +2,7 @@
 
 - **Target:** Personal-use offline Bible study desktop app (and for pastor friends).
 - **Host:** `omarchy` (laptop), `/home/joshy/Projects/occupy/graphe`
-- **Milestone:** **Cross-Platform Deployment Ready (Windows/Linux GitHub Actions CI, Portable Bundler, Relocatable Paths, Native Clipboard/Copy) + Top-Bar Current Verse & Hairline Cleanup Verified**
+- **Milestone:** **Logos-Style Customization Without Clutter (Saved Workspaces, Flexible 1–3 Column Panes + Drag-Resize Dividers, Visual Reading Filters, Capability Toggles, Resource Prioritization, Custom Highlight Labels, Citation Copy Format, Zen Mode) Verified**
 
 ## Current State (Verified)
 1. **Offline Resource Packs (`pack-builder/` -> `resources/*/pack.db`):**
@@ -18,10 +18,10 @@
    - `resources/jfb/` (12.9 MB): 19,464 Jamieson–Fausset–Brown commentary entries.
    - Python tests: `python3 -m unittest discover -s pack-builder/tests -v` (`12/12 OK`).
 2. **Core Engine (`core/src/{canon,pack,user_db,library,core_tests}.blood`):**
-   - `blood check` (`ok`), `blood lint` (`0 lint findings`), `blood test` (`12/12 passed`).
-   - Persists full `workspace_state` (last book/chapter/verse, theme, layout, font size, verse numbers, prose face, primary/secondary Bible packs, unmounted pack IDs), multi-line verse-range notes + `notes_fts`, highlights (filterable by color), and bookmarks in `user/notes.db`.
-   - Reports real pack file sizes (`MB`), paginated word-study occurrences (`has_more_occ`), per-book usage distribution (`book_bars`), inflected scriptural forms (`form_counts`), and multi-pack commentary loading (`pack_id` / `pack_short` tagging).
-3. **Native GPU App (`app-gui/src/{theme,inspector,overlays,main}.blood` -> `./graphe`):**
+   - `blood check` (`ok`), `blood lint` (`0 lint findings`), `blood test` (`13/13 passed`).
+   - Persists full `workspace_state` (book/chapter/verse, active workspace, 1–3 column pane roles & split percentages, link-set flags, typography/spacing/measure/verse-layout/visual-filter toggles, enabled Inspector tabs, startup workspace, Bible & commentary priority order, custom 5-color highlight labels, citation copy format, Zen mode, unmounted packs), custom `saved_workspaces`, multi-line verse-range notes + `notes_fts`, highlights (filterable by color), and bookmarks in `user/notes.db`.
+   - Reports real pack file sizes (`MB`), paginated word-study occurrences (`has_more_occ`), per-book usage distribution (`book_bars`), inflected scriptural forms (`form_counts`), prioritized Bible/commentary ordering, citation formatting, and multi-pack commentary loading (`pack_id` / `pack_short` tagging).
+3. **Native GPU App (`app-gui/src/{theme,inspector,overlays,prefs,main}.blood` -> `./graphe`):**
    - **Bundled OFL Fonts (`resources/fonts/`):** `Literata` (default Scripture prose), `EB Garamond` (`AA` selectable + Written in Blood prose & illuminated initial), `NotoSerifHebrew` (100% coverage of all 80 WLC Hebrew/nikkud/cantillation codepoints), `Inter` (UI chrome), `JetBrains Mono` (Strong's/refs/keycaps).
    - **Study & Navigation Capabilities:**
      - **Continuous Multi-Chapter Stream & Customizable Link Set A:** Seamless chapter-to-chapter and book-to-book `v.list` stream with zero-jump upward prepending, live top-bar chapter breadcrumbs, inline chapter hairline dividers + drop-caps, interactive `● A` Link Set popover (independent Pane 2 sync, Inspector pin, and Follow-Reader-Scroll Interlinear/study updates), laptop-brisk scroll speed (`2.2x`/`2.6x`, `Shift+wheel` `4.8x`/`5.5x`), `Up`/`Down` verse stepping across chapter boundaries, and exact Genesis 1:1 top clamping.
@@ -31,7 +31,11 @@
      - **Commentary Hub:** Source filter chips wrapped 3 per row (`All`, `Calvin`, `Chrysostom`, `Fathers`, `Henry`, `JFB`), monospace source badges, clean ~520-byte excerpts with `"Read full commentary"` expand toggle, and `Ctrl+K` commentary commands (`calvin`, `chrysostom`, `augustine`, `athanasius`, etc.).
      - **Multi-line Hebrew RTL Rendering:** Dedicated `NotoSerifHebrew` face and explicit logical top-to-bottom RTL line wrapping in Parallel (working around `pkg/ui` v0.0.26's reversed multi-line `text_box` RTL line ordering).
      - Real multi-line note editor (`Enter` newline, `Ctrl+Enter`/`Ctrl+S` save, verse-range stepper) + `Saved` Bookmarks & Highlights browser + `Ctrl+B` bookmarking.
-     - Keyboard-first `Ctrl+K` Command Palette & `Ctrl+G` Book Picker (with auto-focus), Pack Library `Rescan` & `+ Import Pack Folder`.
+     - **Customization Without Clutter (`prefs.blood` + top-bar Workspace switcher + `Ctrl+,` Preferences):**
+       - Single top-bar `Workspace ▾` switcher popover with 6 built-in presets (`Focus`, `Study`, `Workbench`, `Exegesis`, `Sermon Prep`, `Devotional`), custom saved workspaces (save/apply/delete), 1–3 column selector, independent Pane 2/Pane 3 role assignment (`Inspector`, `Parallel`, `Greek/Heb`, `Refs`, `Comm`, `Notes`), and drag-resizable hairline dividers (double-click to reset).
+       - Expanded `AA` Reading & Display popover (text size, compact/book/airy spacing, narrow/book/wide measure, paragraph vs per-verse flow, Literata/Garamond, verse numbers/headings/highlights toggles, themes, Zen mode `Ctrl+Shift+F`).
+       - `Ctrl+,` Preferences modal across 5 quiet sections: **Capabilities** (toggle visible Inspector tabs, annotation rail, inline word clicks, startup workspace), **Reading** (all typography & visual filters including footnotes, drop-caps, margin indicators), **Resources** (Logos-style Bible & commentary priority reordering), **Highlights & copy** (custom meaning labels for all 5 highlight colors + live-previewed citation copy format), and **Behavior** (scroll speed, Link Set A defaults, reset preferences).
+     - Keyboard-first `Ctrl+K` Command Palette (includes all built-in/custom workspaces, `Preferences`, `Zen`, `Reset pane widths`) & `Ctrl+G` Book Picker (with auto-focus), Pack Library `Rescan` & `+ Import Pack Folder`.
    - **Desktop Launcher:** Installed `~/.local/share/applications/graphe.desktop` and hicolor PNG/SVG icons (`packaging/graphe.desktop`).
 
 ## Known `pkg/ui` v0.0.26 Engine Limits
@@ -45,7 +49,7 @@
 
 ## Key Paths
 - `core/src/{canon,pack,user_db,library,core_tests}.blood`
-- `app-gui/src/{theme,inspector,overlays,main}.blood`
+- `app-gui/src/{theme,inspector,overlays,prefs,main}.blood`
 - `pack-builder/{build_commentaries,build_starter_packs,build_bsb,verify_pack,canon,schema.sql}`
 - `packaging/graphe.desktop`
 - `docs/{DESIGN_SYSTEM,PACK_SCHEMA,IMPORT_RESOURCES}.md`

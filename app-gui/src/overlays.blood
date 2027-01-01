@@ -8,6 +8,10 @@ pub enum PaletteAction {
     SearchText(str)
     SetTheme(ThemeMode)
     SetLayout(LayoutState)
+    ApplyWorkspace(str)
+    OpenPrefs
+    ToggleZen
+    ResetWidths
     OpenPicker
     OpenLibrary
     OpenSavedHub
@@ -77,6 +81,9 @@ pub fn build_palette_rows(s: AppState) -> Vec<PaletteRow> {
         rows.push(PaletteRow { title: "Greek word study: λόγος (G3056)", subtitle: "", badge: "Strong's", action: .OpenStrongs("G3056") })
         rows.push(PaletteRow { title: "Hebrew word study (H7225)", heb_lemma: "בְּרֵאשִׁית", subtitle: "", badge: "Strong's", action: .OpenStrongs("H7225") })
         rows.push(PaletteRow { title: "Workbench", subtitle: "", badge: "Ctrl+\\", action: .SetLayout(.Workbench) })
+        rows.push(PaletteRow { title: "Workspace: Exegesis", subtitle: "", badge: "3 panes", action: .ApplyWorkspace("exegesis") })
+        rows.push(PaletteRow { title: "Workspace: Sermon Prep", subtitle: "", badge: "3 panes", action: .ApplyWorkspace("sermon-prep") })
+        rows.push(PaletteRow { title: "Preferences", subtitle: "", badge: "Ctrl+,", action: .OpenPrefs })
         rows.push(PaletteRow { title: "Book picker", subtitle: "", badge: "Ctrl+G", action: .OpenPicker })
         rows.push(PaletteRow { title: "Pack library", subtitle: "", badge: "Ctrl+L", action: .OpenLibrary })
         rows.push(PaletteRow { title: "Bookmarks and highlights", subtitle: "", badge: "Saved", action: .OpenSavedHub })
@@ -101,9 +108,18 @@ pub fn build_palette_rows(s: AppState) -> Vec<PaletteRow> {
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "obsidian dark theme", title: "Theme: Obsidian", badge: "Theme" }, .SetTheme(.Obsidian))
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "linen light theme paper", title: "Theme: Linen", badge: "Theme" }, .SetTheme(.Linen))
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "blood crimson theme easter", title: "Theme: Blood", badge: "Theme" }, .SetTheme(.Blood))
-    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "focus reader single", title: "Layout: Focus", badge: "Layout" }, .SetLayout(.Focus))
-    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "inspector split study", title: "Layout: Inspector", badge: "Layout" }, .SetLayout(.Inspector))
-    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "workbench 3 pane parallel", title: "Layout: Workbench", badge: "Ctrl+\\" }, .SetLayout(.Workbench))
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "focus reader single workspace", title: "Workspace: Focus", badge: "Workspace" }, .ApplyWorkspace("focus"))
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "study inspector split workspace", title: "Workspace: Study", badge: "Workspace" }, .ApplyWorkspace("study"))
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "workbench 3 pane parallel workspace", title: "Workspace: Workbench", badge: "Ctrl+\\" }, .ApplyWorkspace("workbench"))
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "exegesis greek hebrew commentary workspace", title: "Workspace: Exegesis", badge: "Workspace" }, .ApplyWorkspace("exegesis"))
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "sermon prep notes commentary workspace", title: "Workspace: Sermon Prep", badge: "Workspace" }, .ApplyWorkspace("sermon-prep"))
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "devotional quiet reading workspace", title: "Workspace: Devotional", badge: "Workspace" }, .ApplyWorkspace("devotional"))
+    for cw in s.custom_workspaces {
+        maybe_add_cmd(mut rows, q, CmdSpec { keywords: "workspace custom ${cw.name}", title: "Workspace: ${cw.name}", badge: "Saved" }, .ApplyWorkspace(cw.id.clone()))
+    }
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "preferences settings customize options capabilities", title: "Preferences", badge: "Ctrl+," }, .OpenPrefs)
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "zen distraction free full reading", title: "Toggle Zen reading mode", badge: "Ctrl+Shift+F" }, .ToggleZen)
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "reset pane column widths split", title: "Reset pane widths", badge: "Layout" }, .ResetWidths)
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "library packs resources import", title: "Pack library", badge: "Ctrl+L" }, .OpenLibrary)
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "picker books chapters goto", title: "Book picker", badge: "Ctrl+G" }, .OpenPicker)
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "bookmarks highlights saved", title: "Bookmarks and highlights", badge: "Saved" }, .OpenSavedHub)
@@ -867,12 +883,12 @@ pub fn draw_aa_popover(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     })
 
     v.col("aa_scrim", ui.Box { w: .Fill, h: .Fill, align: .End, style: scrim_st }) { mut v =>
-        v.col("aa_card", ui.Box { w: .Fixed { pt: 268.0 }, h: .Hug, gap: 10.0, style: card_st }) { mut v =>
+        v.col("aa_card", ui.Box { w: .Fixed { pt: 292.0 }, h: .Hug, gap: 9.0, style: card_st }) { mut v =>
             v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.CloseOverlay)
 
             // Header with subtle close icon so floating popover is clearly dismissible
             v.row("aa_hdr", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
-                v.text("aa_hdr_l", "Typography", hdr_st)
+                v.text("aa_hdr_l", "Reading & display", hdr_st)
                 draw_icon_close_btn(mut v, "aa_close", p, Msg.CloseOverlay)
                 attach_tooltip(mut v, "Close (Esc)")
             }
@@ -887,16 +903,37 @@ pub fn draw_aa_popover(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                     seg_btn(mut v, "aa_up", "A+", p, false, Msg.StepFontSize(1.0))
                 }
             }
-            hairline_h(mut v, "aa_d1", p.hairline)
 
-            // Row 2: Verse Numbers
-            v.row("aa_r2", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
-                v.text("aa_vn_l", "Verse numbers", lbl_st)
-                draw_toggle_switch(mut v, "aa_vn_b", s.show_vnums, p, Msg.ToggleVerseNums)
+            // Row 2: Line spacing
+            v.row("aa_r_ls", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("aa_ls_l", "Spacing", lbl_st)
+                v.row("aa_ls_g", ui.Box { w: .Hug, h: .Hug, gap: 2.0, style: seg_wrap_st }) { mut v =>
+                    seg_btn(mut v, "aa_ls0", "Compact", p, s.line_spacing == 0u32, Msg.SetLineSpacing(0u32))
+                    seg_btn(mut v, "aa_ls1", "Book", p, s.line_spacing == 1u32, Msg.SetLineSpacing(1u32))
+                    seg_btn(mut v, "aa_ls2", "Airy", p, s.line_spacing == 2u32, Msg.SetLineSpacing(2u32))
+                }
             }
-            hairline_h(mut v, "aa_d2", p.hairline)
 
-            // Row 3: Prose Face (Literata / EB Garamond)
+            // Row 3: Measure (column width)
+            v.row("aa_r_ms", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("aa_ms_l", "Width", lbl_st)
+                v.row("aa_ms_g", ui.Box { w: .Hug, h: .Hug, gap: 2.0, style: seg_wrap_st }) { mut v =>
+                    seg_btn(mut v, "aa_ms0", "Narrow", p, s.measure_mode == 0u32, Msg.SetMeasureMode(0u32))
+                    seg_btn(mut v, "aa_ms1", "Book", p, s.measure_mode == 1u32, Msg.SetMeasureMode(1u32))
+                    seg_btn(mut v, "aa_ms2", "Wide", p, s.measure_mode == 2u32, Msg.SetMeasureMode(2u32))
+                }
+            }
+
+            // Row 4: Verse flow
+            v.row("aa_r_vl", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("aa_vl_l", "Flow", lbl_st)
+                v.row("aa_vl_g", ui.Box { w: .Hug, h: .Hug, gap: 2.0, style: seg_wrap_st }) { mut v =>
+                    seg_btn(mut v, "aa_vl0", "Paragraph", p, s.verse_layout == 0u32, Msg.SetVerseLayout(0u32))
+                    seg_btn(mut v, "aa_vl1", "Per verse", p, s.verse_layout == 1u32, Msg.SetVerseLayout(1u32))
+                }
+            }
+
+            // Row 5: Prose Face (Literata / EB Garamond)
             v.row("aa_r3", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
                 v.text("aa_fc_l", "Font", lbl_st)
                 v.row("aa_fc_g", ui.Box { w: .Hug, h: .Hug, gap: 2.0, style: seg_wrap_st }) { mut v =>
@@ -904,16 +941,36 @@ pub fn draw_aa_popover(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                     seg_btn(mut v, "fc_gar", "Garamond", p, s.use_alt_serif, Msg.SetProseFace(true))
                 }
             }
+            hairline_h(mut v, "aa_d1", p.hairline)
+
+            // Quick visual filters
+            v.row("aa_r2", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("aa_vn_l", "Verse numbers", lbl_st)
+                draw_toggle_switch(mut v, "aa_vn_b", s.show_vnums, p, Msg.ToggleVerseNums)
+            }
+            v.row("aa_r_hd", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("aa_hd_l", "Headings", lbl_st)
+                draw_toggle_switch(mut v, "aa_hd_b", s.show_headings, p, Msg.ToggleShowHeadings)
+            }
+            v.row("aa_r_hl", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("aa_hl_l", "Highlights", lbl_st)
+                draw_toggle_switch(mut v, "aa_hl_b", s.show_highlights, p, Msg.ToggleShowHighlights)
+            }
             hairline_h(mut v, "aa_d3", p.hairline)
 
-            // Row 4: Theme selector
-            v.col("aa_r4", ui.Box { w: .Fill, h: .Hug, gap: 6.0 }) { mut v =>
+            // Theme selector
+            v.row("aa_r4", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
                 v.text("aa_th_l", "Theme", lbl_st)
-                v.row("aa_th_g", ui.Box { w: .Fill, h: .Hug, gap: 3.0, style: seg_wrap_st }) { mut v =>
+                v.row("aa_th_g", ui.Box { w: .Hug, h: .Hug, gap: 2.0, style: seg_wrap_st }) { mut v =>
                     seg_btn(mut v, "th_obs", "Obsidian", p, s.theme is .Obsidian, Msg.SetTheme(.Obsidian))
                     seg_btn(mut v, "th_lin", "Linen", p, s.theme is .Linen, Msg.SetTheme(.Linen))
                     seg_btn(mut v, "th_bld", "Blood", p, s.theme is .Blood, Msg.SetTheme(.Blood))
                 }
+            }
+            hairline_h(mut v, "aa_d4", p.hairline)
+            v.row("aa_foot", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                ghost_btn(mut v, "aa_more_prefs", "All reading preferences…", p, false, Msg.OpenPrefs(.Reading))
+                ghost_btn(mut v, "aa_zen_btn", if s.zen_mode { "Exit Zen" } else { "Zen" }, p, s.zen_mode, Msg.ToggleZenMode)
             }
         }
         v.on_input_masked(ui.InputMask.of(.Down), { move _ev => .Take })

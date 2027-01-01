@@ -65,11 +65,13 @@ python3 packaging/package_release.py --target commentaries --version v0.1.0
 | `Ctrl+K` or `/` | Command palette (jump to passage, Strong's `G3056`/`H7225`, search, commands) |
 | `Ctrl+G` | Book picker |
 | `Ctrl+L` | Pack library |
+| `Ctrl+,` | Preferences (capabilities, reading filters, resource priority, highlight labels, copy format) |
 | `Ctrl+I` | Toggle inspector |
 | `Ctrl+\` | Toggle workbench (`BSB \| KJV \| Inspector`) |
+| `Ctrl+Shift+F` | Toggle Zen reading mode |
 | `[` / `]` or `Alt+Left` / `Alt+Right` | Previous / next chapter |
 | `Ctrl+Shift+T` | Cycle theme (Obsidian, Linen, Blood) |
-| `Esc` | Close overlay or step back a layout (Workbench → Inspector → Focus) |
+| `Esc` | Close overlay, exit Zen mode, or step back a column |
 
 ## Licensing
 

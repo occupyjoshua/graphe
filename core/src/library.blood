@@ -1086,3 +1086,166 @@ pub fn load_all_commentaries(packs: Vec<PackEntry>, verse_id: i64) -> Vec<Commen
     }
     out
 }
+
+// ============================================================================
+// RESOURCE PRIORITIZATION, CAPABILITY CSV, & CITATION COPY FORMATTING
+// ============================================================================
+priv fn split_csv_tokens(csv: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for raw in csv.split(",") {
+        let t = raw.trim()
+        if !t.is_empty() {
+            out.push(t.clone())
+        }
+    }
+    out
+}
+
+pub fn csv_has_token(csv: str, tok: str) -> bool {
+    let needle = tok.trim()
+    if needle.is_empty() { return false }
+    for part in csv.split(",") {
+        if part.trim() == needle {
+            return true
+        }
+    }
+    false
+}
+
+pub fn csv_toggle_token(csv: str, tok: str, canonical_order: Vec<str>) -> str {
+    let target = tok.trim()
+    let has = csv_has_token(csv, target)
+    let kept: Vec<str> = []
+    for c in canonical_order {
+        let cur = csv_has_token(csv, c)
+        let next_on = if c == target { !has } else { cur }
+        if next_on {
+            kept.push(c.clone())
+        }
+    }
+    if kept.is_empty() {
+        return csv.clone()
+    }
+    std.text.join(kept, ",")
+}
+
+priv fn priority_rank(order: Vec<str>, id: str) -> u64 {
+    let idx: u64 = 0u64
+    for item in order {
+        if item == id {
+            return idx
+        }
+        idx = idx + 1u64
+    }
+    1000000u64
+}
+
+pub fn sort_packs_by_priority(packs: Vec<PackEntry>, bible_priority: str, comm_priority: str) -> Vec<PackEntry> {
+    let b_ord = split_csv_tokens(bible_priority)
+    let c_ord = split_csv_tokens(comm_priority)
+    if b_ord.is_empty() && c_ord.is_empty() {
+        return packs.clone()
+    }
+    let out: Vec<PackEntry> = []
+    let bibles: Vec<PackEntry> = []
+    let comms: Vec<PackEntry> = []
+    let others: Vec<PackEntry> = []
+    for pk in packs {
+        if pk.kind == "bible" {
+            bibles.push(pk.clone())
+        } else if pk.kind == "commentary" {
+            comms.push(pk.clone())
+        } else {
+            others.push(pk.clone())
+        }
+    }
+    // Stable insertion sort by priority_rank for Bibles
+    let bi: u64 = 1u64
+    while bi < bibles.len() {
+        let j = bi
+        while j > 0u64 && priority_rank(b_ord, bibles[j].id) < priority_rank(b_ord, bibles[j - 1u64].id) {
+            let tmp = bibles[j - 1u64].clone()
+            bibles[j - 1u64] = bibles[j].clone()
+            bibles[j] = move tmp
+            j = j - 1u64
+        }
+        bi = bi + 1u64
+    }
+    // Stable insertion sort by priority_rank for Commentaries
+    let ci: u64 = 1u64
+    while ci < comms.len() {
+        let j = ci
+        while j > 0u64 && priority_rank(c_ord, comms[j].id) < priority_rank(c_ord, comms[j - 1u64].id) {
+            let tmp = comms[j - 1u64].clone()
+            comms[j - 1u64] = comms[j].clone()
+            comms[j] = move tmp
+            j = j - 1u64
+        }
+        ci = ci + 1u64
+    }
+    for pk in bibles { out.push(pk.clone()) }
+    for pk in others { out.push(pk.clone()) }
+    for pk in comms { out.push(pk.clone()) }
+    out
+}
+
+pub fn move_pack_priority(packs: Vec<PackEntry>, kind: str, pack_id: str, delta: i32) -> str {
+    let ids: Vec<str> = []
+    for pk in packs {
+        if pk.kind == kind {
+            ids.push(pk.id.clone())
+        }
+    }
+    let idx: u64 = ids.len()
+    let i: u64 = 0u64
+    for id in ids {
+        if id == pack_id {
+            idx = i
+            break
+        }
+        i = i + 1u64
+    }
+    if idx < ids.len() {
+        if delta < 0i32 && idx > 0u64 {
+            let tmp = ids[idx - 1u64].clone()
+            ids[idx - 1u64] = ids[idx].clone()
+            ids[idx] = move tmp
+        } else if delta > 0i32 && idx + 1u64 < ids.len() {
+            let tmp = ids[idx + 1u64].clone()
+            ids[idx + 1u64] = ids[idx].clone()
+            ids[idx] = move tmp
+        }
+    }
+    std.text.join(ids, ",")
+}
+
+pub struct CopyVerseSpec {
+    pub ref_label: str
+    pub pack_short: str
+    pub verse_num: u32
+    pub text: str
+    pub ref_pos: u32
+    pub include_trans: bool
+    pub include_vnum: bool
+}
+
+pub fn format_copied_verse(spec: CopyVerseSpec) -> str {
+    let body = if spec.include_vnum && spec.verse_num > 0u32 {
+        "${spec.verse_num} ${spec.text}"
+    } else {
+        spec.text.clone()
+    }
+    if spec.ref_pos == 2u32 {
+        return body
+    }
+    let cite = if spec.include_trans && !spec.pack_short.is_empty() {
+        "${spec.ref_label} (${spec.pack_short})"
+    } else {
+        spec.ref_label.clone()
+    }
+    if spec.ref_pos == 1u32 {
+        "${cite} — ${body}"
+    } else {
+        "\"${body}\" — ${cite}"
+    }
+}
