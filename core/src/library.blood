@@ -546,11 +546,33 @@ priv fn norm_gloss_bucket(english: str) -> str {
 
 priv struct RawIntPair {
     strongs: str
+    original: str
     english: str
 }
 
-// Align every whitespace-separated English word in each verse of a chapter to its Strong's ID
-// from berean-interlinear/pack.db in one single range query (<2ms per chapter).
+priv fn is_orig_lang_token(s: str) -> bool {
+    let n = s.len()
+    let i: u64 = 0u64
+    while i < n {
+        let b = s.byte(i)
+        // UTF-8 Hebrew (U+0590..U+05FF: 0xD6/0xD7), Greek (U+0370..U+03FF: 0xCE/0xCF)
+        if b == 206u8 || b == 207u8 || b == 214u8 || b == 215u8 {
+            return true
+        }
+        // UTF-8 Greek Extended polytonic (U+1F00..U+1FFF: 0xE1 0xBC..0xBF)
+        if b == 225u8 && i + 1u64 < n {
+            let b1 = s.byte(i + 1u64)
+            if b1 >= 188u8 && b1 <= 191u8 {
+                return true
+            }
+        }
+        i = i + 1u64
+    }
+    false
+}
+
+// Align every whitespace-separated word (English, polytonic Greek, or pointed Hebrew) in each verse
+// to its Strong's ID from berean-interlinear/pack.db in one single range query (<2ms per chapter).
 pub fn load_chapter_tokens(int_db_path: str, verses: Vec<Verse>) -> Map<i64, Vec<InlineToken>> needs { std.sys.Fs } {
     let result = Map.new<i64, Vec<InlineToken>>()
     if verses.is_empty() {
@@ -565,18 +587,19 @@ pub fn load_chapter_tokens(int_db_path: str, verses: Vec<Verse>) -> Map<i64, Vec
             .Ok(db) => {
                 defer db.close()
                 let qres = try db.query_params(
-                    "SELECT verse_id, strongs, english FROM words WHERE verse_id BETWEEN ? AND ? ORDER BY verse_id ASC, word_ord ASC",
+                    "SELECT verse_id, strongs, original, english FROM words WHERE verse_id BETWEEN ? AND ? ORDER BY verse_id ASC, word_ord ASC",
                     [bsqlite.OwnedVal.Int(lo), bsqlite.OwnedVal.Int(hi)],
                 )
                 if qres is .Ok(rs) {
                     for row in rs.rows {
-                        if row.vals.len() < 3u64 { continue }
+                        if row.vals.len() < 4u64 { continue }
                         let vid = cell_i64(row.vals[0u64])
                         let sid = cell_str(row.vals[1u64])
-                        let eng = cell_str(row.vals[2u64])
-                        if sid.is_empty() || eng.is_empty() { continue }
+                        let orig = cell_str(row.vals[2u64])
+                        let eng = cell_str(row.vals[3u64])
+                        if sid.is_empty() || (orig.is_empty() && eng.is_empty()) { continue }
                         let list = by_verse.remove(vid) ?? []
-                        list.push(RawIntPair { strongs: sid, english: eng })
+                        list.push(RawIntPair { strongs: sid, original: orig, english: eng })
                         by_verse.insert(vid, move list)
                     }
                 }
@@ -596,26 +619,37 @@ pub fn load_chapter_tokens(int_db_path: str, verses: Vec<Verse>) -> Map<i64, Vec
             if trimmed.is_empty() { continue }
             let pieces = split_em_dash_token(trimmed)
             for piece in pieces {
-                let norm = normalize_eng_word(piece)
                 let matched_sid = ""
-
-                if !norm.is_empty() && n_pairs > 0u64 {
-                    let hi_scan = std.num.min(cursor + 6u64, n_pairs)
-                    let found_at: Option<u64> = .None
-                    for j in cursor..hi_scan {
-                        if phrase_contains_word(pairs[j].english, norm) {
-                            found_at = .Some(j)
-                            break
-                        }
-                    }
-                    if found_at is .Some(idx) {
-                        matched_sid = pairs[idx].strongs.clone()
-                        cursor = idx
-                    } else {
+                if n_pairs > 0u64 {
+                    if is_orig_lang_token(piece) {
+                        // Direct exact match for Greek NT (GNT) and Hebrew/Aramaic OT (WLC)
                         for j in 0u64..n_pairs {
-                            if phrase_contains_word(pairs[j].english, norm) {
+                            if pairs[j].original == piece {
                                 matched_sid = pairs[j].strongs.clone()
                                 break
+                            }
+                        }
+                    } else {
+                        let norm = normalize_eng_word(piece)
+                        if !norm.is_empty() {
+                            let hi_scan = std.num.min(cursor + 6u64, n_pairs)
+                            let found_at: Option<u64> = .None
+                            for j in cursor..hi_scan {
+                                if phrase_contains_word(pairs[j].english, norm) {
+                                    found_at = .Some(j)
+                                    break
+                                }
+                            }
+                            if found_at is .Some(idx) {
+                                matched_sid = pairs[idx].strongs.clone()
+                                cursor = idx
+                            } else {
+                                for j in 0u64..n_pairs {
+                                    if phrase_contains_word(pairs[j].english, norm) {
+                                        matched_sid = pairs[j].strongs.clone()
+                                        break
+                                    }
+                                }
                             }
                         }
                     }
@@ -992,8 +1026,15 @@ pub fn load_parallel_verses(
         }
     }
 
-    // Reconstruct original Greek (NT) or pointed Hebrew (OT) line from Berean Interlinear
-    if !int_db_path.is_empty() {
+    // Only synthesize original Greek/Hebrew fallback from interlinear if WLC/GNT pack wasn't already mounted
+    let has_orig_pack = for row in out {
+        if row.short_name == "WLC" || row.short_name == "GNT" || row.short_name == "SBLGNT" {
+            break true
+        }
+    } else {
+        false
+    }
+    if !has_orig_pack && !int_db_path.is_empty() {
         let words = load_verse_interlinear(int_db_path, verse_id) ?? []
         if !words.is_empty() {
             let parts: Vec<str> = []
@@ -1005,8 +1046,8 @@ pub fn load_parallel_verses(
             }
             if !parts.is_empty() {
                 out.push(ParallelRow {
-                    short_name: if is_hebrew { "WLC" } else { "SBLGNT" },
-                    name: if is_hebrew { "Westminster Leningrad Codex (Hebrew)" } else { "Nestle / SBL Greek NT" },
+                    short_name: if is_hebrew { "WLC" } else { "GNT" },
+                    name: if is_hebrew { "Westminster Leningrad Codex (Hebrew)" } else { "Nestle 1904 Greek NT" },
                     text: std.text.join(parts, " "),
                     is_rtl: is_hebrew,
                 })

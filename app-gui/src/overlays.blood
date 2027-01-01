@@ -114,6 +114,7 @@ pub fn build_palette_rows(s: AppState) -> Vec<PaletteRow> {
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "exegesis greek hebrew commentary workspace", title: "Workspace: Exegesis", badge: "Workspace" }, .ApplyWorkspace("exegesis"))
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "sermon prep notes commentary workspace", title: "Workspace: Sermon Prep", badge: "Workspace" }, .ApplyWorkspace("sermon-prep"))
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "devotional quiet reading workspace", title: "Workspace: Devotional", badge: "Workspace" }, .ApplyWorkspace("devotional"))
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "original greek hebrew wlc gnt parallel workspace", title: "Workspace: Original (Greek / Hebrew)", badge: "Workspace" }, .ApplyWorkspace("original"))
     for cw in s.custom_workspaces {
         maybe_add_cmd(mut rows, q, CmdSpec { keywords: "workspace custom ${cw.name}", title: "Workspace: ${cw.name}", badge: "Saved" }, .ApplyWorkspace(cw.id.clone()))
     }

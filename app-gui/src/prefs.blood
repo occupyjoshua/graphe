@@ -421,6 +421,7 @@ pub fn draw_prefs_modal(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                         ghost_btn(mut v, "st_exe", "Exegesis", p, s.startup_workspace == "exegesis", Msg.SetStartupWorkspace("exegesis"))
                                         ghost_btn(mut v, "st_ser", "Sermon Prep", p, s.startup_workspace == "sermon-prep", Msg.SetStartupWorkspace("sermon-prep"))
                                         ghost_btn(mut v, "st_dev", "Devotional", p, s.startup_workspace == "devotional", Msg.SetStartupWorkspace("devotional"))
+                                        ghost_btn(mut v, "st_ori", "Original", p, s.startup_workspace == "original", Msg.SetStartupWorkspace("original"))
                                     }
                                     if !s.custom_workspaces.is_empty() {
                                         v.row("pc_st_r3", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
@@ -661,6 +662,182 @@ pub fn draw_prefs_modal(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                         }
                     }
                 }
+            }
+        }
+        v.on_input_masked(ui.InputMask.of(.Down), { move _ev => .Take })
+    }
+}
+
+// ============================================================================
+// RIGHT-CLICK BIBLE TEXT CONTEXT MENU
+// ============================================================================
+priv fn draw_ctx_row(mut v: ui.View<Msg>, key: str, label: str, hint: str, p: Palette, move msg: Msg) {
+    let row_st = v.style(ui.Style {
+        hover_bg: .Some(p.hover),
+        radius: 4.0,
+        pad: ui.Insets.xy(9.0, 5.5),
+    })
+    let lbl_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: ui_font(12.0, ui.FACE_REGULAR),
+    })
+    let hint_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: mono_font(10.0),
+    })
+    v.row(key, ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, gap: 8.0, style: row_st }) { mut v =>
+        v.on_click(move msg)
+        v.text("${key}_l", label, lbl_st)
+        if !hint.is_empty() {
+            v.text("${key}_h", hint, hint_st)
+        }
+    }
+}
+
+priv fn draw_ctx_hl_dot(mut v: ui.View<Msg>, key: str, color: str, label: str, fill: ui.Color, active_color: str, p: Palette) {
+    let is_act = active_color == color
+    let next_c = if is_act { "" } else { color.clone() }
+    let st = v.style(ui.Style {
+        bg: .Some(fill),
+        hover_bg: .Some(fill),
+        border: if is_act { .Some(p.text) } else { .Some(p.hairline) },
+        hover_border: .Some(p.text),
+        border_w: if is_act { 2.0 } else { 1.0 },
+        corners: .Circle,
+    })
+    v.row(key, ui.Box { w: .Fixed { pt: 15.0 }, h: .Fixed { pt: 15.0 }, style: st }) { mut v =>
+        v.on_click(Msg.CtxSetHighlight(move next_c))
+    }
+    attach_tooltip(mut v, label)
+}
+
+pub fn draw_context_menu(s: AppState, p: Palette, mut v: ui.View<Msg>) {
+    if s.ctx_verse_id <= 0i64 { return }
+    v.reads_viewport = true
+    let vw = if v.vw > 100.0 { v.vw } else { 1240.0 }
+    let vh = if v.vh > 100.0 { v.vh } else { 800.0 }
+    let menu_w: f32 = 246.0
+    let est_h: f32 = 360.0
+    let max_x = if vw - menu_w - 10.0 > 10.0 { vw - menu_w - 10.0 } else { 10.0 }
+    let max_y = if vh - est_h - 10.0 > 44.0 { vh - est_h - 10.0 } else { 44.0 }
+    let left_pt = if s.ctx_x < 10.0 { 10.0 } else if s.ctx_x > max_x { max_x } else { s.ctx_x }
+    let top_pt = if s.ctx_y < 44.0 { 44.0 } else if s.ctx_y > max_y { max_y } else { s.ctx_y }
+
+    let scrim_st = v.style(ui.Style {
+        bg: .None,
+        overlay: true,
+        pad: ui.Insets { left: left_pt, top: top_pt, right: 10.0, bottom: 10.0 },
+    })
+    let card_st = v.style(ui.Style {
+        bg: .Some(p.elevated),
+        border: .Some(p.border_strong),
+        border_w: 1.0,
+        radius: 8.0,
+        shadow_blur: 24.0,
+        shadow_dy: 10.0,
+        shadow_alpha: p.shadow_alpha,
+        pad: ui.Insets.all(7.0),
+    })
+    let ref_st = v.style(ui.Style {
+        color: .Some(p.brass),
+        font: mono_font(11.0),
+    })
+    let sub_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: ui_font(10.5, ui.FACE_REGULAR),
+    })
+    let hl_lbl_st = v.style(ui.Style {
+        color: .Some(p.secondary),
+        font: ui_font(11.5, ui.FACE_REGULAR),
+    })
+    let clr_st = v.style(ui.Style {
+        hover_bg: .Some(p.hover),
+        radius: 3.0,
+    })
+
+    let vref = format_vid_ref(s.ctx_verse_id)
+    let dec = graphe_core.decode_verse_id(s.ctx_verse_id)
+    let lang_lbl = if dec.book_id <= 39u32 { "Hebrew interlinear" } else { "Greek interlinear" }
+    let cur_hl = s.highlights.lookup(s.ctx_verse_id) ?? ""
+    let has_bm = s.chapter_bookmarks.lookup(s.ctx_verse_id) ?? false
+    let has_note = s.chapter_note_ids.lookup(s.ctx_verse_id) ?? false
+
+    let show_greek = graphe_core.csv_has_token(s.enabled_tabs, "greek")
+    let show_xrefs = graphe_core.csv_has_token(s.enabled_tabs, "xrefs")
+    let show_comm = graphe_core.csv_has_token(s.enabled_tabs, "comm")
+    let show_par = graphe_core.csv_has_token(s.enabled_tabs, "parallel")
+
+    v.col("ctx_scrim", ui.Box { w: .Fill, h: .Fill, align: .Start, justify: .Start, style: scrim_st }) { mut v =>
+        v.on_click(Msg.CloseOverlay)
+
+        v.col("ctx_card", ui.Box { w: .Fixed { pt: menu_w }, h: .Hug, gap: 3.0, style: card_st }) { mut v =>
+            v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.CloseOverlay)
+
+            // Header: verse reference + active translation (+ clicked Strong's word if any)
+            v.col("ctx_hdr", ui.Box { w: .Fill, h: .Hug, gap: 2.0, pad: ui.Insets.xy(9.0, 4.0) }) { mut v =>
+                v.row("ctx_hdr_top", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                    v.text("ctx_ref", vref, ref_st)
+                    v.text("ctx_pack", s.pack_short, sub_st)
+                }
+                if !s.ctx_strongs.is_empty() {
+                    let wdisp = if s.ctx_word_text.is_empty() { s.ctx_strongs.clone() } else { "\"${s.ctx_word_text}\" · ${s.ctx_strongs}" }
+                    v.text("ctx_word", wdisp, sub_st)
+                }
+            }
+            hairline_h(mut v, "ctx_d0", p.hairline)
+
+            // Word study / Interlinear
+            if show_greek {
+                if !s.ctx_strongs.is_empty() {
+                    draw_ctx_row(mut v, "ctx_ws", "Word study", s.ctx_strongs, p, Msg.CtxOpenWordStudy)
+                } else {
+                    draw_ctx_row(mut v, "ctx_grk", lang_lbl, "", p, Msg.CtxOpenTab(.Greek))
+                }
+            }
+
+            // Inline highlight swatch row (respects custom highlight labels)
+            v.row("ctx_hl_row", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, pad: ui.Insets.xy(9.0, 5.0) }) { mut v =>
+                v.text("ctx_hl_l", "Highlight", hl_lbl_st)
+                v.row("ctx_hl_dots", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                    draw_ctx_hl_dot(mut v, "ch_br", "brass", highlight_label(s, "brass"), p.dot_brass, cur_hl, p)
+                    draw_ctx_hl_dot(mut v, "ch_sg", "sage", highlight_label(s, "sage"), p.dot_sage, cur_hl, p)
+                    draw_ctx_hl_dot(mut v, "ch_sl", "slate", highlight_label(s, "slate"), p.dot_slate, cur_hl, p)
+                    draw_ctx_hl_dot(mut v, "ch_cr", "crimson", highlight_label(s, "crimson"), p.dot_crimson, cur_hl, p)
+                    draw_ctx_hl_dot(mut v, "ch_lv", "lavender", highlight_label(s, "lavender"), p.dot_lavender, cur_hl, p)
+                    if !cur_hl.is_empty() {
+                        v.row("ch_clr", ui.Box { w: .Fixed { pt: 18.0 }, h: .Fixed { pt: 18.0 }, align: .Center, justify: .Center, style: clr_st }) { mut v =>
+                            v.on_click(Msg.CtxSetHighlight(""))
+                            draw_icon_clear_hl(mut v, "ch_clri", p.muted)
+                        }
+                        attach_tooltip(mut v, "Clear highlight")
+                    }
+                }
+            }
+
+            // Copy, Note, Bookmark
+            draw_ctx_row(mut v, "ctx_copy", "Copy verse", "", p, Msg.CtxCopyVerse)
+            draw_ctx_row(mut v, "ctx_note", if has_note { "Edit note" } else { "Add note" }, "", p, Msg.CtxOpenNote)
+            draw_ctx_row(mut v, "ctx_bm", if has_bm { "Remove bookmark" } else { "Bookmark" }, "Ctrl+B", p, Msg.CtxToggleBookmark)
+
+            // Study panels (only enabled capabilities)
+            if show_xrefs || show_comm || show_par {
+                hairline_h(mut v, "ctx_d1", p.hairline)
+                if show_xrefs {
+                    draw_ctx_row(mut v, "ctx_ref_tab", "Cross-references", "", p, Msg.CtxOpenTab(.CrossRefs))
+                }
+                if show_comm {
+                    draw_ctx_row(mut v, "ctx_comm_tab", "Commentary", "", p, Msg.CtxOpenTab(.Commentary))
+                }
+                if show_par {
+                    draw_ctx_row(mut v, "ctx_par_tab", "Parallel verses", "", p, Msg.CtxOpenTab(.Parallel))
+                }
+            }
+
+            // Quick display & preferences footer
+            hairline_h(mut v, "ctx_d2", p.hairline)
+            v.row("ctx_foot", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, pad: ui.Insets.xy(4.0, 2.0) }) { mut v =>
+                ghost_btn(mut v, "ctx_aa", "Display (AA)", p, false, Msg.ToggleAaPopover)
+                ghost_btn(mut v, "ctx_prefs", "Preferences…", p, false, Msg.OpenPrefs(.Reading))
             }
         }
         v.on_input_masked(ui.InputMask.of(.Down), { move _ev => .Take })

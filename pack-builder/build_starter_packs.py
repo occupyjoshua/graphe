@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """Reproducible starter pack builder for Graphe (all open-licensed datasets).
 
-Builds all 6 offline starter packs into resources/<pack-id>/{manifest.toml,pack.db}:
+Builds all 8 offline starter packs into resources/<pack-id>/{manifest.toml,pack.db}:
   1. resources/bsb/                  Berean Standard Bible (CC0/PD, with USFM pericope headings)
   2. resources/kjv/                  King James Version 1769 (Public Domain)
-  3. resources/tsk/                  Treasury of Scripture Knowledge cross-refs (CC BY / PD)
-  4. resources/berean-interlinear/   Berean Hebrew/Greek reverse interlinear + BSB freq tables (PD)
-  5. resources/stepbible-lexicon/    STEPBible TBESG + TBESH concise lexicons (CC BY 4.0)
-  6. resources/jfb/                  Jamieson-Fausset-Brown Commentary (Public Domain)
+  3. resources/gnt/                  Nestle 1904 Greek New Testament (Public Domain / CC0)
+  4. resources/wlc/                  Westminster Leningrad Codex Hebrew OT (Public Domain / CC0)
+  5. resources/tsk/                  Treasury of Scripture Knowledge cross-refs (CC BY / PD)
+  6. resources/berean-interlinear/   Berean Hebrew/Greek reverse interlinear + BSB freq tables (PD)
+  7. resources/stepbible-lexicon/    STEPBible TBESG + TBESH concise lexicons (CC BY 4.0)
+  8. resources/jfb/                  Jamieson-Fausset-Brown Commentary (Public Domain)
 
 Pure Python stdlib; zero external dependencies.
 """
@@ -1003,13 +1005,168 @@ def build_jfb(download: bool) -> None:
     print(f"[jfb] {len(entries):,} verse commentary entries")
 
 
+def build_original_bibles(download: bool) -> None:
+    """Build standalone readable & Strong's-linkable GNT (Greek NT) and WLC (Hebrew OT) Bible packs
+    in canonical manuscript word order (`Greek Sort` / `Heb Sort`) from bsb_tables.tsv.
+    """
+    tsv_path = ensure_file("bsb_tables.tsv", download=download)
+    usfm_zip = ensure_file("bsb_usfm.zip", download=download)
+    usfm_fmt = _extract_bsb_usfm_formatting(usfm_zip)
+
+    ot_words: Dict[int, List[Tuple[int, int, str]]] = defaultdict(list)
+    nt_words: Dict[int, List[Tuple[int, int, str]]] = defaultdict(list)
+    verse_meta: Dict[int, Tuple[int, int, int, str]] = {}
+
+    cur_vid: Optional[int] = None
+    cur_book: Optional[int] = None
+    seq = 0
+
+    with tsv_path.open("r", encoding="utf-8-sig", errors="replace") as fh:
+        fh.readline()
+        for raw_line in fh:
+            cols = raw_line.rstrip("\r\n").split("\t")
+            if len(cols) < 13:
+                continue
+            vref = cols[12].strip()
+            if vref:
+                try:
+                    parsed = parse_ref(vref)
+                    if parsed.start_verse is not None:
+                        cur_vid = encode_verse_id(
+                            parsed.book_id, parsed.start_chapter, parsed.start_verse
+                        )
+                        cur_book = parsed.book_id
+                        b = BOOKS_BY_ID[parsed.book_id]
+                        verse_meta[cur_vid] = (
+                            parsed.book_id,
+                            parsed.start_chapter,
+                            parsed.start_verse,
+                            f"{b.name} {parsed.start_chapter}:{parsed.start_verse}",
+                        )
+                except RefParseError:
+                    pass
+            if cur_vid is None or cur_book is None:
+                continue
+
+            orig = cols[5].strip()
+            if not orig:
+                continue
+            seq += 1
+            if cur_book <= 39:
+                try:
+                    sort_key = int(cols[0].strip())
+                except ValueError:
+                    sort_key = seq
+                ot_words[cur_vid].append((sort_key, seq, orig))
+            else:
+                try:
+                    sort_key = int(cols[1].strip())
+                except ValueError:
+                    sort_key = seq
+                nt_words[cur_vid].append((sort_key, seq, orig))
+
+    digest = build_bsb.sha256_file(tsv_path)
+
+    # 1. Westminster Leningrad Codex (Hebrew & Aramaic OT, RTL)
+    wlc_records: List[build_bsb.VerseRecord] = []
+    for vid in sorted(ot_words.keys()):
+        book_id, ch, vs, ref_lbl = verse_meta[vid]
+        words_sorted = [w for _, _, w in sorted(ot_words[vid], key=lambda t: (t[0], t[1]))]
+        para_start, poetry_level, _ = usfm_fmt.get(vid, (1 if vs == 1 else 0, 0, None))
+        wlc_records.append(
+            build_bsb.VerseRecord(
+                verse_id=vid,
+                book_id=book_id,
+                chapter=ch,
+                verse=vs,
+                ref_label=ref_lbl,
+                heading=None,
+                text=" ".join(words_sorted),
+                para_start=para_start,
+                poetry_level=poetry_level,
+                footnotes=None,
+            )
+        )
+    wlc_meta = {
+        "schema_version": 1,
+        "id": "wlc",
+        "kind": "bible",
+        "name": "Hebrew Old Testament (WLC)",
+        "short_name": "WLC",
+        "language": "he",
+        "direction": "rtl",
+        "version": "4.20",
+        "license": "Public Domain / CC0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "attribution": "Westminster Leningrad Codex (WLC) pointed Hebrew & Aramaic Old Testament compiled via Berean Bible Tables (CC0 / Public Domain).",
+        "source_url": SOURCES["bsb_tables.tsv"],
+    }
+    wlc_stats = build_bsb.build_bible_pack(
+        wlc_records,
+        RESOURCES_DIR / "wlc",
+        metadata=wlc_meta,
+        source_sha256=digest,
+        require_complete=False,
+    )
+    print(f"[wlc] {wlc_stats['books']} books, {wlc_stats['chapters']} chapters, {wlc_stats['verses']} verses (RTL Hebrew OT)")
+
+    # 2. Nestle 1904 Greek New Testament (LTR)
+    gnt_records: List[build_bsb.VerseRecord] = []
+    for vid in sorted(nt_words.keys()):
+        book_id, ch, vs, ref_lbl = verse_meta[vid]
+        words_sorted = [w for _, _, w in sorted(nt_words[vid], key=lambda t: (t[0], t[1]))]
+        para_start, poetry_level, _ = usfm_fmt.get(vid, (1 if vs == 1 else 0, 0, None))
+        gnt_records.append(
+            build_bsb.VerseRecord(
+                verse_id=vid,
+                book_id=book_id,
+                chapter=ch,
+                verse=vs,
+                ref_label=ref_lbl,
+                heading=None,
+                text=" ".join(words_sorted),
+                para_start=para_start,
+                poetry_level=poetry_level,
+                footnotes=None,
+            )
+        )
+    gnt_meta = {
+        "schema_version": 1,
+        "id": "gnt",
+        "kind": "bible",
+        "name": "Greek New Testament (Nestle 1904)",
+        "short_name": "GNT",
+        "language": "grc",
+        "direction": "ltr",
+        "version": "1904",
+        "license": "Public Domain / CC0",
+        "license_url": "https://creativecommons.org/publicdomain/zero/1.0/",
+        "attribution": "Nestle 1904 Greek New Testament compiled via Berean Bible Tables (CC0 / Public Domain).",
+        "source_url": SOURCES["bsb_tables.tsv"],
+    }
+    gnt_stats = build_bsb.build_bible_pack(
+        gnt_records,
+        RESOURCES_DIR / "gnt",
+        metadata=gnt_meta,
+        source_sha256=digest,
+        require_complete=False,
+    )
+    print(f"[gnt] {gnt_stats['books']} books, {gnt_stats['chapters']} chapters, {gnt_stats['verses']} verses (Greek NT)")
+
+
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Build all 6 offline Graphe starter packs.")
+    parser = argparse.ArgumentParser(description="Build all 8 offline Graphe starter packs.")
     parser.add_argument("--download", action="store_true", help="Download missing upstream files into pack-builder/.cache/")
+    parser.add_argument("--only", choices=["all", "orig"], default="all", help="Build all packs or only original-language packs (wlc, gnt)")
     args = parser.parse_args()
+
+    if args.only == "orig":
+        build_original_bibles(args.download)
+        return 0
 
     build_bsb_with_headings(args.download)
     build_kjv(args.download)
+    build_original_bibles(args.download)
     build_tsk(args.download)
     build_interlinear(args.download)
     build_lexicon(args.download)

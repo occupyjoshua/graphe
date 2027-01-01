@@ -1,0 +1,17 @@
+schema_version = 1
+id = "gnt"
+kind = "bible"
+name = "Greek New Testament (Nestle 1904)"
+short_name = "GNT"
+language = "grc"
+direction = "ltr"
+version = "1904"
+license = "Public Domain / CC0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+attribution = "Nestle 1904 Greek New Testament compiled via Berean Bible Tables (CC0 / Public Domain)."
+source_url = "https://bereanbible.com/bsb_tables.tsv"
+source_sha256 = "aa2a9a0f004d015738cd1839c7c56c3be2549e0d4f4537090c2017268c223c60"
+built_at = "2027-01-01T19:28:27Z"
+book_count = 27
+chapter_count = 260
+verse_count = 7941

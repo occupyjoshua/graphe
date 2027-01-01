@@ -2,7 +2,7 @@
 
 Offline Bible study desktop app written in **Blood** (`anomalyco/blood` `v0.0.26`), using pure-Blood SQLite/FTS5 (`pkg/bsqlite`) and GPU text rendering (`pkg/ui` over Direct3D 12/DirectWrite on Windows, Vulkan/HarfBuzz/FreeType on Linux, Metal/CoreText on macOS).
 
-Reads local Bible, interlinear, lexicon, cross-reference, and commentary packs from disk, and stores notes, highlights, and bookmarks in `notes.db`. No accounts or runtime network calls.
+Reads local Bible (BSB, KJV, Nestle 1904 Greek NT, Westminster Leningrad Codex Hebrew OT), interlinear, lexicon, cross-reference, and commentary packs from disk, and stores notes, highlights, bookmarks, and saved workspaces in `notes.db`. Right-click any English, Greek, or Hebrew word/verse for word study, highlights, notes, or copying. No accounts or runtime network calls.
 
 ## Download & Run (Prebuilt Portable Bundles)
 
@@ -21,7 +21,7 @@ Portable bundles include a `graphe.portable` marker file so `user/notes.db` stay
 Requires Python 3.10+ (stdlib only, no pip dependencies).
 
 ```sh
-# Download open-licensed datasets (BSB, KJV, Berean Interlinear, STEPBible Lexicons, TSK, JFB)
+# Download open-licensed datasets (BSB, KJV, Nestle 1904 Greek NT, WLC Hebrew OT, Berean Interlinear, STEPBible Lexicons, TSK, JFB)
 # and compile resources/<pack-id>/{manifest.toml,pack.db}
 python3 pack-builder/build_starter_packs.py --download
 
@@ -31,6 +31,8 @@ python3 pack-builder/build_commentaries.py --download
 # Verify Bible packs + run offline pack-builder tests
 python3 pack-builder/verify_pack.py --require-complete resources/bsb
 python3 pack-builder/verify_pack.py --require-complete resources/kjv
+python3 pack-builder/verify_pack.py resources/gnt
+python3 pack-builder/verify_pack.py resources/wlc
 python3 -m unittest discover -s pack-builder/tests -v
 ```
 
@@ -76,4 +78,4 @@ python3 packaging/package_release.py --target commentaries --version v0.1.0
 ## Licensing
 
 - **Source code (`core/`, `app-gui/`, `pack-builder/`):** Licensed under **MITNC-1.0** (`LICENSE`), a **source-available** license (MIT with an exclusion for Anthropic / Claude). It is not an OSI-approved open-source license.
-- **Resource packs (`resources/`):** Each drop-in pack preserves its upstream open license in `manifest.toml` (Public Domain / CC0 for BSB, KJV, Berean Interlinear, and JFB; CC BY 4.0 for STEPBible Lexicons and OpenBible/TSK).
+- **Resource packs (`resources/`):** Each drop-in pack preserves its upstream open license in `manifest.toml` (Public Domain / CC0 for BSB, KJV, GNT, WLC, Berean Interlinear, and JFB; CC BY 4.0 for STEPBible Lexicons and OpenBible/TSK).

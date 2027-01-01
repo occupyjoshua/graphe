@@ -1104,17 +1104,24 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, pane_slot: u8, mut v: ui.Vi
         clip_children: true,
     })
     let tab_bar_st = v.style(ui.Style {
-        pad: ui.Insets.xy(8.0, 0.0),
+        pad: ui.Insets.xy(4.0, 0.0),
     })
 
-    let lang_tab_lbl = if s.book_id <= 39u32 { "Hebrew" } else { "Greek" }
+    let is_wb = s.layout is .Workbench
+    let lang_tab_lbl = if s.book_id <= 39u32 {
+        if is_wb { "Heb" } else { "Hebrew" }
+    } else {
+        if is_wb { "Grk" } else { "Greek" }
+    }
+    let par_tab_lbl = if is_wb { "Par" } else { "Parallel" }
+    let srch_tab_lbl = if is_wb { "Find" } else { "Search" }
 
     v.stack("inspector_sheet", ui.Box { w: .Fill, h: .Fill, style: sheet_st }) { mut v =>
         draw_manuscript_border(mut v, "insp_frame", p, s.theme)
         v.col("insp_inner", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(20.0) }) { mut v =>
             // Single 40px hairline tab strip (only shows user-enabled capabilities)
             v.row("insp_tabs", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, justify: .SpaceBetween, align: .Center, style: tab_bar_st }) { mut v =>
-                v.row("tab_strip", ui.Box { w: .Hug, h: .Fill, gap: 5.0, align: .Center }) { mut v =>
+                v.row("tab_strip", ui.Box { w: .Hug, h: .Fill, gap: if is_wb { 4.0 } else { 6.0 }, align: .Center }) { mut v =>
                     if graphe_core.csv_has_token(s.enabled_tabs, "greek") {
                         draw_inspector_tab(mut v, "tab_greek", lang_tab_lbl, .Greek, s.inspector_tab, p)
                     }
@@ -1122,7 +1129,7 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, pane_slot: u8, mut v: ui.Vi
                         draw_inspector_tab(mut v, "tab_xrefs", "Refs", .CrossRefs, s.inspector_tab, p)
                     }
                     if graphe_core.csv_has_token(s.enabled_tabs, "parallel") {
-                        draw_inspector_tab(mut v, "tab_parallel", "Parallel", .Parallel, s.inspector_tab, p)
+                        draw_inspector_tab(mut v, "tab_parallel", par_tab_lbl, .Parallel, s.inspector_tab, p)
                     }
                     if graphe_core.csv_has_token(s.enabled_tabs, "comm") {
                         draw_inspector_tab(mut v, "tab_comm", "Comm", .Commentary, s.inspector_tab, p)
@@ -1131,7 +1138,7 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, pane_slot: u8, mut v: ui.Vi
                         draw_inspector_tab(mut v, "tab_notes", "Notes", .Notes, s.inspector_tab, p)
                     }
                     if graphe_core.csv_has_token(s.enabled_tabs, "search") {
-                        draw_inspector_tab(mut v, "tab_search", "Search", .Search, s.inspector_tab, p)
+                        draw_inspector_tab(mut v, "tab_search", srch_tab_lbl, .Search, s.inspector_tab, p)
                     }
                 }
                 draw_pane_link_and_close(s, p, pane_slot, "insp", mut v)

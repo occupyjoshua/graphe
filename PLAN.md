@@ -67,32 +67,8 @@ graphe/
   user/                # local user notes/highlights/layouts
 ```
 
-## 6. Tuesday Workshop Stream Roadmap (Desktop — `omarchy-desktop`)
+## 6. Post-v0.1 Roadmap
 
-- **Pre-Stream (off-stream):** Install Blood toolchain + verify `pkg/ui`, Greek/Hebrew glyph rendering, and `pkg/bsqlite` FTS5 on both `omarchy` (laptop) and `omarchy-desktop` (stream machine).
-- **Stream 1 — Vertical Slice #1:** Scaffold `graphe`, build passage parser (with Blood `verify` property tests), ingest BSB into the first resource pack, and render a readable, FTS5-searchable chapter in `pkg/ui`.
-- **Stream 2 — Linked Multi-Pane Study:** Add multi-pack `Library` mounting, build KJV + TSK + commentary packs, and wire verse-synced split panes ("Link Set A").
-- **Stream 3 — Click-a-Word Reverse Interlinear:** Ingest Berean/STEPBible word alignment + lexicons, add clickable word tokens in `pkg/ui`, and build the Greek/Hebrew word-study inspector + lemma occurrence search.
-- **Stream 4 — Polish & v0.1 Public Launch:** UI polish, pack license/attribution viewer, honest Blood stress-test verdict (ownership, `needs`, `verify`, `bsqlite`, `pkg/ui`), cut offline starter pack release, push public GitHub repo.
-
-### Backlog / Fun Extras
-- **Easter Egg Theme — *"Written in Blood"* mode:** Hidden/toggleable meme theme that literally looks written in blood (aged parchment or dark obsidian background + deep crimson ink/accents + gothic/calligraphic vibe) as a nod to the tagline.
-
-## 7. Pre-Stream Blood Smoke Test Results (Dec 28, 2026)
-
-### Laptop (`omarchy` — Verified Complete)
-- **Toolchain:** `blood 0.0.26 (#9278c48e, store vintage #33f2e756)` installed at `~/.blood/toolchains/v0.0.26`, symlinked to `~/.local/bin/blood`.
-- **Native UI Renderer (`wgpu-native v29.0.1.1`):** Installed `include/webgpu/{webgpu.h,wgpu.h}` to `/usr/local/include/webgpu/` and `libwgpu_native.so` to `/usr/local/lib/` + `ldconfig`. `pkg/ui` links `/usr/local/lib/libwgpu_native.so` natively with **zero `BLOOD_CC` wrapper** and compiler caches enabled.
-- **`blood check` & `blood test`:** Passed (`ok: check`, `2 passed, 0 failed`).
-- **`pkg/bsqlite` + FTS5:** Passed simultaneous dual-handle pack DBs (`pack_bible.db` + `pack_lex.db`) and Unicode FTS5 `MATCH` queries: `bsqlite dual-handle OK | FTS5 hits: en=1, grc=1, he=1 | G3056=word, speech, divine reason`.
-- **Live `pkg/ui` Wayland/Vulkan Window + Glyphs:** Opened cleanly on Hyprland (`621x750`); screenshot verified in `smoke-laptop.png`. English, polytonic Greek (breathings, circumflexes, iota subscripts), and pointed RTL Hebrew (`direction: .RightToLeft`, all niqqud/dagesh/shin-dot marks) all rendered cleanly via HarfBuzz + FreeType.
-
-### Desktop (`omarchy-desktop` — Stream Machine)
-- **Toolchain & Core Engine (Verified):** `blood 0.0.26` installed and symlinked to `~/.local/bin/blood`; `blood check`, `blood test` (`2 passed`), `blood build`, and dual-handle `bsqlite` + Unicode FTS5 (`en=1, grc=1, he=1`) all passed.
-- **Native UI Renderer (`wgpu-native v29.0.1.1` — Verified):** Installed `include/webgpu/{webgpu.h,wgpu.h}` to `/usr/local/include/webgpu/` and `libwgpu_native.so` to `/usr/local/lib/` + `ldconfig`. `blood build blood_smoke.main -o /tmp/blood-smoke/smoke-bin` succeeded and `ldd` confirmed `libwgpu_native.so => /usr/local/lib/libwgpu_native.so`.
-- **Live `pkg/ui` Wayland/Vulkan Window (Launch Verified; Visual Screenshot Pending Unlock):** `/tmp/blood-smoke/smoke-bin` launched cleanly on Hyprland (printed `bsqlite dual-handle OK | FTS5 hits: en=1, grc=1, he=1 | G3056=word, speech, divine reason` and mapped `"Graphe Smoke Test"`, `1896x1032` on workspace 1). `grim` visual glyph capture (`smoke-desktop.png`) is blocked while `omarchy-desktop` is on the lockscreen; re-run capture once unlocked.
-
-### Gotchas Caught Off-Stream (Saved Stream 1)
-1. **Linux `pkg/ui` requires `wgpu-native v29` in `/usr/local`:** Without `webgpu/webgpu.h` + `wgpu.h` + `libwgpu_native.so`, builds succeed for headless tests only and `ui.app.run` exits `2` at runtime. Installing into `/usr/local/{include/webgpu,lib}` matches `pkg/ui/package.blood` directly—no wrapper needed (note: `$HOME/.local/...` headers are rejected by Blood's external-package FFI path check).
-2. **Clang `23.1.5` warning on Arch/Omarchy:** Blood warns `Clang 23.1.5 has a known loop-vectorization miscompile at -O2/-O3; upgrade to Clang 23.1.8+ or set BLOOD_CC to another Clang 16+ driver`. Fine for dev builds during Streams 1–3; upgrade Clang before cutting `--release` v0.1 binaries.
-3. **Blood `v0.0.26` syntax notes:** `ui.Direction.RightToLeft` (not `.Rtl`); `test "..."` blocks take no `needs`/`fails` clause (use `provide { std.sys.Host } { ... }` and `?` directly inside); `bsqlite.Database` is a `linear struct` (pair `open_rw` with `defer db.close()`).
+- **Terminal Frontend (`app-tui/`):** Shared `core/` engine rendered with `pkg/tui`.
+- **Additional Importers:** USFM, Markdown/Obsidian, EPUB, and CrossWire SWORD module converters into the standard `resources/<pack-id>/` format.
+- **Additional Open-Licensed Packs:** WEB, ASV, Easton's/ISBE dictionaries, and open translation/textual notes.

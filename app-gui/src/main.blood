@@ -39,6 +39,7 @@ pub enum ActiveOverlay {
     LinkPopover
     WorkspacePopover
     PrefsModal
+    ContextMenu
 }
 
 pub enum Msg {
@@ -83,6 +84,14 @@ pub enum Msg {
     ToggleCopyIncludeTrans
     ToggleCopyIncludeVnum
     ResetAllPrefs
+    // Right-click Bible text context menu
+    OpenContextMenu { verse_id: i64, strongs: str, word_text: str, x: f32, y: f32 }
+    CtxOpenWordStudy
+    CtxOpenTab(InspectorTab)
+    CtxSetHighlight(str)
+    CtxCopyVerse
+    CtxOpenNote
+    CtxToggleBookmark
     PrevChapter
     NextChapter
     StepVerse(i32)
@@ -307,6 +316,11 @@ pub struct AppState {
     hover_tip_text: str
     hover_tip_x: f32
     hover_tip_y: f32
+    ctx_verse_id: i64 = 0i64
+    ctx_strongs: str = ""
+    ctx_word_text: str = ""
+    ctx_x: f32 = 0.0
+    ctx_y: f32 = 0.0
 }
 
 pub fn parse_pane_role(raw: str) -> PaneRole {
@@ -530,6 +544,32 @@ priv fn find_workspace_by_id(s: AppState, id: str) -> Option<graphe_core.SavedWo
     .None
 }
 
+priv fn sync_orig_testament_packs(mut s: AppState, book_id: u32) {
+    let changed = false
+    if book_id <= 39u32 {
+        if s.primary_pack_id == "gnt" && pack_is_mounted(s, "wlc") {
+            s.primary_pack_id = "wlc"
+            changed = true
+        }
+        if s.secondary_pack_id == "gnt" && pack_is_mounted(s, "wlc") {
+            s.secondary_pack_id = "wlc"
+            changed = true
+        }
+    } else {
+        if s.primary_pack_id == "wlc" && pack_is_mounted(s, "gnt") {
+            s.primary_pack_id = "gnt"
+            changed = true
+        }
+        if s.secondary_pack_id == "wlc" && pack_is_mounted(s, "gnt") {
+            s.secondary_pack_id = "gnt"
+            changed = true
+        }
+    }
+    if changed {
+        sync_pack_paths(mut s)
+    }
+}
+
 priv fn apply_workspace_spec(mut s: AppState, ws: graphe_core.SavedWorkspace) needs { std.sys.Fs } {
     s.active_workspace = ws.id.clone()
     s.pane2_role = parse_pane_role(ws.pane2_role)
@@ -543,6 +583,7 @@ priv fn apply_workspace_spec(mut s: AppState, ws: graphe_core.SavedWorkspace) ne
     if !ws.secondary_pack.is_empty() && pack_is_mounted(s, ws.secondary_pack) {
         s.secondary_pack_id = ws.secondary_pack.clone()
     }
+    sync_orig_testament_packs(mut s, s.book_id)
     s.inspector_tab = parse_inspector_tab(ws.inspector_tab)
     ensure_enabled_inspector_tab(mut s)
     s.link_pane2 = ws.link_pane2
@@ -564,7 +605,7 @@ priv fn apply_workspace_spec(mut s: AppState, ws: graphe_core.SavedWorkspace) ne
         s.active_vid = tv
         s.range_end_vid = tv
     }
-    if has_parallel_pane(s) && s.secondary_verses.is_empty() {
+    if has_parallel_pane(s) {
         reload_secondary_stream(mut s)
     }
     refresh_anchored_study(mut s)
@@ -1133,6 +1174,7 @@ priv fn load_chapter_into(
     anchor_verse: Option<u32>,
     range_end: Option<u32>,
 ) needs { std.sys.Fs } {
+    sync_orig_testament_packs(mut s, book_id)
     if s.db_path.is_empty() {
         s.verses = []
         s.secondary_verses = []
@@ -2040,8 +2082,8 @@ priv fn compute_pane2_avail_w(v: ui.View<Msg>, s: AppState) -> f32 {
         (vw - 20.0 - mid_w) * ((100u32 - s.split_2_pct).to_f32() / 100.0)
     }
     let gutter_w: f32 = if s.show_vnums { 24.0 } else { 0.0 }
-    let avail = col_w - 88.0 - gutter_w - 14.0
-    if avail < 40.0 { 40.0 } else { avail }
+    let avail = col_w - 64.0 - gutter_w - 10.0
+    if avail < 60.0 { 60.0 } else { avail }
 }
 
 priv fn draw_pane_trans_dropdown(s: AppState, is_secondary: bool, p: Palette, mut v: ui.View<Msg>) {
@@ -2118,6 +2160,23 @@ priv fn draw_pane_trans_dropdown(s: AppState, is_secondary: bool, p: Palette, mu
     }
 }
 
+priv fn attach_verse_context_menu(mut v: ui.View<Msg>, verse_id: i64, strongs: str, word_text: str) {
+    let sid = strongs.clone()
+    let wtxt = word_text.clone()
+    v.on_input_masked(ui.InputMask.of(.Down), { move ev =>
+        match ev.kind {
+            .Down { button: .Right, clicks: _ } => .Send(Msg.OpenContextMenu {
+                verse_id,
+                strongs: sid.clone(),
+                word_text: wtxt.clone(),
+                x: ev.rect.x + ev.x,
+                y: ev.rect.y + ev.y,
+            }),
+            _ => .Pass,
+        }
+    })
+}
+
 priv fn render_token_line(
     mut v: ui.View<Msg>,
     key_prefix: str,
@@ -2132,9 +2191,13 @@ priv fn render_token_line(
     word_txt_st: ui.StyleId,
     active_verse: bool,
     active_strongs: str,
+    is_rtl: bool,
 ) {
-    v.row("${key_prefix}_vl_${verse.verse_id}_${line_no}", ui.Box { w: .Fill, h: .Hug, gap: gap_w, align: .Baseline }) { mut v =>
-        for wi in start..end {
+    let row_justify: ui.Justify = if is_rtl { .End } else { .Start }
+    let count = if end > start { end - start } else { 0u64 }
+    v.row("${key_prefix}_vl_${verse.verse_id}_${line_no}", ui.Box { w: .Fill, h: .Hug, gap: gap_w, justify: row_justify, align: .Baseline }) { mut v =>
+        for offset in 0u64..count {
+            let wi = if is_rtl { end - 1u64 - offset } else { start + offset }
             let tk = tokens[wi]
             let is_sel = active_verse && !active_strongs.is_empty() && tk.strongs == active_strongs
             if is_sel {
@@ -2145,12 +2208,18 @@ priv fn render_token_line(
                     v.text("${key_prefix}_wt_${verse.verse_id}_${wi}", tk.text, word_txt_st)
                     v.rect("${key_prefix}_wul_${verse.verse_id}_${wi}", ui.Box { w: .Fill, h: .Fixed { pt: 1.5 }, style: word_ul_st })
                 }
+                if !tk.strongs.is_empty() {
+                    attach_verse_context_menu(mut v, verse.verse_id, tk.strongs, tk.text)
+                }
             } else {
                 v.row("${key_prefix}_wb_${verse.verse_id}_${wi}", ui.Box { w: .Hug, h: .Hug, style: word_box_plain }) { mut v =>
                     if !tk.strongs.is_empty() {
                         v.on_click(Msg.ClickInlineWord { verse_id: verse.verse_id, strongs: tk.strongs.clone() })
                     }
                     v.text("${key_prefix}_wt_${verse.verse_id}_${wi}", tk.text, word_txt_st)
+                }
+                if !tk.strongs.is_empty() {
+                    attach_verse_context_menu(mut v, verse.verse_id, tk.strongs, tk.text)
                 }
             }
         }
@@ -2169,12 +2238,13 @@ priv fn draw_inline_verse_words(
     word_txt_st: ui.StyleId,
     active_verse: bool,
     active_strongs: str,
+    is_rtl: bool,
 ) -> u64 {
     let n = tokens.len()
     if n == 0u64 {
         return 1u64
     }
-    let gap_w: f32 = 2.0
+    let gap_w: f32 = if is_rtl { 4.0 } else { 2.0 }
     let chip_pad_w: f32 = 5.0
 
     let widths = Vec.with_capacity<f32>(n)
@@ -2183,7 +2253,7 @@ priv fn draw_inline_verse_words(
     }
 
     let line_no: u64 = 0u64
-    v.col("${key_prefix}_vw_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 0.0 }) { mut v =>
+    v.col("${key_prefix}_vw_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: if is_rtl { 2.0 } else { 0.0 } }) { mut v =>
         let idx: u64 = 0u64
         while idx < n {
             let start = idx
@@ -2212,6 +2282,7 @@ priv fn draw_inline_verse_words(
                 word_txt_st,
                 active_verse,
                 active_strongs,
+                is_rtl,
             )
             line_no = line_no + 1u64
         }
@@ -2313,7 +2384,8 @@ priv fn draw_floated_verse1(
                         idx = idx + 1u64
                     }
                     let end = idx
-                    if s.layout is .Focus {
+                    let plain_focus = (s.layout is .Focus) && s.pack_id != "gnt"
+                    if plain_focus {
                         let parts: Vec<str> = []
                         for wi in start..end {
                             parts.push(tokens[wi].text.clone())
@@ -2334,6 +2406,7 @@ priv fn draw_floated_verse1(
                             word_txt_st,
                             active_verse,
                             active_strongs,
+                            false,
                         )
                     }
                     line_no = line_no + 1u64
@@ -2353,7 +2426,8 @@ priv fn draw_floated_verse1(
                 idx = idx + 1u64
             }
             let end = idx
-            if s.layout is .Focus {
+            let plain_focus2 = (s.layout is .Focus) && s.pack_id != "gnt"
+            if plain_focus2 {
                 let parts: Vec<str> = []
                 for wi in start..end {
                     parts.push(tokens[wi].text.clone())
@@ -2374,6 +2448,7 @@ priv fn draw_floated_verse1(
                     word_txt_st,
                     active_verse,
                     active_strongs,
+                    false,
                 )
             }
             line_no = line_no + 1u64
@@ -2537,9 +2612,33 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                         font: ui_font(13.0, ui.FACE_REGULAR),
                     })
                     v.col("reader_empty", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, gap: 10.0, pad: ui.Insets.all(28.0) }) { mut v =>
-                        v.text("reader_empty_t", "No Bible packs loaded", emp_title_st)
-                        v.text("reader_empty_b", "Open Pack library to import a pack folder or place starter packs in resources.", emp_body_st)
-                        ghost_btn(mut v, "reader_empty_btn", "Open pack library", p, true, Msg.OpenPackLibrary)
+                        if s.pack_id == "gnt" && s.book_id <= 39u32 {
+                            v.text("reader_empty_t", "Greek New Testament covers Matthew–Revelation", emp_title_st)
+                            v.text("reader_empty_b", "${chapter_crumb(s.book_id, s.chapter)} is in the Old Testament.", emp_body_st)
+                            v.row("reader_emp_acts", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v =>
+                                if pack_is_mounted(s, "wlc") {
+                                    ghost_btn(mut v, "emp_sw_wlc", "Switch to WLC (Hebrew OT)", p, true, Msg.SetPrimaryPack("wlc"))
+                                }
+                                if pack_is_mounted(s, "bsb") {
+                                    ghost_btn(mut v, "emp_sw_bsb", "Switch to BSB", p, false, Msg.SetPrimaryPack("bsb"))
+                                }
+                            }
+                        } else if s.pack_id == "wlc" && s.book_id >= 40u32 {
+                            v.text("reader_empty_t", "Hebrew Old Testament (WLC) covers Genesis–Malachi", emp_title_st)
+                            v.text("reader_empty_b", "${chapter_crumb(s.book_id, s.chapter)} is in the New Testament.", emp_body_st)
+                            v.row("reader_emp_acts", ui.Box { w: .Hug, h: .Hug, gap: 8.0 }) { mut v =>
+                                if pack_is_mounted(s, "gnt") {
+                                    ghost_btn(mut v, "emp_sw_gnt", "Switch to GNT (Greek NT)", p, true, Msg.SetPrimaryPack("gnt"))
+                                }
+                                if pack_is_mounted(s, "bsb") {
+                                    ghost_btn(mut v, "emp_sw_bsb", "Switch to BSB", p, false, Msg.SetPrimaryPack("bsb"))
+                                }
+                            }
+                        } else {
+                            v.text("reader_empty_t", "No Bible packs loaded", emp_title_st)
+                            v.text("reader_empty_b", "Open Pack library to import a pack folder or place starter packs in resources.", emp_body_st)
+                            ghost_btn(mut v, "reader_empty_btn", "Open pack library", p, true, Msg.OpenPackLibrary)
+                        }
                     }
                 } else {
                 // Clip scrolling prose strictly inside the manuscript frame;
@@ -2666,7 +2765,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                                 v.rect("vbar_sp_${verse.verse_id}", ui.Box { w: .Fixed { pt: 2.0 }, h: .Fixed { pt: 1.0 } })
                                             }
                                         }
-                                        if verse.verse == 1u32 && s.show_dropcaps {
+                                        if verse.verse == 1u32 && s.show_dropcaps && !s.primary_is_rtl {
                                             if verse.text.is_empty() {
                                                 v.row("v1_emp_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 14.0, align: .Start }) { mut v =>
                                                     if s.theme is .Blood {
@@ -2727,7 +2826,8 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                                 v.text_box("vt_${verse.verse_id}", "[Omitted in critical text]", ui.Sizing.Fill, ui.Sizing.Hug, omitted_st)
                                             } else {
                                                 let avail_w = compute_prose_avail_w(v, s, false, poetry_indent)
-                                                let use_inline = s.inline_word_clicks && !(s.layout is .Focus) && !s.zen_mode && (near_vis || anchored)
+                                                let is_orig_pack = s.primary_is_rtl || s.pack_id == "gnt" || s.pack_id == "wlc"
+                                                let use_inline = s.inline_word_clicks && (is_orig_pack || (!(s.layout is .Focus) && !s.zen_mode)) && (near_vis || anchored)
                                                 if use_inline {
                                                     match s.chapter_tokens.lookup(verse.verse_id) {
                                                         .Some(toks) if !toks.is_empty() => {
@@ -2743,6 +2843,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                                                 prose_st,
                                                                 anchored,
                                                                 s.active_strongs,
+                                                                s.primary_is_rtl,
                                                             )
                                                         },
                                                         _ => v.text_box("vt_${verse.verse_id}", verse.text, ui.Sizing.Fill, ui.Sizing.Hug, prose_st),
@@ -2765,6 +2866,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                         }
                                     }
                                 }
+                                attach_verse_context_menu(mut v, verse.verse_id, "", "")
                             }
 
                             // Wide-window Focus-mode outer marginalia (>= 1320pt)
@@ -2937,8 +3039,20 @@ priv fn draw_parallel_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
 
             v.stack("kjv_body_stack", ui.Box { w: .Fill, h: .Fill }) { mut v =>
                 if s.secondary_verses.is_empty() {
-                    v.col("kjv_empty_wrap", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(18.0) }) { mut v =>
-                        v.text_box("kjv_empty", "No second Bible mounted. Open Pack library (Ctrl+L) to add one.", ui.Sizing.Fill, ui.Sizing.Hug, kjv_st)
+                    v.col("kjv_empty_wrap", ui.Box { w: .Fill, h: .Fill, gap: 10.0, pad: ui.Insets.all(18.0) }) { mut v =>
+                        if s.secondary_pack_id == "gnt" && s.book_id <= 39u32 {
+                            v.text_box("kjv_empty", "Greek New Testament covers Matthew–Revelation.", ui.Sizing.Fill, ui.Sizing.Hug, kjv_st)
+                            if pack_is_mounted(s, "wlc") {
+                                ghost_btn(mut v, "p2_sw_wlc", "Switch Pane 2 to WLC (Hebrew OT)", p, true, Msg.SetSecondaryPack("wlc"))
+                            }
+                        } else if s.secondary_pack_id == "wlc" && s.book_id >= 40u32 {
+                            v.text_box("kjv_empty", "Hebrew Old Testament (WLC) covers Genesis–Malachi.", ui.Sizing.Fill, ui.Sizing.Hug, kjv_st)
+                            if pack_is_mounted(s, "gnt") {
+                                ghost_btn(mut v, "p2_sw_gnt", "Switch Pane 2 to GNT (Greek NT)", p, true, Msg.SetSecondaryPack("gnt"))
+                            }
+                        } else {
+                            v.text_box("kjv_empty", "No second Bible mounted. Open Pack library (Ctrl+L) to add one.", ui.Sizing.Fill, ui.Sizing.Hug, kjv_st)
+                        }
                     }
                 } else {
                     let p2_avail_w = compute_pane2_avail_w(v, s)
@@ -2952,7 +3066,7 @@ priv fn draw_parallel_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                         sticky: .None,
                         count: par_count,
                     }
-                    v.list("kjv_list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 16.0, top: 18.0, right: 16.0, bottom: 48.0 } }, par_at) { mut v =>
+                    v.list("kjv_list", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left: 10.0, top: 14.0, right: 10.0, bottom: 48.0 } }, par_at) { mut v =>
                         let ki: u64 = 0u64
                         for kv in s.secondary_verses {
                             let synced = is_verse_anchored(s, kv.verse_id)
@@ -2980,7 +3094,7 @@ priv fn draw_parallel_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                             }
                                         }
                                     }
-                                    let use_inline = near_p2 || synced
+                                    let use_inline = s.inline_word_clicks && (near_p2 || synced)
                                     if use_inline {
                                         match s.secondary_tokens.lookup(kv.verse_id) {
                                             .Some(toks) if !toks.is_empty() => {
@@ -2996,6 +3110,7 @@ priv fn draw_parallel_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                                     if synced { kjv_sync_st } else { kjv_st },
                                                     synced,
                                                     s.active_strongs,
+                                                    s.secondary_is_rtl,
                                                 )
                                             },
                                             _ => v.text_box("kvt_${kv.verse_id}", kv.text, ui.Sizing.Fill, ui.Sizing.Hug, if synced { kjv_sync_st } else { kjv_st }),
@@ -3004,6 +3119,7 @@ priv fn draw_parallel_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                         v.text_box("kvt_${kv.verse_id}", kv.text, ui.Sizing.Fill, ui.Sizing.Hug, if synced { kjv_sync_st } else { kjv_st })
                                     }
                                 }
+                                attach_verse_context_menu(mut v, kv.verse_id, "", "")
                             }
                             ki = ki + 1u64
                         }
@@ -3302,6 +3418,7 @@ priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
             .LinkPopover => draw_link_popover(s, p, mut v),
             .WorkspacePopover => draw_workspace_popover(s, p, mut v),
             .PrefsModal => draw_prefs_modal(s, p, mut v),
+            .ContextMenu => draw_context_menu(s, p, mut v),
         }
 
         // Hover tooltip layer (click-through, top-most)
@@ -3782,6 +3899,123 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             s.link_inspector_scroll = d.link_inspector_scroll
             s.toast = "Preferences reset to defaults"
             persist_workspace(mut s)
+        },
+        .OpenContextMenu { verse_id, strongs, word_text, x, y } => {
+            s.pane1_menu_open = false
+            s.pane2_menu_open = false
+            s.hover_tip_text = ""
+            let dec = graphe_core.decode_verse_id(verse_id)
+            let changed = s.active_vid != verse_id
+            s.book_id = dec.book_id
+            s.chapter = dec.chapter
+            s.picker_book_id = dec.book_id
+            s.picker_chapter_sel = dec.chapter
+            s.active_verse = .Some(dec.verse)
+            s.range_end_verse = .Some(dec.verse)
+            s.active_vid = verse_id
+            s.range_end_vid = verse_id
+            s.ctx_verse_id = verse_id
+            s.ctx_strongs = move strongs
+            s.ctx_word_text = move word_text
+            s.ctx_x = x
+            s.ctx_y = y
+            s.overlay = .ContextMenu
+            if changed && s.link_inspector {
+                refresh_anchored_study(mut s)
+            }
+        },
+        .CtxOpenWordStudy => {
+            let sid = s.ctx_strongs.clone()
+            s.overlay = .None
+            s.zen_mode = false
+            ensure_study_pane_open(mut s, .Greek)
+            if !sid.is_empty() {
+                s.word_occ_limit = 16i64
+                s.word_study_usage_mode = false
+                refresh_word_study(mut s, sid, "", 0u32)
+            } else {
+                refresh_anchored_study(mut s)
+            }
+            persist_workspace(mut s)
+        },
+        .CtxOpenTab(tab) => {
+            s.overlay = .None
+            s.zen_mode = false
+            ensure_study_pane_open(mut s, tab)
+            refresh_anchored_study(mut s)
+            persist_workspace(mut s)
+        },
+        .CtxSetHighlight(color) => {
+            let vid = if s.ctx_verse_id > 0i64 { s.ctx_verse_id } else { gutter_target_id(s) }
+            let vref = format_vid_ref(vid)
+            s.overlay = .None
+            try {
+                graphe_core.set_verse_highlight(s.user_db_path, s.pack_id, vid, color)?
+                if color.is_empty() {
+                    let _ = s.highlights.remove(vid)
+                } else {
+                    s.highlights.insert(vid, color.clone())
+                }
+                refresh_saved_hub(mut s)
+                let hlbl = highlight_label(s, color)
+                s.toast = if color.is_empty() { "Highlight cleared · ${vref}" } else { "Highlighted ${vref} (${hlbl})" }
+            } catch {
+                e => s.toast = "Highlight error: ${e}",
+            }
+        },
+        .CtxCopyVerse => {
+            let vid = if s.ctx_verse_id > 0i64 { s.ctx_verse_id } else { gutter_target_id(s) }
+            let dec = graphe_core.decode_verse_id(vid)
+            let vref = format_vid_ref(vid)
+            let txt = verse_text_by_id(s, vid)
+            s.overlay = .None
+            if !txt.is_empty() {
+                s.pending_clipboard = graphe_core.format_copied_verse(graphe_core.CopyVerseSpec {
+                    ref_label: vref.clone(),
+                    pack_short: s.pack_short.clone(),
+                    verse_num: dec.verse,
+                    text: move txt,
+                    ref_pos: s.copy_ref_pos,
+                    include_trans: s.copy_include_trans,
+                    include_vnum: s.copy_include_vnum,
+                })
+                s.toast = "Copied ${vref}"
+            }
+        },
+        .CtxOpenNote => {
+            let vid = if s.ctx_verse_id > 0i64 { s.ctx_verse_id } else { gutter_target_id(s) }
+            let dec = graphe_core.decode_verse_id(vid)
+            s.overlay = .None
+            s.zen_mode = false
+            ensure_study_pane_open(mut s, .Notes)
+            s.notes_sub_tab = .Editor
+            s.book_id = dec.book_id
+            s.chapter = dec.chapter
+            s.active_verse = .Some(dec.verse)
+            s.range_end_verse = .Some(dec.verse)
+            s.active_vid = vid
+            s.range_end_vid = vid
+            refresh_anchored_study(mut s)
+            s.note_body_focused = true
+            persist_workspace(mut s)
+            cmds.focus(ui.key("root").child("stage").child("workspace").child("inspector_sheet").child("insp_inner").child("insp_scroll").child("insp_body").child("note_form").child("note_body_editor"))
+        },
+        .CtxToggleBookmark => {
+            let vid = if s.ctx_verse_id > 0i64 { s.ctx_verse_id } else { gutter_target_id(s) }
+            let vref = format_vid_ref(vid)
+            s.overlay = .None
+            try {
+                let added = graphe_core.toggle_verse_bookmark(s.user_db_path, vid, vref)?
+                if added {
+                    s.chapter_bookmarks.insert(vid, true)
+                } else {
+                    let _ = s.chapter_bookmarks.remove(vid)
+                }
+                refresh_saved_hub(mut s)
+                s.toast = if added { "Bookmarked ${vref}" } else { "Bookmark removed · ${vref}" }
+            } catch {
+                e => s.toast = "Bookmark error: ${e}",
+            }
         },
         .PrevChapter => step_chapter(mut s, -1i32),
         .NextChapter => step_chapter(mut s, 1i32),
@@ -4527,11 +4761,24 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             persist_workspace(mut s)
         },
         .SetPrimaryPack(pid) => {
+            let target_book = s.book_id
+            let target_ch = s.chapter
+            let target_av = s.active_verse
+            let target_re = s.range_end_verse
+            if pid == "wlc" && target_book >= 40u32 {
+                target_book = 1u32
+                target_ch = 1u32
+                target_av = .Some(1u32)
+                target_re = .Some(1u32)
+            } else if pid == "gnt" && target_book <= 39u32 {
+                target_book = 43u32
+                target_ch = 1u32
+                target_av = .Some(1u32)
+                target_re = .Some(1u32)
+            }
             s.primary_pack_id = move pid
             sync_pack_paths(mut s)
-            let av = s.active_verse
-            let re = s.range_end_verse
-            load_chapter_into(mut s, s.book_id, s.chapter, av, re)
+            load_chapter_into(mut s, target_book, target_ch, target_av, target_re)
             s.overlay = .None
             s.pane1_menu_open = false
             s.pane2_menu_open = false
@@ -4539,9 +4786,15 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             persist_workspace(mut s)
         },
         .SetSecondaryPack(pid) => {
+            let need_jump = (pid == "wlc" && s.book_id >= 40u32) || (pid == "gnt" && s.book_id <= 39u32)
             s.secondary_pack_id = move pid
             sync_pack_paths(mut s)
-            reload_secondary_stream(mut s)
+            if need_jump {
+                let nb = if s.secondary_pack_id == "wlc" { 1u32 } else { 43u32 }
+                load_chapter_into(mut s, nb, 1u32, .Some(1u32), .Some(1u32))
+            } else {
+                reload_secondary_stream(mut s)
+            }
             s.overlay = .None
             s.pane1_menu_open = false
             s.pane2_menu_open = false
@@ -5012,6 +5265,14 @@ pub fn main() -> u8 {
                 i = i + 1u64
             } else if args[i] == "--aa" {
                 state.overlay = .AaPopover
+                i = i + 1u64
+            } else if args[i] == "--context-menu" {
+                state.ctx_verse_id = graphe_core.encode_verse_id(state.book_id, state.chapter, state.active_verse ?? 1u32)
+                state.ctx_strongs = "G3056"
+                state.ctx_word_text = "Word"
+                state.ctx_x = 340.0
+                state.ctx_y = 210.0
+                state.overlay = .ContextMenu
                 i = i + 1u64
             } else {
                 i = i + 1u64
@@ -5711,5 +5972,35 @@ test "audit UI regressions: modal click bubbling, slash in import, note editor k
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
         on(mut s, Msg.Escape, mut c_ws)
         assert !s.zen_mode
+
+        // 18. Right-click context menu on Bible text (word + verse actions)
+        let ctx_vid = graphe_core.encode_verse_id(43u32, 1u32, 1u32)
+        on(mut s, Msg.OpenContextMenu { verse_id: ctx_vid, strongs: "G3056", word_text: "Word", x: 320.0, y: 220.0 }, mut c_ws)
+        assert s.overlay is .ContextMenu
+        assert s.ctx_verse_id == ctx_vid
+        assert s.ctx_strongs == "G3056"
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        on(mut s, Msg.CtxSetHighlight("sage"), mut c_ws)
+        assert s.overlay is .None
+        assert (s.highlights.lookup(ctx_vid) ?? "") == "sage"
+        on(mut s, Msg.OpenContextMenu { verse_id: ctx_vid, strongs: "G3056", word_text: "Word", x: 320.0, y: 220.0 }, mut c_ws)
+        on(mut s, Msg.CtxOpenWordStudy, mut c_ws)
+        assert s.overlay is .None
+        assert s.active_strongs == "G3056"
+        assert !(s.layout is .Focus)
+
+        // 19. Original Languages workspace: auto-links GNT (Greek NT) on John 1 and auto-swaps to WLC (Hebrew OT) on Genesis 1
+        if (std.sys.Fs.exists("resources/gnt/pack.db") ?? false) && (std.sys.Fs.exists("resources/wlc/pack.db") ?? false) {
+            load_chapter_into(mut s, 43u32, 1u32, .Some(1u32), .Some(1u32))
+            on(mut s, Msg.ApplyWorkspace("original"), mut c_ws)
+            assert s.secondary_pack_id == "gnt"
+            assert !s.secondary_verses.is_empty()
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+            load_chapter_into(mut s, 1u32, 1u32, .Some(1u32), .Some(1u32))
+            assert s.secondary_pack_id == "wlc"
+            assert s.secondary_is_rtl
+            assert !s.secondary_verses.is_empty()
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        }
     }
 }

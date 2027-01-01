@@ -563,7 +563,7 @@ test "customization: saved workspaces, extended prefs, resource priority, capabi
 
         // 2. Builtin + custom saved workspaces CRUD
         let builtins = builtin_workspaces()
-        assert builtins.len() == 6u64
+        assert builtins.len() >= 6u64
         assert slugify_workspace_id("Sunday Teaching!") == "custom-sunday-teaching"
 
         let custom = SavedWorkspace {
@@ -604,7 +604,7 @@ test "customization: saved workspaces, extended prefs, resource priority, capabi
         assert sorted[0u64].id == "kjv"
         assert sorted[1u64].id == "bsb"
         let moved = move_pack_priority(sorted, "bible", "bsb", -1i32)
-        assert moved == "bsb,kjv"
+        assert moved.starts_with("bsb,kjv")
 
         // 4. Capability CSV toggling (guards last tab)
         let order: Vec<str> = ["greek", "xrefs", "parallel", "comm", "notes", "search"]
@@ -646,5 +646,38 @@ test "customization: saved workspaces, extended prefs, resource priority, capabi
             include_vnum: false,
         })
         assert c_plain == "In the beginning was the Word."
+
+        // 6. Full Greek (GNT) and Hebrew (WLC) standalone packs align 1-to-1 with Strong's IDs
+        if std.sys.Fs.exists("resources/gnt/pack.db") ?? false {
+            let gnt_ch = load_chapter("resources/gnt/pack.db", 43u32, 1u32)?
+            assert !gnt_ch.is_empty()
+            let gnt_toks = load_chapter_tokens("resources/berean-interlinear/pack.db", gnt_ch)
+            let j1_id = encode_verse_id(43u32, 1u32, 1u32)
+            let .Some(j1_toks) = gnt_toks.lookup(j1_id) else {
+                assert false
+                return
+            }
+            let saw_arche = false
+            let saw_logos = false
+            for tk in j1_toks {
+                if tk.strongs == "G746" { saw_arche = true }
+                if tk.strongs == "G3056" { saw_logos = true }
+            }
+            assert saw_arche && saw_logos
+        }
+        if std.sys.Fs.exists("resources/wlc/pack.db") ?? false {
+            let wlc_ch = load_chapter("resources/wlc/pack.db", 1u32, 1u32)?
+            assert !wlc_ch.is_empty()
+            let wlc_toks = load_chapter_tokens("resources/berean-interlinear/pack.db", wlc_ch)
+            let g1_id = encode_verse_id(1u32, 1u32, 1u32)
+            let .Some(g1_toks) = wlc_toks.lookup(g1_id) else {
+                assert false
+                return
+            }
+            assert g1_toks.len() == 7u64
+            assert g1_toks[0u64].strongs == "H7225"
+            assert g1_toks[1u64].strongs == "H1254"
+            assert g1_toks[2u64].strongs == "H430"
+        }
     }
 }

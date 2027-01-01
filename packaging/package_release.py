@@ -22,6 +22,8 @@ ROOT = Path(__file__).resolve().parent.parent
 CORE_PACKS = [
     "bsb",
     "kjv",
+    "gnt",
+    "wlc",
     "berean-interlinear",
     "stepbible-lexicon",
     "tsk",

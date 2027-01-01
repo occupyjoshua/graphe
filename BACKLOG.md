@@ -12,10 +12,13 @@
 - [x] Easily accessible documentation for both humans and AI agents to build and import their own BYOR resource packs (all 5 pack kinds + verification) — see `docs/IMPORT_RESOURCES.md` and `AGENTS.md`.
 - [x] Continuous multi-chapter scrolling (seamless chapter-to-chapter & book-to-book sliding stream instead of per-chapter segmentation).
 - [x] Remove remaining gold/brass pill bubbles in the Study Inspector (replace filled/bordered brass badges with quiet tonal or typographic treatments).
-- [x] Version control & remotes: ensure clean git repo, commit verified work, and mirror to both Gitea (`occupyjoshua/graphe` on `http://home-server:3002`) and a private GitHub repo (`graphe`, public later).
+- [x] Version control & remotes: ensure clean git repo, commit verified work, and mirror to private Gitea and GitHub.
 - [x] Top bar breadcrumb lists current verse (updates live on jump, click, scroll, and chapter step).
 - [x] Investigate and fix weird hairline underline in the UI (removed full-width horizontal underline beneath anchored verse; replaced with subtle 2pt vertical left margin tick in Inspector/Workbench).
 - [x] Provide overview of Graphe's runtime performance and system requirements.
 - [x] Deployment Step 1: Replace Linux-only shell calls (`wl-copy`, `cp -r`) and fix exe-relative / OS user-data path resolution + empty-resources guard.
 - [x] Deployment Step 2: Add GitHub Actions build workflow (`windows-latest` + `ubuntu-latest`) to build & verify `graphe.exe` and Linux binary.
 - [x] Deployment Step 3: Package portable release bundles (core 6 starter packs + fonts, separate commentary packs, Linux `libwgpu_native.so` bundling, README download instructions).
+- [x] Right-click context menu on Bible text (word study, inline highlight swatches, copy, note, bookmark, enabled study tabs, display & preferences).
+- [x] Make full Greek (NT) and Hebrew (OT) original-language texts available as standalone readable/linkable Bible packs (selectable in Pane 1 / Pane 2, clickable words linked to Strong's/lexicon/study panes).
+- [ ] Prepare and publish the GitHub repository publicly (audit diff/secrets/licensing/README/CI, confirm before flipping visibility).

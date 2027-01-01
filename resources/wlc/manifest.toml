@@ -1,0 +1,17 @@
+schema_version = 1
+id = "wlc"
+kind = "bible"
+name = "Hebrew Old Testament (WLC)"
+short_name = "WLC"
+language = "he"
+direction = "rtl"
+version = "4.20"
+license = "Public Domain / CC0"
+license_url = "https://creativecommons.org/publicdomain/zero/1.0/"
+attribution = "Westminster Leningrad Codex (WLC) pointed Hebrew & Aramaic Old Testament compiled via Berean Bible Tables (CC0 / Public Domain)."
+source_url = "https://bereanbible.com/bsb_tables.tsv"
+source_sha256 = "aa2a9a0f004d015738cd1839c7c56c3be2549e0d4f4537090c2017268c223c60"
+built_at = "2027-01-01T19:28:26Z"
+book_count = 39
+chapter_count = 929
+verse_count = 23144

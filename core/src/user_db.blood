@@ -274,6 +274,27 @@ pub fn builtin_workspaces() -> Vec<SavedWorkspace> {
             measure_mode: 0u32,
             verse_layout: 0u32,
         },
+        SavedWorkspace {
+            id: "original",
+            name: "Original",
+            builtin: true,
+            pane2_role: "parallel",
+            pane3_role: "inspector",
+            split_2_pct: 56u32,
+            split_3_p1_pct: 34u32,
+            split_3_p2_pct: 34u32,
+            primary_pack: "bsb",
+            secondary_pack: "gnt",
+            inspector_tab: "greek",
+            link_pane2: true,
+            link_inspector: true,
+            link_inspector_scroll: true,
+            show_vnums: true,
+            show_headings: true,
+            line_spacing: 1u32,
+            measure_mode: 1u32,
+            verse_layout: 0u32,
+        },
     ]
 }
 

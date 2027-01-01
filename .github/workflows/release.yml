@@ -79,6 +79,8 @@ jobs:
           python pack-builder/build_starter_packs.py --download
           python pack-builder/verify_pack.py --require-complete resources/bsb
           python pack-builder/verify_pack.py --require-complete resources/kjv
+          python pack-builder/verify_pack.py resources/gnt
+          python pack-builder/verify_pack.py resources/wlc
 
       - name: Check, lint, test, and build graphe.exe
         run: |
@@ -149,6 +151,8 @@ jobs:
           python3 pack-builder/build_starter_packs.py --download
           python3 pack-builder/verify_pack.py --require-complete resources/bsb
           python3 pack-builder/verify_pack.py --require-complete resources/kjv
+          python3 pack-builder/verify_pack.py resources/gnt
+          python3 pack-builder/verify_pack.py resources/wlc
 
       - name: Check, lint, test, and build graphe
         run: |
