@@ -21,4 +21,4 @@
 - [x] Deployment Step 3: Package portable release bundles (core 6 starter packs + fonts, separate commentary packs, Linux `libwgpu_native.so` bundling, README download instructions).
 - [x] Right-click context menu on Bible text (word study, inline highlight swatches, copy, note, bookmark, enabled study tabs, display & preferences).
 - [x] Make full Greek (NT) and Hebrew (OT) original-language texts available as standalone readable/linkable Bible packs (selectable in Pane 1 / Pane 2, clickable words linked to Strong's/lexicon/study panes).
-- [ ] Prepare and publish the GitHub repository publicly (audit diff/secrets/licensing/README/CI, confirm before flipping visibility).
+- [x] Prepare and publish the GitHub repository publicly (audit diff/secrets/licensing/README/CI, confirm before flipping visibility).
