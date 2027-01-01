@@ -20,7 +20,7 @@
 
 Graphe reads local Bible, interlinear, lexicon, cross-reference, and commentary SQLite packs from disk, and saves notes, highlights, bookmarks, and workspace layouts in a separate `notes.db` file. It runs without accounts or runtime network access.
 
-https://github.com/user-attachments/assets/1bcf0c5b-c84d-438a-b539-facebe9221c8
+https://github.com/user-attachments/assets/32932a13-c67f-405f-a5d5-db2086bdfea4
 
 <table>
   <tr>
