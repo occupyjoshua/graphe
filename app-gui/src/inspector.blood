@@ -708,6 +708,18 @@ priv fn draw_notes_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
             }
         },
         .Saved => {
+            // Quick export & backup bar
+            v.row("sv_tools_row", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, gap: 6.0 }) { mut v =>
+                v.text("sv_tools_lbl", "Study data", sec_lbl_st)
+                v.row("sv_tools_btns", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                    ghost_btn(mut v, "sv_exp_md", "Export .md", p, false, Msg.ExportNotesMarkdown)
+                    attach_tooltip(mut v, "Export notes, bookmarks, and highlights to Markdown")
+                    ghost_btn(mut v, "sv_bak_db", "Backup DB", p, false, Msg.BackupUserDb)
+                    attach_tooltip(mut v, "Save a copy of notes.db beside your user data")
+                }
+            }
+            hairline_h(mut v, "sv_tools_div", p.hairline)
+
             // 1. Bookmarks list
             v.text("bm_sec", "Bookmarks (${s.bookmarks.len()})", sec_lbl_st)
             if s.bookmarks.is_empty() {

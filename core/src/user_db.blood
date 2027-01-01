@@ -105,7 +105,7 @@ pub fn default_workspace_prefs() -> WorkspacePrefs {
         book_id: 43u32,
         chapter: 1u32,
         active_verse: 0u32,
-        theme: "obsidian",
+        theme: "linen",
         layout: "focus",
         active_workspace: "focus",
         layout_tree: "",
@@ -1138,4 +1138,106 @@ pub fn list_bookmarks(db_path: str, limit: i64) -> Vec<UserBookmark> needs { std
         })
     }
     out
+}
+
+pub struct StudyExportSpec {
+    pub user_db_path: str
+    pub bible_db_path: str
+    pub pack_id: str
+    pub out_path: str
+}
+
+pub fn export_study_markdown(spec: StudyExportSpec) -> u64 needs { std.sys.Fs } fails { PackError } {
+    let notes = list_recent_notes(spec.user_db_path, 5000i64)?
+    let bookmarks = list_bookmarks(spec.user_db_path, 5000i64)?
+    let highlights = list_highlights(HighlightQuery {
+        user_db_path: spec.user_db_path.clone(),
+        pack_id: spec.pack_id.clone(),
+        color_filter: "all",
+        bible_db_path: spec.bible_db_path.clone(),
+        limit: 5000i64,
+    })?
+
+    let lines: Vec<str> = []
+    lines.push("# Graphe Study Export")
+    lines.push("")
+
+    lines.push("## Notes (${notes.len()})")
+    lines.push("")
+    if notes.is_empty() {
+        lines.push("_No notes saved yet._")
+        lines.push("")
+    } else {
+        for note in notes {
+            let ref_lbl = format_verse_range_ref(note.verse_id, note.end_verse_id)
+            if note.title.is_empty() {
+                lines.push("### ${ref_lbl}")
+            } else {
+                lines.push("### ${ref_lbl} — ${note.title}")
+            }
+            if !note.body.is_empty() {
+                lines.push("")
+                lines.push(note.body.clone())
+            }
+            lines.push("")
+        }
+    }
+
+    lines.push("## Bookmarks (${bookmarks.len()})")
+    lines.push("")
+    if bookmarks.is_empty() {
+        lines.push("_No bookmarks saved yet._")
+        lines.push("")
+    } else {
+        for bm in bookmarks {
+            let bref = format_verse_id_ref(bm.verse_id)
+            if bm.label.is_empty() || bm.label == bref {
+                lines.push("- **${bref}**")
+            } else {
+                lines.push("- **${bref}** — ${bm.label}")
+            }
+        }
+        lines.push("")
+    }
+
+    lines.push("## Highlights (${highlights.len()})")
+    lines.push("")
+    if highlights.is_empty() {
+        lines.push("_No highlights saved yet._")
+        lines.push("")
+    } else {
+        for hl in highlights {
+            if hl.text.is_empty() {
+                lines.push("- **${hl.ref_label}** (`${hl.color}`)")
+            } else {
+                lines.push("- **${hl.ref_label}** (`${hl.color}`): ${hl.text}")
+            }
+        }
+        lines.push("")
+    }
+
+    let parent = std.path.parent_in(std.path.host_flavor(), spec.out_path) ?? ""
+    if !parent.is_empty() {
+        try { std.sys.Fs.make_dir_all(parent)? } catch { _ => fail .Sql(.Io) }
+    }
+    let body = std.text.join(lines, "\n")
+    try {
+        std.sys.Fs.write(spec.out_path, std.bytes.of_str(body))?
+    } catch { _ => fail .Sql(.Io) }
+    notes.len() + bookmarks.len() + highlights.len()
+}
+
+pub fn backup_user_db(db_path: str, out_path: str) -> bool needs { std.sys.Fs } fails { PackError } {
+    if !(std.sys.Fs.exists(db_path) ?? false) {
+        let db = open_user_db(db_path)?
+        db.close()
+    }
+    let parent = std.path.parent_in(std.path.host_flavor(), out_path) ?? ""
+    if !parent.is_empty() {
+        try { std.sys.Fs.make_dir_all(parent)? } catch { _ => fail .Sql(.Io) }
+    }
+    try {
+        std.sys.Fs.copy_file(db_path, out_path)?
+    } catch { _ => fail .Sql(.Io) }
+    true
 }

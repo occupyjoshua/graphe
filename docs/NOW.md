@@ -1,7 +1,7 @@
 # NOW — Graphe Status
 
 - **Target:** Offline Bible study desktop app.
-- **Milestone:** **Public GitHub Repo Polish & 1080p60 Trailer Ready**
+- **Milestone:** **v0.2.0 Public Launch Ready (Windows, macOS, Linux + Landing Site)**
 
 ## Current State (Verified)
 1. **Offline Resource Packs (`pack-builder/` -> `resources/*/pack.db`, 28 local packs):**
@@ -28,7 +28,8 @@
      - `resources/naves-topical/` (10.0 MB): 5,319 Nave's Topical Bible outlines, 68,595 verse links (Public Domain).
    - Python tests: `python3 -m unittest discover -s pack-builder/tests -v` (`12/12 OK`).
 2. **Core Engine (`core/src/{canon,pack,user_db,library,core_tests}.blood`):**
-   - `blood check` (`ok`), `blood lint` (`0 lint findings`), `blood test` (`13/13 passed`).
+   - `blood check` (`ok`), `blood lint` (`0 lint findings`), `blood test` (`15/15 passed`), `graphe_core.version() == "0.2.0"`, default first-launch theme `linen`.
+   - Study data export & backup: `export_study_markdown(StudyExportSpec)` (notes, bookmarks, highlights -> Markdown) and `backup_user_db(db_path, out_path)`.
    - Persists full `workspace_state` (book/chapter/verse, active workspace, 1–3 column pane roles & split percentages, link-set flags, typography/spacing/measure/verse-layout/visual-filter toggles, enabled Inspector tabs, startup workspace, Bible & commentary priority order, custom 5-color highlight labels, citation copy format, Zen mode, unmounted packs), custom `saved_workspaces`, multi-line verse-range notes + `notes_fts`, highlights (filterable by color), and bookmarks in `user/notes.db`.
    - Reports real pack file sizes (`MB`), paginated word-study occurrences (`has_more_occ`), per-book usage distribution (`book_bars`), inflected scriptural forms (`form_counts`), prioritized Bible/commentary ordering, citation formatting, and multi-pack commentary loading (`pack_id` / `pack_short` tagging).
 3. **Native GPU App (`app-gui/src/{theme,inspector,overlays,prefs,main}.blood` -> `./graphe`):**
@@ -49,8 +50,13 @@
        - **Full Linked Greek & Hebrew Reading:** Standalone `GNT` (Nestle 1904 Greek NT) and `WLC` (RTL Westminster Leningrad Codex Hebrew OT) packs playable in Pane 1 or Pane 2 with clickable/right-clickable RTL Hebrew and polytonic Greek words linked to Strong's/lexicons, plus automatic `WLC` ↔ `GNT` testament switching.
        - Expanded `AA` Reading & Display popover (text size, compact/book/airy spacing, narrow/book/wide measure, paragraph vs per-verse flow, Literata/Garamond, verse numbers/headings/highlights toggles, themes, Zen mode `Ctrl+Shift+F`).
        - `Ctrl+,` Preferences modal across 5 quiet sections: **Capabilities** (toggle visible Inspector tabs, annotation rail, inline word clicks, startup workspace), **Reading** (all typography & visual filters including footnotes, drop-caps, margin indicators), **Resources** (Logos-style Bible & commentary priority reordering), **Highlights & copy** (custom meaning labels for all 5 highlight colors + live-previewed citation copy format), and **Behavior** (scroll speed, Link Set A defaults, reset preferences).
-     - Keyboard-first `Ctrl+K` Command Palette (includes all built-in/custom workspaces, `Preferences`, `Zen`, `Reset pane widths`) & `Ctrl+G` Book Picker (with auto-focus), Pack Library `Rescan` & `+ Import Pack Folder`.
-   - **Desktop Launcher:** Installed `~/.local/share/applications/graphe.desktop` and hicolor PNG/SVG icons (`packaging/graphe.desktop`).
+     - Keyboard-first `Ctrl+K` Command Palette (includes all built-in/custom workspaces, `Preferences`, `Quick guide`, `Export notes to Markdown`, `Backup notes.db`, `Zen`, `Reset pane widths`), `Ctrl+G` Book Picker (with auto-focus), `?` Quick Guide & Shortcuts modal (adapts `Cmd` on macOS / `Ctrl` on Windows & Linux), Notes tab & Preferences export/backup buttons, and Pack Library `Rescan` & `+ Import Pack Folder`.
+   - **Packaging & Distribution (`packaging/`, `.github/workflows/{release,pages}.yml`, `site/`):**
+     - Windows: Inno Setup user-level installer (`graphe-<ver>-windows-x86_64-setup.exe`, embedded `assets/icons/graphe.ico`) + zip archive.
+     - macOS (Apple Silicon): `.app` bundle + `.dmg` (`graphe-<ver>-macos-arm64.dmg`, `Contents/Resources/resources` lookup + ad-hoc signing + `Graphe.icns`).
+     - Linux (x86-64): `.tar.gz` with bundled `libwgpu_native.so` + `./install.sh` desktop installer (`packaging/graphe.desktop`).
+     - Default releases store user data in OS app-data (`%APPDATA%\Graphe`, `~/Library/Application Support/Graphe`, `~/.local/share/graphe`) so upgrades preserve notes; USB portable mode is opt-in via `graphe.portable`.
+     - Static site (`site/`) with interactive word study, 4-step keyboard quick guide, OS-aware direct downloads, and first-launch instructions, wired for GitHub Pages (`pages.yml`).
 
 ## Known `pkg/ui` v0.0.26 Engine Limits
 - **No inline rich-text span / float drop-cap primitive:** `Kind.Text` renders one uniform font/color/direction run; Scripture prose uses per-verse containers with `View.measure_text` word-run line packing rather than true flowing multi-verse inline paragraphs around a floated drop-cap.
@@ -59,9 +65,8 @@
 - **Mixed-BiDi shaping in `text_box`:** A leading Hebrew character (e.g. Psalm 119 acrostic letter) inside an English string triggers RTL shaping on the run even with `Direction.LeftToRight`; KJV Psalm 119 strips leading raw Hebrew glyphs while keeping Latin acrostic stanza labels (`NUN.`, etc.).
 
 ## Next Step
-- Polish & release prep (`v0.2.0` release notes/screenshots/trailer update for 2D tiling, multi-tab workspaces, visual templates, floating/minimizable panes, and Vim navigation).
-- Review and deploy `site/` landing page when ready.
-- Optional: build a shared-core `app-tui/` terminal frontend.
+- Enable GitHub Pages (Source: GitHub Actions) in repository settings, register custom domain if desired, and push tag `v0.2.0` to publish Windows/macOS/Linux release artifacts.
+- Post-v0.2: Septuagint (LXX) pack, direct SWORD/USFM/PDF importers, code signing, and optional `app-tui/` terminal frontend.
 
 ## Key Paths
 - `core/src/{canon,pack,user_db,library,core_tests}.blood`

@@ -793,3 +793,38 @@ test "dictionary packs: discovery, headword + FTS5 search, verse links, and full
         }
     }
 }
+
+test "v0.2 defaults, markdown study export, and user_db backup" {
+    provide { std.sys.Host } {
+        assert version() == "0.2.0"
+        assert default_workspace_prefs().theme == "linen"
+
+        let tmp = std.r#test.TempDir.with_prefix("graphe-export-")?
+        defer { let _ = try tmp.close() }
+        let db_path = tmp.join("notes.db")?
+        let md_path = tmp.join("graphe-notes-export.md")?
+        let bak_path = tmp.join("notes-backup.db")?
+
+        let j1 = encode_verse_id(43u32, 1u32, 1u32)
+        save_verse_note(db_path, j1, "Prologue", "In the beginning was the Word.")?
+        let _ = toggle_verse_bookmark(db_path, j1, "John 1:1")?
+        set_verse_highlight(db_path, "bsb", j1, "brass")?
+
+        let count = export_study_markdown(StudyExportSpec {
+            user_db_path: db_path.clone(),
+            bible_db_path: "",
+            pack_id: "bsb",
+            out_path: md_path.clone(),
+        })?
+        assert count == 3u64
+        let md = std.sys.Fs.read_text(md_path)?
+        assert md.contains("# Graphe Study Export")
+        assert md.contains("John 1:1 — Prologue")
+        assert md.contains("In the beginning was the Word.")
+        assert md.contains("`brass`")
+
+        let ok = backup_user_db(db_path, bak_path)?
+        assert ok
+        assert std.sys.Fs.exists(bak_path)?
+    }
+}

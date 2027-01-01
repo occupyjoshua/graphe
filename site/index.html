@@ -1,0 +1,267 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="color-scheme" content="light">
+  <meta name="theme-color" content="#f7f3eb">
+  <title>Graphe - Offline Bible study for Windows, macOS, and Linux</title>
+  <meta name="description" content="Offline Bible study desktop app for Windows, macOS, and Linux. Eight Bibles, Greek and Hebrew word study, cross-references, 14 commentaries, and 3 dictionaries ready out of the box.">
+  <link rel="icon" href="assets/icons/graphe.svg" type="image/svg+xml">
+  <link rel="icon" href="assets/icons/graphe-128.png" sizes="128x128" type="image/png">
+  <link rel="stylesheet" href="styles.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+  <svg aria-hidden="true" style="display:none" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="ic-download" viewBox="0 0 24 24">
+      <path d="M12 4v11m0 0-4.5-4.5M12 15l4.5-4.5M5 19h14"/>
+    </symbol>
+    <symbol id="ic-search" viewBox="0 0 24 24">
+      <circle cx="11" cy="11" r="6.5"/>
+      <path d="m16 16 4 4"/>
+    </symbol>
+    <symbol id="ic-close" viewBox="0 0 24 24">
+      <path d="M6 6l12 12M18 6 6 18"/>
+    </symbol>
+  </svg>
+
+  <a class="skip" href="#main">Skip to content</a>
+
+  <header class="navbar wrap">
+    <a href="#top" class="wordmark" aria-label="Graphe home">
+      <img src="assets/icons/graphe.svg" width="22" height="22" alt="" class="mark">
+      <span>Graphe</span>
+      <em lang="grc">γραφή</em>
+    </a>
+
+    <nav aria-label="Main">
+      <a href="#guide">Quick guide</a>
+      <a href="#details">Library</a>
+      <a href="https://github.com/occupyjoshua/graphe" target="_blank" rel="noopener">GitHub</a>
+      <a href="#download">Download</a>
+    </nav>
+  </header>
+
+  <main id="main">
+    <span id="top"></span>
+
+    <section class="hero wrap" aria-label="Introduction">
+      <div class="hero-copy">
+        <p class="overline">Windows, macOS &amp; Linux &middot; Offline &middot; v0.2.0</p>
+        <h1>Offline Bible study,<br>ready out of the box.</h1>
+        <p class="hero-lead">Open Graphe and start reading. Eight Bibles, Greek and Hebrew word study, cross-references, 14 commentaries, and 3 Bible dictionaries are included offline, and your notes stay on your computer.</p>
+
+        <div class="hero-actions">
+          <a id="hero-download" class="btn-primary" href="#download">
+            <svg class="i" aria-hidden="true"><use href="#ic-download"/></svg>
+            <span id="hero-download-label">Download v0.2.0</span>
+          </a>
+          <a class="text-cta" href="https://github.com/occupyjoshua/graphe" target="_blank" rel="noopener">Source on GitHub</a>
+        </div>
+      </div>
+      <div class="hero-manuscript" aria-hidden="true"></div>
+    </section>
+
+    <section class="showcase wrap-wide" aria-label="Application preview">
+      <button type="button" id="shot-trigger" class="shot-button" aria-label="Open full-resolution screenshot">
+        <img id="shot-img" src="assets/screenshots/hero-light.png" width="1600" height="900" alt="Graphe reading John 1:1 in Archival Linen with Greek word study open on logos (G3056)">
+      </button>
+
+      <div class="shot-controls">
+        <div class="shot-tabs" role="tablist" aria-label="Workspace views">
+          <button type="button" role="tab" aria-selected="true" data-shot="linen">Archival Linen</button>
+          <button type="button" role="tab" aria-selected="false" data-shot="hebrew">Hebrew RTL</button>
+          <button type="button" role="tab" aria-selected="false" data-shot="exegesis">Exegesis</button>
+          <button type="button" role="tab" aria-selected="false" data-shot="palette">Command Palette</button>
+          <button type="button" role="tab" aria-selected="false" data-shot="picker">Book Picker</button>
+        </div>
+        <p class="shot-caption" id="shot-desc">John 1:1 in Archival Linen with the Greek inspector open on logos (G3056).</p>
+      </div>
+    </section>
+
+    <section id="guide" class="guide-band wrap-wide" aria-label="Quick guide">
+      <div class="guide-head">
+        <div>
+          <p class="overline">Quick guide</p>
+          <h2>Built for the keyboard, ready in a minute.</h2>
+        </div>
+        <p class="guide-intro">Everything works with a mouse or trackpad, and four shortcuts let you jump passages, open Greek or Hebrew words, and arrange panes without hunting through menus. <button type="button" class="inline-link" data-open-palette>Try <kbd class="kbd-inline" data-mod-key="K">Ctrl+K</kbd> on this page</button>.</p>
+      </div>
+
+      <ol class="guide-steps">
+        <li>
+          <span class="step-num">01</span>
+          <div class="step-body">
+            <h3>Jump or search anywhere</h3>
+            <p>Press <kbd data-mod-key="K">Ctrl+K</kbd> (or <kbd>/</kbd>) to type a reference like <code>Rom 8:1</code>, a Strong's ID like <code>G3056</code>, a topic, or any phrase across the Bible.</p>
+          </div>
+        </li>
+        <li>
+          <span class="step-num">02</span>
+          <div class="step-body">
+            <h3>Click or right-click any word</h3>
+            <p>Click any English, Greek, or Hebrew word to open its lemma, lexicon entry, and translation frequency. Right-click a verse to highlight, bookmark, copy, or add a note.</p>
+          </div>
+        </li>
+        <li>
+          <span class="step-num">03</span>
+          <div class="step-body">
+            <h3>Split and link your study panes</h3>
+            <p>Switch presets from the top <strong>Workspace</strong> menu (Exegesis, Sermon Prep, Original, Study Grid) or press <kbd data-mod-key="\">Ctrl+\</kbd>. Drag panes to dock them, and use <code>● A</code> to sync scrolling across panes.</p>
+          </div>
+        </li>
+        <li>
+          <span class="step-num">04</span>
+          <div class="step-body">
+            <h3>Browse books and customize</h3>
+            <p>Press <kbd data-mod-key="G">Ctrl+G</kbd> for the canonical book and chapter picker, <kbd data-mod-key=",">Ctrl+,</kbd> for preferences, <kbd data-mod-key="L">Ctrl+L</kbd> for the pack library, or <kbd>?</kbd> anytime for the shortcut sheet.</p>
+          </div>
+        </li>
+      </ol>
+    </section>
+
+    <section id="details" class="details-band wrap-wide" aria-label="Word study and local packs">
+      <div class="details-grid">
+
+        <div class="study-col">
+          <div class="col-head">
+            <span class="overline">Word study</span>
+            <div class="mini-tabs" role="tablist" aria-label="Passage">
+              <button type="button" role="tab" aria-selected="true" data-passage="john1">John 1:1</button>
+              <button type="button" role="tab" aria-selected="false" data-passage="gen1">Genesis 1:1</button>
+              <button type="button" role="tab" aria-selected="false" data-passage="eph1">Ephesians 1:7</button>
+            </div>
+          </div>
+
+          <p class="verse-line" id="verse-text"></p>
+          <p class="micro-hint" id="verse-ref">Click an underlined word to inspect Strong's and BSB frequency.</p>
+
+          <div class="lex-area" aria-live="polite">
+            <div class="lex-head">
+              <span id="lex-lemma" lang="grc">λόγος</span>
+              <em id="lex-translit">logos</em>
+              <span class="mono-quiet" id="lex-meta">G3056 &middot; 331&times;</span>
+            </div>
+            <p class="lex-gloss" id="lex-def"></p>
+            <ul class="freq-list" id="lex-bars" role="list"></ul>
+          </div>
+        </div>
+
+        <div class="packs-col">
+          <div class="col-head">
+            <span class="overline">Included offline</span>
+            <span class="mono-quiet">28 packs</span>
+          </div>
+
+          <dl class="pack-list">
+            <div>
+              <dt>Translations (8)</dt>
+              <dd>Berean Standard Bible, KJV, WEB, ASV, and LSV across all 66 books, plus SBLGNT, Nestle 1904 Greek NT, and Westminster Leningrad Codex Hebrew OT.</dd>
+            </div>
+            <div>
+              <dt>Word study</dt>
+              <dd>Berean 443,000-word interlinear and STEPBible Greek/Hebrew lexicon. Inspect lemmas, morphology, book distribution, and BSB translation frequency.</dd>
+            </div>
+            <div>
+              <dt>Cross-references</dt>
+              <dd>344,000 ranked Treasury of Scripture Knowledge links synced to the verse you are reading.</dd>
+            </div>
+            <div>
+              <dt>Commentaries (14)</dt>
+              <dd>Early Church Fathers catena, Chrysostom, Calvin, Aquinas, Theophylact, Matthew Henry, John Gill, Keil &amp; Delitzsch, Clarke, Barnes, Geneva, Spurgeon on Psalms, JFB, and Tyndale Open Study Notes.</dd>
+            </div>
+            <div>
+              <dt>Dictionaries (3)</dt>
+              <dd>Tyndale Open Bible Dictionary, Easton's Bible Dictionary, and Nave's Topical Bible.</dd>
+            </div>
+            <div>
+              <dt>Written in Blood</dt>
+              <dd>Built in the <a class="inline-link" href="https://github.com/anomalyco/blood" target="_blank" rel="noopener">Blood</a> programming language. One local program with no browser wrapper, account, or subscription.</dd>
+            </div>
+          </dl>
+
+          <p class="packs-note">
+            Your notes, highlights, and bookmarks live in a local SQLite file on your computer and stay intact when you upgrade. Export notes to Markdown anytime.
+          </p>
+        </div>
+
+      </div>
+    </section>
+  </main>
+
+  <footer id="download" class="blood-footer">
+    <div class="wrap-wide footer-inner">
+      <div class="footer-dl">
+        <div>
+          <p class="overline blood-overline">Release v0.2.0 &middot; All 28 packs included</p>
+          <h2>Download Graphe.</h2>
+        </div>
+        <div class="footer-actions">
+          <a id="dl-win" class="btn-parchment" href="https://github.com/occupyjoshua/graphe/releases/download/v0.2.0/graphe-v0.2.0-windows-x86_64-setup.exe" rel="noopener">
+            <svg class="i" aria-hidden="true"><use href="#ic-download"/></svg>
+            <span>Windows Installer</span>
+          </a>
+          <a id="dl-mac" class="btn-blood-outline" href="https://github.com/occupyjoshua/graphe/releases/download/v0.2.0/graphe-v0.2.0-macos-arm64.dmg" rel="noopener">
+            <svg class="i" aria-hidden="true"><use href="#ic-download"/></svg>
+            <span>macOS (Apple Silicon)</span>
+          </a>
+          <a id="dl-lin" class="btn-blood-outline" href="https://github.com/occupyjoshua/graphe/releases/download/v0.2.0/graphe-v0.2.0-linux-x86_64.tar.gz" rel="noopener">
+            <svg class="i" aria-hidden="true"><use href="#ic-download"/></svg>
+            <span>Linux (x86-64)</span>
+          </a>
+        </div>
+      </div>
+
+      <div class="install-notes">
+        <div>
+          <strong>First launch on Windows:</strong> Run the installer (no admin required). Because builds are not code-signed yet, click <em>More info</em> then <em>Run anyway</em> if SmartScreen appears.
+        </div>
+        <div>
+          <strong>First launch on macOS:</strong> Open the <code>.dmg</code> and drag <strong>Graphe</strong> to Applications. On first launch, right-click <strong>Graphe</strong> and choose <em>Open</em> (or approve it under <em>System Settings &rarr; Privacy &amp; Security &rarr; Open Anyway</em>).
+        </div>
+        <div>
+          <strong>Linux &amp; archives:</strong> Extract the <code>.tar.gz</code> and run <code>./graphe</code> (or <code>./install.sh</code> for a desktop launcher). Windows zip archives and SHA-256 checksums are on <a class="colophon-blood" href="https://github.com/occupyjoshua/graphe/releases/latest" target="_blank" rel="noopener">GitHub Releases</a>.
+        </div>
+      </div>
+
+      <div class="colophon">
+        <span>Graphe <em lang="grc">γραφή</em> &middot; <a class="colophon-blood" href="https://github.com/anomalyco/blood" target="_blank" rel="noopener">Written in Blood</a> &middot; Works offline &middot; MITNC-1.0</span>
+        <div class="colophon-right">
+          <button type="button" class="blood-link" id="blood-reset" hidden>Archival Linen</button>
+          <a href="https://github.com/occupyjoshua/graphe" target="_blank" rel="noopener">GitHub</a>
+          <a href="https://github.com/occupyjoshua/graphe/releases" target="_blank" rel="noopener">Releases</a>
+          <button type="button" class="blood-kbd" data-open-palette data-mod-key="K">Ctrl+K</button>
+        </div>
+      </div>
+    </div>
+  </footer>
+
+  <dialog id="viewer" aria-label="Screenshot preview">
+    <div class="viewer-bar">
+      <span id="viewer-caption">Graphe</span>
+      <button type="button" class="viewer-close" data-close-dialog aria-label="Close preview">
+        <svg class="i" aria-hidden="true"><use href="#ic-close"/></svg>
+      </button>
+    </div>
+    <div class="viewer-pane">
+      <img id="viewer-img" src="" alt="">
+    </div>
+  </dialog>
+
+  <dialog id="palette" aria-label="Command palette">
+    <div class="palette-box">
+      <div class="palette-head">
+        <svg class="i" aria-hidden="true"><use href="#ic-search"/></svg>
+        <input id="palette-input" type="text" autocomplete="off" spellcheck="false" placeholder="Jump to view, Strong's ID (G3056, H7225), or command...">
+        <span class="mono-quiet">Esc</span>
+      </div>
+      <ul id="palette-list" class="palette-list" role="listbox" aria-label="Commands"></ul>
+      <div class="palette-foot">
+        <span>&uarr;&darr; Move &middot; Enter Open &middot; Esc Close</span>
+        <span id="palette-count">0 matches</span>
+      </div>
+    </div>
+  </dialog>
+</body>
+</html>

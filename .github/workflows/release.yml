@@ -13,6 +13,7 @@ permissions:
 env:
   BLOOD_VERSION: "0.0.26"
   BLOOD_WIN_SHA256: "99ce754484151e748bb0a02d67c5e2889c25ba56f1b1a805a28bc4d96d3f3cbb"
+  BLOOD_MAC_SHA256: "d057a989731a975d68da322a5cee546b72dff5a0553ae9a7df0bf3cdbe2bf028"
   BLOOD_LIN_SHA256: "48d8559540831112ae35d5699db990eec5176566eee8e3ac29505fd34e62c1e6"
   WGPU_VERSION: "v29.0.1.1"
 
@@ -141,17 +142,91 @@ jobs:
           blood test
           blood build graphe_gui.main -o graphe.exe
 
-      - name: Package all-inclusive Windows zip
+      - name: Package Windows zip and Inno Setup installer
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $ver = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "dev-$($env:GITHUB_SHA.Substring(0, 7))" }
-          python packaging/package_release.py --target windows-x86_64 --version $ver --binary graphe.exe
+          $numVer = $ver.TrimStart("v")
+          if ($numVer -notmatch '^\d+\.\d+\.\d+') { $numVer = "0.2.0" }
+          python packaging/package_release.py --target windows-x86_64 --version $ver --binary graphe.exe --stage-dir dist/win-stage
 
-      - name: Upload Windows portable bundle
+          $iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue
+          if (-not $iscc -and (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
+            $iscc = Get-Item "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          if (-not $iscc) {
+            choco install innosetup -y --no-progress
+            $iscc = Get-Item "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          $setupBase = "graphe-$ver-windows-x86_64-setup"
+          & $iscc.FullName "/DAppVersion=$numVer" "/DStageDir=..\dist\win-stage" "/DOutputDir=..\dist" "/DOutputBase=$setupBase" packaging/graphe.iss
+          Get-Item "dist\$setupBase.exe"
+
+      - name: Upload Windows release bundles
         uses: actions/upload-artifact@v4
         with:
           name: graphe-windows-x86_64
-          path: dist/graphe-*-windows-x86_64-portable.zip
+          path: |
+            dist/graphe-*-windows-x86_64.zip
+            dist/graphe-*-windows-x86_64-setup.exe
+          compression-level: 0
+
+  build-macos:
+    name: macOS arm64
+    needs: [build-packs]
+    runs-on: macos-15
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Download built resource packs
+        uses: actions/download-artifact@v4
+        with:
+          name: graphe-all-packs
+          path: dist
+
+      - name: Extract resource packs into resources/
+        run: python3 -c "import zipfile; zipfile.ZipFile('dist/graphe-all-packs.zip').extractall('.')"
+
+      - name: Install Blood v${{ env.BLOOD_VERSION }} (macOS arm64)
+        run: |
+          tarball="$RUNNER_TEMP/blood-macos.tar.gz"
+          dst="$RUNNER_TEMP/blood"
+          mkdir -p "$dst"
+          curl -fSL "https://github.com/anomalyco/blood/releases/download/v${BLOOD_VERSION}/blood-${BLOOD_VERSION}-macos-arm64.tar.gz" -o "$tarball"
+          echo "${BLOOD_MAC_SHA256}  ${tarball}" | shasum -a 256 -c -
+          tar -xzf "$tarball" -C "$dst"
+          blood_bin="$(find "$dst" -type f -name blood | head -n 1)"
+          blood_dir="$(dirname "$blood_bin")"
+          echo "$blood_dir" >> "$GITHUB_PATH"
+          "$blood_bin" --version
+
+      - name: Check, lint, test, and build graphe (macOS Metal)
+        run: |
+          blood check
+          blood lint
+          blood test
+          blood build graphe_gui.main -o graphe
+
+      - name: Package macOS .app and .dmg
+        run: |
+          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            ver="${GITHUB_REF_NAME}"
+          else
+            ver="dev-${GITHUB_SHA:0:7}"
+          fi
+          python3 packaging/package_release.py --target macos-arm64 --version "$ver" --binary ./graphe
+
+      - name: Upload macOS release bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: graphe-macos-arm64
+          path: dist/graphe-*-macos-arm64.dmg
           compression-level: 0
 
   build-linux:
@@ -223,25 +298,28 @@ jobs:
           fi
           python3 packaging/package_release.py --target linux-x86_64 --version "$ver" --binary ./graphe --wgpu-lib /usr/local/lib/libwgpu_native.so
 
-      - name: Upload Linux portable bundle
+      - name: Upload Linux release bundle
         uses: actions/upload-artifact@v4
         with:
           name: graphe-linux-x86_64
-          path: dist/graphe-*-linux-x86_64-portable.tar.gz
+          path: dist/graphe-*-linux-x86_64.tar.gz
           compression-level: 0
 
   release:
     name: Publish GitHub Release
     runs-on: ubuntu-latest
-    needs: [build-windows, build-linux]
+    needs: [build-windows, build-macos, build-linux]
     if: startsWith(github.ref, 'refs/tags/v')
     steps:
       - name: Download release artifacts
         uses: actions/download-artifact@v4
         with:
-          pattern: graphe-*-x86_64
+          pattern: graphe-*
           path: release-files
           merge-multiple: true
+
+      - name: Remove packs transfer archive from public release
+        run: rm -f release-files/graphe-all-packs.zip
 
       - name: Generate SHA-256 checksums
         run: |

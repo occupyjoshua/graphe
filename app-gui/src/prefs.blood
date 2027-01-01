@@ -670,6 +670,19 @@ pub fn draw_prefs_modal(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                 draw_pref_toggle_row(mut v, "pb_lsc", "Follow reader scroll", "Live-update linked study panes as you scroll chapters", s.link_inspector_scroll, p, Msg.ToggleLinkInspectorScroll)
 
                                 hairline_h(mut v, "pb_div2", p.hairline)
+                                v.text("pb_h_exp", "Notes & backup", sec_st)
+                                v.row("pb_exp_r", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, gap: 12.0 }) { mut v =>
+                                    v.col("pb_exp_t", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>
+                                        v.text("pb_exp_l", "Export or back up personal study data", lbl_st)
+                                        v.text_box("pb_exp_s", s.user_db_path, ui.Sizing.Fill, ui.Sizing.Hug, sub_st)
+                                    }
+                                    v.row("pb_exp_btns", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center }) { mut v =>
+                                        ghost_btn(mut v, "pb_exp_md", "Export .md", p, false, Msg.ExportNotesMarkdown)
+                                        ghost_btn(mut v, "pb_bak_db", "Backup DB", p, false, Msg.BackupUserDb)
+                                    }
+                                }
+
+                                hairline_h(mut v, "pb_div3", p.hairline)
                                 v.text("pb_h3", "Reset", sec_st)
                                 v.row("pb_rst_r", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, gap: 12.0 }) { mut v =>
                                     v.col("pb_rst_t", ui.Box { w: .Fill, h: .Hug, gap: 2.0 }) { mut v =>

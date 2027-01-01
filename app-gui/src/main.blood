@@ -45,6 +45,7 @@ pub enum ActiveOverlay {
     ContextMenu
     PaneMenu
     TemplatePicker
+    HelpModal
 }
 
 pub enum Msg {
@@ -160,6 +161,9 @@ pub enum Msg {
     OpenBookPicker
     OpenPackLibrary
     OpenSavedHub
+    OpenHelpModal
+    ExportNotesMarkdown
+    BackupUserDb
     ToggleAaPopover
     ToggleTransPopover
     CloseOverlay
@@ -1786,6 +1790,15 @@ priv fn run_palette_action(mut s: AppState, move act: PaletteAction, mut cmds: u
             refresh_saved_hub(mut s)
             persist_workspace(mut s)
         },
+        .OpenHelpModal => {
+            on(mut s, Msg.OpenHelpModal, mut cmds)
+        },
+        .ExportNotesMarkdown => {
+            on(mut s, Msg.ExportNotesMarkdown, mut cmds)
+        },
+        .BackupUserDb => {
+            on(mut s, Msg.BackupUserDb, mut cmds)
+        },
         .OpenCommentary(pack_id) => {
             ensure_study_pane_open(mut s, .Commentary)
             if s.active_verse is .None {
@@ -2194,6 +2207,8 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                         draw_icon_sliders(mut v, "chrome_prefs_ic", if s.overlay is .PrefsModal { p.rubric } else { p.secondary })
                     }
                     attach_tooltip(mut v, "Preferences (Ctrl+,)")
+                    ghost_btn(mut v, "btn_help", "?", p, s.overlay is .HelpModal, Msg.OpenHelpModal)
+                    attach_tooltip(mut v, "Quick guide & shortcuts (?)")
                 }
             }
         } else {
@@ -2295,6 +2310,8 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                     draw_icon_sliders(mut v, "chrome_prefs_ic", if s.overlay is .PrefsModal { p.rubric } else { p.secondary })
                 }
                 attach_tooltip(mut v, "Preferences (Ctrl+,)")
+                ghost_btn(mut v, "btn_help", "?", p, s.overlay is .HelpModal, Msg.OpenHelpModal)
+                attach_tooltip(mut v, "Quick guide & shortcuts (?)")
             }
             }
         }
@@ -4001,11 +4018,13 @@ priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Left, ui.Mods { opt: true }, Msg.PrevChapter)                            // Alt+Left
         v.key(ui.KeyIn.Right, ui.Mods { opt: true }, Msg.NextChapter)                           // Alt+Right
         let modal_open = match s.overlay {
-            .CommandPalette | .BookPicker | .PackLibrary | .PrefsModal | .WorkspacePopover | .PaneMenu | .TemplatePicker => true,
+            .CommandPalette | .BookPicker | .PackLibrary | .PrefsModal | .WorkspacePopover | .PaneMenu | .TemplatePicker | .HelpModal => true,
             _ => false,
         }
         if !modal_open && !s.note_body_focused {
             v.key(ui.KeyIn.Char { ch: 47u32 }, ui.Mods {}, Msg.OpenPalette)                     // /
+            v.key(ui.KeyIn.Char { ch: 63u32 }, ui.Mods {}, Msg.OpenHelpModal)                   // ?
+            v.key(ui.KeyIn.Char { ch: 63u32 }, ui.Mods { shift: true }, Msg.OpenHelpModal)      // Shift+/ (?)
             v.key(ui.KeyIn.Char { ch: 91u32 }, ui.Mods {}, Msg.PrevChapter)                     // [
             v.key(ui.KeyIn.Char { ch: 93u32 }, ui.Mods {}, Msg.NextChapter)                     // ]
             v.key(ui.KeyIn.Up, ui.Mods {}, Msg.StepVerse(-1i32))
@@ -4069,6 +4088,7 @@ priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
             .ContextMenu => draw_context_menu(s, p, mut v),
             .PaneMenu => draw_pane_menu_popover(s, p, mut v),
             .TemplatePicker => draw_layout_template_picker(s, p, mut v),
+            .HelpModal => draw_help_modal(s, p, mut v),
         }
 
         // Live drag-to-dock drop-zone preview & ghost chip (click-through)
@@ -4615,6 +4635,33 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             s.pane2_menu_open = false
             s.hover_tip_text = ""
             s.overlay = .TemplatePicker
+        },
+        .OpenHelpModal => {
+            s.pane1_menu_open = false
+            s.pane2_menu_open = false
+            s.hover_tip_text = ""
+            s.overlay = if s.overlay is .HelpModal { .None } else { .HelpModal }
+        },
+        .ExportNotesMarkdown => {
+            let data_dir = std.path.parent_in(std.path.host_flavor(), s.user_db_path) ?? "."
+            let out_path = std.path.join(data_dir, "graphe-notes-export.md")
+            match try graphe_core.export_study_markdown(graphe_core.StudyExportSpec {
+                user_db_path: s.user_db_path.clone(),
+                bible_db_path: s.db_path.clone(),
+                pack_id: s.primary_pack_id.clone(),
+                out_path: out_path.clone(),
+            }) {
+                .Ok(cnt) => s.toast = "Exported ${cnt} items to ${out_path}",
+                .Err(e) => s.toast = "Export error: ${e}",
+            }
+        },
+        .BackupUserDb => {
+            let data_dir = std.path.parent_in(std.path.host_flavor(), s.user_db_path) ?? "."
+            let out_path = std.path.join(data_dir, "notes-backup.db")
+            match try graphe_core.backup_user_db(s.user_db_path, out_path) {
+                .Ok(_) => s.toast = "Backed up notes.db to ${out_path}",
+                .Err(e) => s.toast = "Backup error: ${e}",
+            }
         },
         .ApplyLayoutTemplate(tid) => {
             s.overlay = .None
@@ -6240,6 +6287,10 @@ priv fn resolve_resources_dir(cli_override: str, exe_dir: str) -> str needs { st
     if !exe_dir.is_empty() {
         let beside = std.path.join(exe_dir, "resources")
         if dir_has_resources(beside) { return beside }
+        if std.os.macos() {
+            let app_res = std.path.join(exe_dir, "../Resources/resources")
+            if dir_has_resources(app_res) { return app_res }
+        }
     }
     if dir_has_resources("resources") {
         return "resources"
@@ -6352,9 +6403,9 @@ pub fn main() -> u8 {
         }
 
         let init_theme: ThemeMode = match prefs.theme {
-            "linen" => .Linen,
+            "obsidian" => .Obsidian,
             "blood" => .Blood,
-            _ => .Obsidian,
+            _ => .Linen,
         }
         let init_p2 = parse_pane_role(prefs.pane2_role)
         let init_p3 = parse_pane_role(prefs.pane3_role)
