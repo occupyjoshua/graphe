@@ -1,14 +1,14 @@
 #!/usr/bin/env python3
-"""Package portable Graphe release archives (Windows, Linux, or optional commentaries).
+"""Package self-contained portable Graphe release archives (Windows and Linux).
 
-Stdlib-only. Produces self-contained portable archives under dist/.
+Stdlib-only. Bundles the binary, fonts, and all 28 open-licensed resource packs
+into one plug-and-play archive per OS under dist/.
 """
 
 from __future__ import annotations
 
 import argparse
 import hashlib
-import os
 import shutil
 import stat
 import subprocess
@@ -19,22 +19,39 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-CORE_PACKS = [
+BUNDLE_PACKS = [
+    # Bibles (8)
     "bsb",
     "kjv",
+    "web",
+    "asv",
+    "lsv",
+    "sblgnt",
     "gnt",
     "wlc",
+    # Languages & Cross-References (3)
     "berean-interlinear",
     "stepbible-lexicon",
     "tsk",
-    "jfb",
-]
-
-COMMENTARY_PACKS = [
+    # Commentaries & Study Notes (14)
+    "tyndale-notes",
     "calvin",
     "chrysostom",
     "church-fathers",
+    "aquinas",
+    "theophylact",
+    "keil-delitzsch",
     "matthew-henry",
+    "john-gill",
+    "adam-clarke",
+    "barnes",
+    "geneva",
+    "spurgeon-psalms",
+    "jfb",
+    # Topical Indexes & Bible Dictionaries (3)
+    "tyndale-dict",
+    "eastons-dict",
+    "naves-topical",
 ]
 
 QUICKSTART_WINDOWS = """\
@@ -45,20 +62,20 @@ Quick start (Windows):
 2. Double-click graphe.exe.
    Note: Because this build is not code-signed yet, Windows Defender SmartScreen
    may show "Windows protected your PC". Click "More info", then "Run anyway".
-3. Your notes, highlights, and bookmarks are stored in user\\notes.db inside
+3. Everything is already included offline: 8 Bibles (BSB, KJV, WEB, ASV, LSV,
+   SBLGNT, Nestle 1904 GNT, WLC Hebrew), Greek/Hebrew interlinear & lexicon,
+   TSK cross-references, 14 commentaries & study notes, and 3 Bible dictionaries
+   & topical indexes.
+4. Your notes, highlights, and bookmarks are stored in user\\notes.db inside
    this folder (portable mode via the graphe.portable marker file).
 
-Adding optional historical commentaries:
-- Download graphe-<version>-commentaries.zip from the release page and extract
-  it into this same folder so the packs land in resources\\<pack-id>\\.
-- Open Pack library (Ctrl+L) and click Rescan.
-
 Shortcuts:
-  Ctrl+K or /        Command palette (jump to passage, Strong's, or search)
+  Ctrl+K or /        Command palette (passage, Strong's, topics, or search)
   Ctrl+G             Book picker
-  Ctrl+L             Pack library
-  Ctrl+I             Toggle inspector
-  Ctrl+\\             Toggle workbench (BSB | KJV | Inspector)
+  Ctrl+L             Pack library (enable/disable or import custom packs)
+  Ctrl+,             Preferences (tabs, reading layout, resource order)
+  Ctrl+I             Toggle study inspector
+  Ctrl+\\             Toggle 3-pane workbench
   [ / ]              Previous / next chapter
   Ctrl+Shift+T       Toggle theme (Obsidian / Linen)
   Esc                Close overlay or step back a layout
@@ -69,14 +86,12 @@ Graphe - Offline Bible Study
 
 Quick start (Linux x86-64):
 1. Extract this archive anywhere you can write to.
-2. Run ./graphe (or ./graphe.sh if your system does not have libwgpu_native.so).
+2. Run ./graphe (or ./graphe.sh to load the bundled libwgpu_native.so).
 3. Requires a Vulkan driver plus system Wayland/XCB, FreeType, HarfBuzz, and Fontconfig.
-4. Notes, highlights, and bookmarks are stored in user/notes.db inside this
+4. All 28 resource packs (8 Bibles, interlinear, lexicon, cross-references,
+   14 commentaries/study notes, and 3 dictionaries/topical indexes) are included.
+5. Notes, highlights, and bookmarks are stored in user/notes.db inside this
    folder (portable mode via the graphe.portable marker file).
-
-Adding optional historical commentaries:
-- Extract graphe-<version>-commentaries.zip into this folder so packs land in
-  resources/<pack-id>/, then press Ctrl+L and click Rescan.
 """
 
 LINUX_LAUNCHER = """\
@@ -134,7 +149,7 @@ def make_zip(src_root: Path, out_zip: Path, prefix: str | None) -> None:
 
 def make_targz(src_root: Path, out_tar: Path, prefix: str) -> None:
     out_tar.parent.mkdir(parents=True, exist_ok=True)
-    with tarfile.open(out_tar, "w:gz") as tf:
+    with tarfile.open(out_tar, "w:gz", compresslevel=6) as tf:
         for path in sorted(src_root.rglob("*")):
             rel = path.relative_to(src_root)
             arc = (Path(prefix) / rel).as_posix()
@@ -154,7 +169,7 @@ def package_windows(version: str, binary: Path, out_dir: Path) -> Path:
         (stage / "QUICKSTART.txt").write_text(QUICKSTART_WINDOWS, encoding="utf-8")
         res = stage / "resources"
         copy_fonts(res)
-        for pid in CORE_PACKS:
+        for pid in BUNDLE_PACKS:
             copy_pack(pid, res)
         make_zip(stage, out_zip, prefix=bundle_name)
     return out_zip
@@ -203,18 +218,19 @@ def package_linux(version: str, binary: Path, wgpu_lib: Path, out_dir: Path) -> 
 
         res = stage / "resources"
         copy_fonts(res)
-        for pid in CORE_PACKS:
+        for pid in BUNDLE_PACKS:
             copy_pack(pid, res)
         make_targz(stage, out_tar, prefix=bundle_name)
     return out_tar
 
 
-def package_commentaries(version: str, out_dir: Path) -> Path:
-    out_zip = out_dir / f"graphe-{version}-commentaries.zip"
-    with tempfile.TemporaryDirectory(prefix="graphe-pkg-comm-") as td:
+def package_packs_cache(out_dir: Path) -> Path:
+    """Create a CI transfer archive containing all 28 built packs (for sharing across OS jobs)."""
+    out_zip = out_dir / "graphe-all-packs.zip"
+    with tempfile.TemporaryDirectory(prefix="graphe-pkg-packs-") as td:
         stage = Path(td)
         res = stage / "resources"
-        for pid in COMMENTARY_PACKS:
+        for pid in BUNDLE_PACKS:
             copy_pack(pid, res)
         make_zip(stage, out_zip, prefix=None)
     return out_zip
@@ -225,7 +241,7 @@ def main() -> int:
     ap.add_argument(
         "--target",
         required=True,
-        choices=["windows-x86_64", "linux-x86_64", "commentaries"],
+        choices=["windows-x86_64", "linux-x86_64", "packs-cache"],
     )
     ap.add_argument("--version", default="v0.1.0")
     ap.add_argument("--binary", default="")
@@ -241,7 +257,7 @@ def main() -> int:
         bin_path = Path(args.binary) if args.binary else ROOT / "graphe"
         archive = package_linux(args.version, bin_path, Path(args.wgpu_lib), out_dir)
     else:
-        archive = package_commentaries(args.version, out_dir)
+        archive = package_packs_cache(out_dir)
 
     digest = sha256_file(archive)
     size_mb = archive.stat().st_size / (1024 * 1024)

@@ -6,11 +6,6 @@ on:
     tags: ["v*"]
   pull_request:
   workflow_dispatch:
-    inputs:
-      build_commentaries:
-        description: "Also build optional historical commentary packs"
-        type: boolean
-        default: false
 
 permissions:
   contents: write
@@ -22,8 +17,65 @@ env:
   WGPU_VERSION: "v29.0.1.1"
 
 jobs:
+  build-packs:
+    name: Build & Verify All 28 Resource Packs
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Run pack-builder tests & build all 28 packs
+        run: |
+          python3 -m unittest discover -s pack-builder/tests -v
+          python3 pack-builder/build_starter_packs.py --download
+          python3 pack-builder/build_commentaries.py --download
+          python3 pack-builder/build_extra_packs.py --download
+
+      - name: Verify all Bible packs and SQLite integrity
+        run: |
+          python3 pack-builder/verify_pack.py --require-complete resources/bsb
+          python3 pack-builder/verify_pack.py --require-complete resources/kjv
+          python3 pack-builder/verify_pack.py --require-complete resources/web
+          python3 pack-builder/verify_pack.py --require-complete resources/asv
+          python3 pack-builder/verify_pack.py --require-complete resources/lsv
+          python3 pack-builder/verify_pack.py resources/gnt
+          python3 pack-builder/verify_pack.py resources/wlc
+          python3 pack-builder/verify_pack.py resources/sblgnt
+          python3 -c '
+          import sqlite3, tomllib, pathlib
+          req = ("schema_version","id","kind","name","short_name","language","direction","version","license","attribution")
+          packs = sorted(p for p in pathlib.Path("resources").iterdir() if p.is_dir() and (p / "manifest.toml").is_file())
+          assert len(packs) == 28, f"expected 28 packs, found {len(packs)}"
+          for p in packs:
+              m = tomllib.loads((p / "manifest.toml").read_text())
+              for k in req:
+                  assert k in m, f"{p}: missing {k}"
+              c = sqlite3.connect(p / "pack.db")
+              assert c.execute("PRAGMA integrity_check").fetchone()[0] == "ok", f"{p}: bad integrity"
+              assert c.execute("PRAGMA journal_mode").fetchone()[0].lower() == "delete", f"{p}: non-delete journal"
+              c.close()
+          print(f"VERIFIED ALL {len(packs)} PACKS OK")
+          '
+
+      - name: Archive built packs for OS build jobs
+        run: python3 packaging/package_release.py --target packs-cache
+
+      - name: Upload built packs archive
+        uses: actions/upload-artifact@v4
+        with:
+          name: graphe-all-packs
+          path: dist/graphe-all-packs.zip
+          compression-level: 0
+          retention-days: 1
+
   build-windows:
     name: Windows x86-64
+    needs: [build-packs]
     runs-on: windows-latest
     defaults:
       run:
@@ -38,6 +90,15 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Download built resource packs
+        uses: actions/download-artifact@v4
+        with:
+          name: graphe-all-packs
+          path: dist
+
+      - name: Extract resource packs into resources/
+        run: python -c "import zipfile; zipfile.ZipFile('dist/graphe-all-packs.zip').extractall('.')"
 
       - name: Set up MSVC developer environment
         uses: ilammy/msvc-dev-cmd@v1
@@ -72,16 +133,6 @@ jobs:
           $env:PATH = "$bloodDir;$env:PATH"
           blood --version
 
-      - name: Run pack-builder tests & build starter packs
-        run: |
-          $PSNativeCommandUseErrorActionPreference = $true
-          python -m unittest discover -s pack-builder/tests -v
-          python pack-builder/build_starter_packs.py --download
-          python pack-builder/verify_pack.py --require-complete resources/bsb
-          python pack-builder/verify_pack.py --require-complete resources/kjv
-          python pack-builder/verify_pack.py resources/gnt
-          python pack-builder/verify_pack.py resources/wlc
-
       - name: Check, lint, test, and build graphe.exe
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
@@ -90,7 +141,7 @@ jobs:
           blood test
           blood build graphe_gui.main -o graphe.exe
 
-      - name: Package portable Windows zip
+      - name: Package all-inclusive Windows zip
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
           $ver = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "dev-$($env:GITHUB_SHA.Substring(0, 7))" }
@@ -101,9 +152,11 @@ jobs:
         with:
           name: graphe-windows-x86_64
           path: dist/graphe-*-windows-x86_64-portable.zip
+          compression-level: 0
 
   build-linux:
     name: Linux x86-64
+    needs: [build-packs]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -113,6 +166,15 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+
+      - name: Download built resource packs
+        uses: actions/download-artifact@v4
+        with:
+          name: graphe-all-packs
+          path: dist
+
+      - name: Extract resource packs into resources/
+        run: python3 -c "import zipfile; zipfile.ZipFile('dist/graphe-all-packs.zip').extractall('.')"
 
       - name: Install native UI build libraries & patchelf
         run: |
@@ -145,15 +207,6 @@ jobs:
           echo "$blood_dir" >> "$GITHUB_PATH"
           "$blood_bin" --version
 
-      - name: Run pack-builder tests & build starter packs
-        run: |
-          python3 -m unittest discover -s pack-builder/tests -v
-          python3 pack-builder/build_starter_packs.py --download
-          python3 pack-builder/verify_pack.py --require-complete resources/bsb
-          python3 pack-builder/verify_pack.py --require-complete resources/kjv
-          python3 pack-builder/verify_pack.py resources/gnt
-          python3 pack-builder/verify_pack.py resources/wlc
-
       - name: Check, lint, test, and build graphe
         run: |
           blood check
@@ -161,7 +214,7 @@ jobs:
           blood test
           blood build graphe_gui.main -o graphe
 
-      - name: Package portable Linux tarball
+      - name: Package all-inclusive Linux tarball
         run: |
           if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
             ver="${GITHUB_REF_NAME}"
@@ -175,45 +228,18 @@ jobs:
         with:
           name: graphe-linux-x86_64
           path: dist/graphe-*-linux-x86_64-portable.tar.gz
-
-  build-commentaries:
-    name: Optional Commentary Packs
-    runs-on: ubuntu-latest
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.build_commentaries == true
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
-      - name: Build & package historical commentary packs
-        run: |
-          python3 pack-builder/build_commentaries.py --download
-          if [ "${GITHUB_REF_TYPE}" = "tag" ]; then
-            ver="${GITHUB_REF_NAME}"
-          else
-            ver="dev-${GITHUB_SHA:0:7}"
-          fi
-          python3 packaging/package_release.py --target commentaries --version "$ver"
-
-      - name: Upload commentary packs archive
-        uses: actions/upload-artifact@v4
-        with:
-          name: graphe-commentaries
-          path: dist/graphe-*-commentaries.zip
+          compression-level: 0
 
   release:
     name: Publish GitHub Release
     runs-on: ubuntu-latest
-    needs: [build-windows, build-linux, build-commentaries]
+    needs: [build-windows, build-linux]
     if: startsWith(github.ref, 'refs/tags/v')
     steps:
       - name: Download release artifacts
         uses: actions/download-artifact@v4
         with:
+          pattern: graphe-*-x86_64
           path: release-files
           merge-multiple: true
 
