@@ -353,7 +353,7 @@ priv fn ensure_user_schema(mut db: bsqlite.Database) needs { std.sys.Fs } fails 
 }
 
 priv fn open_user_db(db_path: str) -> bsqlite.Database needs { std.sys.Fs } fails { PackError } {
-    let parent = std.path.parent(db_path) ?? ""
+    let parent = std.path.parent_in(std.path.host_flavor(), db_path) ?? ""
     if !parent.is_empty() && parent != "." {
         try { std.sys.Fs.make_dir_all(parent)? } catch { _ => fail .Sql(.Io) }
     }

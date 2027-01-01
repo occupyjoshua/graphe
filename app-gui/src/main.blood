@@ -1495,7 +1495,7 @@ priv fn copy_pack_folder(src_dir: str, dst_root: str) -> Result<str, str> needs 
     if !(std.sys.Fs.exists(manifest) ?? false) || !(std.sys.Fs.exists(db) ?? false) {
         return .Err("Folder must contain manifest.toml and pack.db")
     }
-    let base = std.path.file_name(src) ?? "custom-pack"
+    let base = std.path.file_name_in(std.path.host_flavor(), src) ?? "custom-pack"
     if base.is_empty() || base == "." || base == ".." {
         return .Err("Invalid pack folder name")
     }
@@ -4900,7 +4900,7 @@ priv fn resolve_exe_dir(args: Vec<str>) -> str needs { std.sys.Fs } {
     if std.os.linux() {
         let link_res = try std.sys.Fs.read_link("/proc/self/exe")
         if link_res is .Ok(exe_link) {
-            let p = std.path.parent(exe_link) ?? ""
+            let p = std.path.parent_in(std.path.host_flavor(), exe_link) ?? ""
             if !p.is_empty() { return p }
         }
     }
@@ -4910,7 +4910,7 @@ priv fn resolve_exe_dir(args: Vec<str>) -> str needs { std.sys.Fs } {
             .Ok(r) => r,
             .Err(_) => raw.clone(),
         }
-        let p = std.path.parent(resolved) ?? ""
+        let p = std.path.parent_in(std.path.host_flavor(), resolved) ?? ""
         if !p.is_empty() { return p }
     }
     ""
