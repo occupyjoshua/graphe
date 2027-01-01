@@ -27,7 +27,7 @@ pub enum ThemeMode {
 pub fn ThemeMode.next(m: ThemeMode) -> ThemeMode {
     match m {
         .Obsidian => .Linen,
-        .Linen => .Blood,
+        .Linen => .Obsidian,
         .Blood => .Obsidian,
     }
 }
@@ -36,7 +36,7 @@ pub fn ThemeMode.label(m: ThemeMode) -> str {
     match m {
         .Obsidian => "Obsidian",
         .Linen => "Linen",
-        .Blood => "Blood",
+        .Blood => "Written in Blood",
     }
 }
 

@@ -24,3 +24,6 @@
 - [x] Prepare and publish the GitHub repository publicly (audit diff/secrets/licensing/README/CI, confirm before flipping visibility).
 - [ ] Optimize layout & workspace switching latency so changing layouts/panes is instant (skip redundant SQLite reloads and chapter re-tokenization when verse/packs haven't changed).
 - [ ] Redesign the Study Inspector tab selector so tabs read cleanly as clickable, uncluttered controls with clear active state and breathing room.
+- [x] Make Written in Blood a true Easter egg (hidden from normal theme cycle/UI, triggered by clicking the word "blood" in Scripture — plus CLI `--theme blood` / escape back to Obsidian/Linen).
+- [x] Re-shoot Graphe trailer spotlighting Archival Linen by default with a crisp swap to Warm Obsidian, fixing the Church Fathers command-palette freeze, and weaving a tasteful "Written in Blood" creative moment into the trailer/marketing.
+- [x] Publish a passing GitHub Release tag so the Releases sidebar and badge populate on GitHub.

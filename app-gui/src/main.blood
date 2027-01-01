@@ -122,7 +122,7 @@ pub enum Msg {
     CloseOverlay
     // Verse selection, inline word click, gutter rail, word study
     SelectVerse(i64)
-    ClickInlineWord { verse_id: i64, strongs: str }
+    ClickInlineWord { verse_id: i64, strongs: str, word_text: str }
     SetHighlight(str)
     ToggleBookmarkActive
     CopyActiveVerse
@@ -256,6 +256,7 @@ pub struct AppState {
     notes_sub_tab: NotesSubTab
     overlay: ActiveOverlay
     theme: ThemeMode
+    pre_blood_theme: ThemeMode = .Obsidian
     prose_size: f32
     line_spacing: u32 = 1u32
     measure_mode: u32 = 1u32
@@ -1956,6 +1957,38 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
+priv fn is_blood_easter_word(strongs: str, word_text: str) -> bool {
+    if strongs == "G129" || strongs == "H1818" {
+        return true
+    }
+    let n = word_text.len()
+    let start: u64 = 0u64
+    while start < n {
+        let b = word_text.byte(start)
+        let is_alpha = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)
+        if is_alpha { break }
+        start = start + 1u64
+    }
+    let end: u64 = n
+    while end > start {
+        let b = word_text.byte(end - 1u64)
+        let is_alpha = (b >= 65u8 && b <= 90u8) || (b >= 97u8 && b <= 122u8)
+        if is_alpha { break }
+        end = end - 1u64
+    }
+    if end - start != 5u64 { return false }
+    let c0 = word_text.byte(start)
+    let c1 = word_text.byte(start + 1u64)
+    let c2 = word_text.byte(start + 2u64)
+    let c3 = word_text.byte(start + 3u64)
+    let c4 = word_text.byte(start + 4u64)
+    (c0 == 66u8 || c0 == 98u8) &&
+    (c1 == 76u8 || c1 == 108u8) &&
+    (c2 == 79u8 || c2 == 111u8) &&
+    (c3 == 79u8 || c3 == 111u8) &&
+    (c4 == 68u8 || c4 == 100u8)
+}
+
 priv fn ascii_to_upper(s: str) -> str {
     let buf = std.bytes.Bytes.with_capacity(s.len())
     for i in 0u64..s.len() {
@@ -2251,8 +2284,8 @@ priv fn render_token_line(
             let is_sel = active_verse && !active_strongs.is_empty() && tk.strongs == active_strongs
             if is_sel {
                 v.col("${key_prefix}_wb_${verse.verse_id}_${wi}", ui.Box { w: .Hug, h: .Hug, gap: 0.0, style: word_box_plain }) { mut v =>
-                    if !tk.strongs.is_empty() {
-                        v.on_click(Msg.ClickInlineWord { verse_id: verse.verse_id, strongs: tk.strongs.clone() })
+                    if !tk.strongs.is_empty() || is_blood_easter_word(tk.strongs, tk.text) {
+                        v.on_click(Msg.ClickInlineWord { verse_id: verse.verse_id, strongs: tk.strongs.clone(), word_text: tk.text.clone() })
                     }
                     v.text("${key_prefix}_wt_${verse.verse_id}_${wi}", tk.text, word_txt_st)
                     v.rect("${key_prefix}_wul_${verse.verse_id}_${wi}", ui.Box { w: .Fill, h: .Fixed { pt: 1.5 }, style: word_ul_st })
@@ -2262,8 +2295,8 @@ priv fn render_token_line(
                 }
             } else {
                 v.row("${key_prefix}_wb_${verse.verse_id}_${wi}", ui.Box { w: .Hug, h: .Hug, style: word_box_plain }) { mut v =>
-                    if !tk.strongs.is_empty() {
-                        v.on_click(Msg.ClickInlineWord { verse_id: verse.verse_id, strongs: tk.strongs.clone() })
+                    if !tk.strongs.is_empty() || is_blood_easter_word(tk.strongs, tk.text) {
+                        v.on_click(Msg.ClickInlineWord { verse_id: verse.verse_id, strongs: tk.strongs.clone(), word_text: tk.text.clone() })
                     }
                     v.text("${key_prefix}_wt_${verse.verse_id}_${wi}", tk.text, word_txt_st)
                 }
@@ -4335,12 +4368,22 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         },
         .ToggleLexiconExpand => s.lexicon_expanded = !s.lexicon_expanded,
         .SetTheme(th) => {
+            if th is .Blood {
+                if !(s.theme is .Blood) { s.pre_blood_theme = s.theme }
+            } else {
+                s.pre_blood_theme = th
+            }
             s.theme = th
             s.toast = th.label()
             persist_workspace(mut s)
         },
         .CycleTheme => {
-            s.theme = s.theme.next()
+            if s.theme is .Blood {
+                s.theme = s.pre_blood_theme
+            } else {
+                s.theme = s.theme.next()
+                s.pre_blood_theme = s.theme
+            }
             s.toast = s.theme.label()
             s.overlay = .None
             persist_workspace(mut s)
@@ -4406,7 +4449,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             persist_workspace(mut s)
             s.toast = ""
         },
-        .ClickInlineWord { verse_id, strongs } => {
+        .ClickInlineWord { verse_id, strongs, word_text } => {
             if s.overlay is .AaPopover || s.overlay is .TransPopover || s.overlay is .LinkPopover { s.overlay = .None }
             s.pane1_menu_open = false
             s.pane2_menu_open = false
@@ -4422,18 +4465,30 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             s.range_end_vid = verse_id
             s.scrolled_verse = dec.verse
             s.scrolled_vid = verse_id
-            ensure_study_pane_open(mut s, .Greek)
-            if verse_changed {
-                refresh_anchored_study(mut s)
-            }
+            let blood_egg = is_blood_easter_word(strongs, word_text)
             if !strongs.is_empty() {
+                ensure_study_pane_open(mut s, .Greek)
+                if verse_changed {
+                    refresh_anchored_study(mut s)
+                }
                 s.word_occ_limit = 16i64
                 s.word_study_usage_mode = false
                 refresh_word_study(mut s, strongs, "", 0u32)
                 s.inspector_tab = .Greek
             }
+            if blood_egg {
+                if s.theme is .Blood {
+                    s.theme = s.pre_blood_theme
+                    s.toast = s.theme.label()
+                } else {
+                    s.pre_blood_theme = s.theme
+                    s.theme = .Blood
+                    s.toast = "Written in Blood"
+                }
+            } else {
+                s.toast = ""
+            }
             persist_workspace(mut s)
-            s.toast = ""
         },
         .SetHighlight(color) => {
             let vid = gutter_target_id(s)
@@ -5191,6 +5246,7 @@ pub fn main() -> u8 {
             notes_sub_tab: .Editor,
             overlay: .None,
             theme: init_theme,
+            pre_blood_theme: if init_theme is .Linen { .Linen } else { .Obsidian },
             prose_size: prefs.prose_size.to_f32(),
             line_spacing: prefs.line_spacing,
             measure_mode: prefs.measure_mode,
@@ -6058,5 +6114,17 @@ test "audit UI regressions: modal click bubbling, slash in import, note editor k
             assert !s.secondary_verses.is_empty()
             let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
         }
+
+        // 20. Written in Blood Easter egg: normal theme cycle only swaps Obsidian <-> Linen; clicking "blood" toggles Blood
+        on(mut s, Msg.SetTheme(.Linen), mut c_ws)
+        on(mut s, Msg.CycleTheme, mut c_ws)
+        assert s.theme is .Obsidian
+        on(mut s, Msg.CycleTheme, mut c_ws)
+        assert s.theme is .Linen
+        let eph_vid = graphe_core.encode_verse_id(49u32, 1u32, 7u32)
+        on(mut s, Msg.ClickInlineWord { verse_id: eph_vid, strongs: "G129", word_text: "blood," }, mut c_ws)
+        assert s.theme is .Blood
+        on(mut s, Msg.ClickInlineWord { verse_id: eph_vid, strongs: "G129", word_text: "blood," }, mut c_ws)
+        assert s.theme is .Linen
     }
 }

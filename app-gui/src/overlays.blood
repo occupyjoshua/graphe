@@ -107,7 +107,9 @@ pub fn build_palette_rows(s: AppState) -> Vec<PaletteRow> {
     // 3. Matching workspace actions, themes, and layouts
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "obsidian dark theme", title: "Theme: Obsidian", badge: "Theme" }, .SetTheme(.Obsidian))
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "linen light theme paper", title: "Theme: Linen", badge: "Theme" }, .SetTheme(.Linen))
-    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "blood crimson theme easter", title: "Theme: Blood", badge: "Theme" }, .SetTheme(.Blood))
+    if q.len() == 16u64 && ascii_contains_ci("written in blood", q) {
+        rows.push(PaletteRow { title: "Written in Blood", subtitle: "", badge: "Easter egg", action: .SetTheme(.Blood) })
+    }
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "focus reader single workspace", title: "Workspace: Focus", badge: "Workspace" }, .ApplyWorkspace("focus"))
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "study inspector split workspace", title: "Workspace: Study", badge: "Workspace" }, .ApplyWorkspace("study"))
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "workbench 3 pane parallel workspace", title: "Workspace: Workbench", badge: "Ctrl+\\" }, .ApplyWorkspace("workbench"))
@@ -965,7 +967,9 @@ pub fn draw_aa_popover(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                 v.row("aa_th_g", ui.Box { w: .Hug, h: .Hug, gap: 2.0, style: seg_wrap_st }) { mut v =>
                     seg_btn(mut v, "th_obs", "Obsidian", p, s.theme is .Obsidian, Msg.SetTheme(.Obsidian))
                     seg_btn(mut v, "th_lin", "Linen", p, s.theme is .Linen, Msg.SetTheme(.Linen))
-                    seg_btn(mut v, "th_bld", "Blood", p, s.theme is .Blood, Msg.SetTheme(.Blood))
+                    if s.theme is .Blood {
+                        seg_btn(mut v, "th_bld", "Blood", p, true, Msg.SetTheme(.Blood))
+                    }
                 }
             }
             hairline_h(mut v, "aa_d4", p.hairline)

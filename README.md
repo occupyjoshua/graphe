@@ -14,7 +14,7 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/hero-dark.png">
     <source media="(prefers-color-scheme: light)" srcset="assets/screenshots/hero-light.png">
-    <img src="assets/screenshots/hero-dark.png" alt="Graphe reading John 1:1 with the Greek word study inspector open on logos (G3056)" width="100%">
+    <img src="assets/screenshots/hero-light.png" alt="Graphe reading John 1:1 with the Greek word study inspector open on logos (G3056)" width="100%">
   </picture>
 </p>
 
@@ -36,7 +36,7 @@ https://github.com/user-attachments/assets/1bcf0c5b-c84d-438a-b539-facebe9221c8
 </table>
 
 <details>
-<summary>More screenshots (Command palette, Book picker, Archival Linen, Written in Blood)</summary>
+<summary>More screenshots (Command palette, Book picker, Archival Linen, Warm Obsidian)</summary>
 <br>
 <table>
   <tr>
@@ -55,8 +55,8 @@ https://github.com/user-attachments/assets/1bcf0c5b-c84d-438a-b539-facebe9221c8
       <br><sub>Archival Linen theme (<code>Ctrl+Shift+T</code>).</sub>
     </td>
     <td width="50%">
-      <img src="assets/screenshots/theme-blood.png" alt="Written in Blood theme" width="100%">
-      <br><sub>Written in Blood theme with EB Garamond and rubricated chapter initial.</sub>
+      <img src="assets/screenshots/hero-dark.png" alt="Warm Obsidian dark theme" width="100%">
+      <br><sub>Warm Obsidian theme (<code>Ctrl+Shift+T</code>).</sub>
     </td>
   </tr>
 </table>
@@ -109,7 +109,7 @@ To build or import custom packs (Bibles, commentaries, cross-references, interli
 | `Ctrl+B` | Toggle bookmark on active verse |
 | `Ctrl+Shift+F` | Toggle Zen reading mode |
 | `[` / `]` or `Alt+Left` / `Alt+Right` | Previous / next chapter |
-| `Ctrl+Shift+T` | Cycle theme (Warm Obsidian, Archival Linen, Written in Blood) |
+| `Ctrl+Shift+T` | Toggle theme (Obsidian / Linen) |
 | `Esc` | Close overlay, exit Zen mode, or step back a column |
 
 Right-click any English, Greek, or Hebrew word or verse for word study, 5-color highlights, notes, bookmarks, or formatted copying.
@@ -120,7 +120,7 @@ Right-click any English, Greek, or Hebrew word or verse for word study, 5-color 
 ./graphe --jump "John 1:1" --strongs G3056 --layout inspector
 ./graphe --jump "Gen 1:1" --strongs H7225 --workspace original
 ./graphe --jump "John 1:1" --workspace exegesis --theme linen
-./graphe --theme blood --resources-dir ./resources --data-dir ./user
+./graphe --resources-dir ./resources --data-dir ./user
 ```
 
 </details>

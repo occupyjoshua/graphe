@@ -477,7 +477,9 @@ pub fn draw_prefs_modal(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                     v.row("pr_th_g", ui.Box { w: .Hug, h: .Hug, gap: 2.0, style: seg_wrap_st }) { mut v =>
                                         seg_btn(mut v, "pr_th_obs", "Obsidian", p, s.theme is .Obsidian, Msg.SetTheme(.Obsidian))
                                         seg_btn(mut v, "pr_th_lin", "Linen", p, s.theme is .Linen, Msg.SetTheme(.Linen))
-                                        seg_btn(mut v, "pr_th_bld", "Blood", p, s.theme is .Blood, Msg.SetTheme(.Blood))
+                                        if s.theme is .Blood {
+                                            seg_btn(mut v, "pr_th_bld", "Blood", p, true, Msg.SetTheme(.Blood))
+                                        }
                                     }
                                 }
 

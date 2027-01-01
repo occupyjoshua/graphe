@@ -60,7 +60,7 @@ Shortcuts:
   Ctrl+I             Toggle inspector
   Ctrl+\\             Toggle workbench (BSB | KJV | Inspector)
   [ / ]              Previous / next chapter
-  Ctrl+Shift+T       Cycle theme (Obsidian, Linen, Blood)
+  Ctrl+Shift+T       Toggle theme (Obsidian / Linen)
   Esc                Close overlay or step back a layout
 """
 
