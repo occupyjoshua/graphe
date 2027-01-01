@@ -1,7 +1,7 @@
 # NOW — Graphe Status
 
 - **Target:** Offline Bible study desktop app.
-- **Milestone:** **Customizable Workspaces, Right-Click Study Menu, & Full Linked Greek/Hebrew Texts Verified (Public Release Ready)**
+- **Milestone:** **Public GitHub Repo Polish & 1080p60 Trailer Ready**
 
 ## Current State (Verified)
 1. **Offline Resource Packs (`pack-builder/` -> `resources/*/pack.db`):**

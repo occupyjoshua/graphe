@@ -1,0 +1,41 @@
+name: Bug report
+description: Report a crash, rendering issue, or incorrect search or pack behavior.
+labels: ["bug"]
+body:
+  - type: input
+    id: version
+    attributes:
+      label: Version or commit
+      placeholder: v0.1.0 or git commit hash
+    validations:
+      required: true
+
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      options:
+        - Windows (x86-64)
+        - Linux (Wayland)
+        - Linux (X11 / XCB)
+        - Built from source
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. Open John 1:1 in BSB
+        2. Press Ctrl+I and click ...
+    validations:
+      required: true
+
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs actual behavior
+      placeholder: Describe what happened and attach a screenshot if relevant.
+    validations:
+      required: true

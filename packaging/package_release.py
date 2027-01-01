@@ -194,10 +194,10 @@ def package_linux(version: str, binary: Path, wgpu_lib: Path, out_dir: Path) -> 
         icons_dir = stage / "icons"
         icons_dir.mkdir(parents=True, exist_ok=True)
         for src_name, dst_name in [
-            ("graphe-icon-01-rubric-gamma.svg", "graphe.svg"),
-            ("graphe-icon-01-rubric-gamma-256.png", "graphe-256.png"),
+            ("graphe.svg", "graphe.svg"),
+            ("graphe-256.png", "graphe-256.png"),
         ]:
-            src_ic = ROOT / "design" / "icons" / src_name
+            src_ic = ROOT / "assets" / "icons" / src_name
             if src_ic.is_file():
                 shutil.copy2(src_ic, icons_dir / dst_name)
 

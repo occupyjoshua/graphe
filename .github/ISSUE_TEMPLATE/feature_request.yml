@@ -1,0 +1,23 @@
+name: Feature or resource pack request
+description: Propose a study workflow improvement or an open-licensed resource pack.
+labels: ["enhancement"]
+body:
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Category
+      options:
+        - Study workflow / UI
+        - Resource pack (Bible, lexicon, commentary, cross-references)
+        - Pack builder / importer
+        - Packaging / platform support
+    validations:
+      required: true
+
+  - type: textarea
+    id: summary
+    attributes:
+      label: Description
+      placeholder: State what is needed, why it helps, and (for resource packs) the upstream source and license.
+    validations:
+      required: true

@@ -22,3 +22,5 @@
 - [x] Right-click context menu on Bible text (word study, inline highlight swatches, copy, note, bookmark, enabled study tabs, display & preferences).
 - [x] Make full Greek (NT) and Hebrew (OT) original-language texts available as standalone readable/linkable Bible packs (selectable in Pane 1 / Pane 2, clickable words linked to Strong's/lexicon/study panes).
 - [x] Prepare and publish the GitHub repository publicly (audit diff/secrets/licensing/README/CI, confirm before flipping visibility).
+- [ ] Optimize layout & workspace switching latency so changing layouts/panes is instant (skip redundant SQLite reloads and chapter re-tokenization when verse/packs haven't changed).
+- [ ] Redesign the Study Inspector tab selector so tabs read cleanly as clickable, uncluttered controls with clear active state and breathing room.
