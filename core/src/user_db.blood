@@ -81,6 +81,8 @@ pub struct WorkspacePrefs {
     pub zen_mode: bool = false
     pub enabled_tabs: str = "greek,xrefs,parallel,comm,topics,notes,search"
     pub show_gutter_rail: bool = true
+    pub show_sidebar: bool = false
+    pub show_tab_bar: bool = false
     pub inline_word_clicks: bool = true
     pub startup_workspace: str = "last"
     pub bible_priority: str = ""
@@ -131,6 +133,8 @@ pub fn default_workspace_prefs() -> WorkspacePrefs {
         zen_mode: false,
         enabled_tabs: "greek,xrefs,parallel,comm,topics,notes,search",
         show_gutter_rail: true,
+        show_sidebar: false,
+        show_tab_bar: false,
         inline_word_clicks: true,
         startup_workspace: "last",
         bible_priority: "",
@@ -493,6 +497,8 @@ pub fn load_workspace_prefs(db_path: str) -> WorkspacePrefs needs { std.sys.Fs }
                     }
                 },
                 "show_gutter_rail" => prefs.show_gutter_rail = v != "0",
+                "show_sidebar" => prefs.show_sidebar = v == "1",
+                "show_tab_bar" => prefs.show_tab_bar = v == "1",
                 "inline_word_clicks" => prefs.inline_word_clicks = v != "0",
                 "startup_workspace" => if !v.is_empty() { prefs.startup_workspace = v },
                 "bible_priority" => prefs.bible_priority = v,
@@ -583,6 +589,8 @@ pub fn save_workspace_prefs(db_path: str, prefs: WorkspacePrefs) needs { std.sys
     put_ws_kv(mut db, "zen_mode", if prefs.zen_mode { "1" } else { "0" })?
     put_ws_kv(mut db, "enabled_tabs", prefs.enabled_tabs)?
     put_ws_kv(mut db, "show_gutter_rail", if prefs.show_gutter_rail { "1" } else { "0" })?
+    put_ws_kv(mut db, "show_sidebar", if prefs.show_sidebar { "1" } else { "0" })?
+    put_ws_kv(mut db, "show_tab_bar", if prefs.show_tab_bar { "1" } else { "0" })?
     put_ws_kv(mut db, "inline_word_clicks", if prefs.inline_word_clicks { "1" } else { "0" })?
     put_ws_kv(mut db, "startup_workspace", prefs.startup_workspace)?
     put_ws_kv(mut db, "bible_priority", prefs.bible_priority)?

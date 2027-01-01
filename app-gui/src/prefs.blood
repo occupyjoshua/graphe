@@ -162,6 +162,12 @@ pub fn draw_workspace_popover(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                         }
                     }
 
+                    v.row("ws_chrome_r", ui.Box { w: .Fill, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                        ghost_btn(mut v, "ws_tog_sb", "Sidebar", p, s.show_sidebar, Msg.ToggleSidebar)
+                        ghost_btn(mut v, "ws_tog_tb", "Tab bar", p, s.show_tab_bar, Msg.ToggleTabBar)
+                        ghost_btn(mut v, "ws_tpl_btn", "Templates…", p, false, Msg.OpenTemplatePicker)
+                    }
+
                     v.row("ws_cols_r", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
                         v.text("ws_cols_l", "Columns", lbl_st)
                         v.row("ws_cols_g", ui.Box { w: .Hug, h: .Hug, gap: 2.0, style: seg_wrap_st }) { mut v =>
@@ -414,6 +420,8 @@ pub fn draw_prefs_modal(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                 hairline_h(mut v, "pc_div1", p.hairline)
                                 v.text("pc_h2", "Workspace chrome", sec_st)
                                 draw_pref_toggle_row(mut v, "pt_rail", "Center annotation rail", "Highlight dots, note, copy, and bookmark strip in 2-pane mode", s.show_gutter_rail, p, Msg.ToggleShowGutterRail)
+                                draw_pref_toggle_row(mut v, "pt_sb", "Left sidebar", "Quick access to workspace tabs, layouts, bookmarks, and notes (Ctrl+Shift+S)", s.show_sidebar, p, Msg.ToggleSidebar)
+                                draw_pref_toggle_row(mut v, "pt_tb", "Workspace tab bar", "Show live multi-tab workspace bar below the top bar (Ctrl+Shift+B)", s.show_tab_bar, p, Msg.ToggleTabBar)
                                 draw_pref_toggle_row(mut v, "pt_iwc", "Inline word clicks", "Click individual English words to open their Strong's lemma", s.inline_word_clicks, p, Msg.ToggleInlineWordClicks)
 
                                 hairline_h(mut v, "pc_div2", p.hairline)
@@ -1005,6 +1013,8 @@ pub fn draw_pane_menu_popover(s: AppState, p: Palette, mut v: ui.View<Msg>) {
 
             if can_close {
                 hairline_h(mut v, "pm_d2", p.hairline)
+                draw_ctx_row(mut v, "pm_flt", "Float pane", "Ctrl+Shift+P", p, Msg.FloatTilePane(pid))
+                draw_ctx_row(mut v, "pm_min", "Minimize pane", "Ctrl+M", p, Msg.MinimizeTilePane(pid))
                 draw_ctx_row(mut v, "pm_rst", "Reset split sizes", "", p, Msg.ResetPaneWidths)
                 draw_ctx_row(mut v, "pm_cls", "Close pane", "Ctrl+W", p, Msg.CloseTilePane(pid))
             }
@@ -1107,6 +1117,564 @@ pub fn draw_drag_dock_overlay(s: AppState, p: Palette, mut v: ui.View<Msg>) {
             v.row("dock_ghost_chip", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center, style: ghost_st }) { mut v =>
                 draw_icon_grip_h(mut v, "dock_ghost_ic", p.muted)
                 v.text("dock_ghost_lbl", pane_role_label(drag_role), ghost_txt_st)
+            }
+        }
+    }
+}
+
+// ============================================================================
+// PHASE 2: WORKSPACE TAB BAR, LEFT SIDEBAR, & VISUAL LAYOUT TEMPLATE PICKER
+// ============================================================================
+pub fn draw_workspace_tab_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
+    if s.zen_mode || !s.show_tab_bar { return }
+    let bar_st = v.style(ui.Style {
+        bg: .Some(p.well),
+        pad: ui.Insets.xy(2.0, 0.0),
+    })
+    let tab_st = v.style(ui.Style {
+        bg: .Some(p.surface),
+        hover_bg: .Some(p.elevated),
+        border: .Some(p.hairline),
+        border_w: 1.0,
+        radius: 4.0,
+        pad: ui.Insets.xy(9.0, 0.0),
+    })
+    let tab_act_st = v.style(ui.Style {
+        bg: .Some(p.elevated),
+        hover_bg: .Some(p.elevated),
+        border: .Some(p.rubric_border),
+        border_w: 1.0,
+        radius: 4.0,
+        pad: ui.Insets.xy(9.0, 0.0),
+    })
+    let lbl_st = v.style(ui.Style {
+        color: .Some(p.secondary),
+        hover_color: .Some(p.text),
+        inherit_hover: true,
+        font: ui_font(11.0, ui.FACE_MEDIUM),
+    })
+    let lbl_act_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: ui_font(11.0, ui.FACE_SEMIBOLD),
+    })
+    let ref_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: mono_font(10.0),
+    })
+    let icon_btn_st = v.style(ui.Style {
+        hover_bg: .Some(p.elevated),
+        border: .Some(p.hairline),
+        border_w: 1.0,
+        radius: 4.0,
+        pad: ui.Insets.xy(6.0, 0.0),
+    })
+    let x_btn_st = v.style(ui.Style {
+        hover_bg: .Some(p.hover),
+        radius: 3.0,
+    })
+
+    let tab_cnt = s.ws_tabs.len()
+    v.row("ws_tab_bar", ui.Box { w: .Fill, h: .Fixed { pt: 28.0 }, justify: .SpaceBetween, align: .Center, gap: 6.0, style: bar_st }) { mut v =>
+        v.row("ws_tabs_l", ui.Box { w: .Fill, h: .Fill, gap: 5.0, align: .Center }) { mut v =>
+            let ti: u64 = 0u64
+            for tab in s.ws_tabs {
+                let is_act = ti == s.active_ws_tab
+                let t_ref = if is_act {
+                    chapter_crumb(s.book_id, s.chapter)
+                } else {
+                    chapter_crumb(tab.book_id, tab.chapter)
+                }
+                let t_title = if is_act {
+                    active_workspace_label(s)
+                } else {
+                    tab.title.clone()
+                }
+                v.row("wtab_${tab.id}", ui.Box { w: .Hug, h: .Fixed { pt: 26.0 }, gap: 6.0, align: .Center, style: if is_act { tab_act_st } else { tab_st } }) { mut v =>
+                    v.on_click(Msg.SwitchWorkspaceTab(tab.id))
+                    v.text("wtabt_${tab.id}", t_title, if is_act { lbl_act_st } else { lbl_st })
+                    v.text("wtabr_${tab.id}", t_ref, ref_st)
+                    if tab_cnt > 1u64 {
+                        v.row("wtabx_${tab.id}", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 16.0 }, align: .Center, justify: .Center, style: x_btn_st }) { mut v =>
+                            v.on_click(Msg.CloseWorkspaceTab(tab.id))
+                            draw_icon_close(mut v, "wtabxi_${tab.id}", p.muted)
+                        }
+                    }
+                }
+                ti = ti + 1u64
+            }
+            if tab_cnt < 8u64 {
+                v.row("wtab_new", ui.Box { w: .Fixed { pt: 26.0 }, h: .Fixed { pt: 26.0 }, align: .Center, justify: .Center, style: icon_btn_st }) { mut v =>
+                    v.on_click(Msg.NewWorkspaceTab)
+                    draw_icon_plus(mut v, "wtab_new_ic", p.secondary)
+                }
+                attach_tooltip(mut v, "New workspace tab (Ctrl+T)")
+            }
+        }
+        v.row("ws_tabs_r", ui.Box { w: .Hug, h: .Fill, gap: 4.0, align: .Center }) { mut v =>
+            v.row("wtab_tpl", ui.Box { w: .Hug, h: .Fixed { pt: 24.0 }, gap: 5.0, align: .Center, style: icon_btn_st }) { mut v =>
+                v.on_click(Msg.OpenTemplatePicker)
+                draw_icon_grid(mut v, "wtab_tpl_ic", p.secondary)
+                v.text("wtab_tpl_l", "Templates", lbl_st)
+            }
+            attach_tooltip(mut v, "Visual layout templates")
+        }
+    }
+}
+
+pub fn draw_left_sidebar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
+    if s.zen_mode || !s.show_sidebar { return }
+    let rail_st = v.style(ui.Style {
+        bg: .Some(p.surface),
+        clip_children: true,
+    })
+    let sec_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: ui_font(10.0, ui.FACE_SEMIBOLD),
+    })
+    let row_st = v.style(ui.Style {
+        hover_bg: .Some(p.hover),
+        radius: 4.0,
+        pad: ui.Insets.xy(7.0, 5.0),
+    })
+    let row_act_st = v.style(ui.Style {
+        bg: .Some(p.rubric_soft),
+        hover_bg: .Some(p.rubric_soft),
+        border: .Some(p.rubric_border),
+        border_w: 1.0,
+        radius: 4.0,
+        pad: ui.Insets.xy(7.0, 5.0),
+    })
+    let lbl_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: ui_font(11.5, ui.FACE_MEDIUM),
+    })
+    let sub_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: mono_font(10.0),
+    })
+    let tpl_card_st = v.style(ui.Style {
+        bg: .Some(p.well),
+        hover_bg: .Some(p.elevated),
+        border: .Some(p.hairline),
+        hover_border: .Some(p.border_strong),
+        border_w: 1.0,
+        radius: 5.0,
+        pad: ui.Insets.all(6.0),
+    })
+    let tpl_act_st = v.style(ui.Style {
+        bg: .Some(p.rubric_soft),
+        hover_bg: .Some(p.rubric_soft),
+        border: .Some(p.rubric_border),
+        border_w: 1.0,
+        radius: 5.0,
+        pad: ui.Insets.all(6.0),
+    })
+    let tpl_lbl_st = v.style(ui.Style {
+        color: .Some(p.secondary),
+        font: ui_font(10.0, ui.FACE_MEDIUM),
+    })
+
+    let cur_tree = tile_serialize(s.tiles)
+    let tpls = builtin_layout_templates()
+
+    v.stack("left_sidebar", ui.Box { w: .Fixed { pt: 224.0 }, h: .Fill, style: rail_st }) { mut v =>
+        draw_manuscript_border(mut v, "sb_frame", p, s.theme)
+        v.col("sb_inner", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(16.0), gap: 8.0 }) { mut v =>
+            v.row("sb_hdr", ui.Box { w: .Fill, h: .Fixed { pt: 24.0 }, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.text("sb_ttl", "Workspaces", sec_st)
+                draw_icon_close_btn(mut v, "sb_close", p, Msg.ToggleSidebar)
+                attach_tooltip(mut v, "Hide sidebar (Ctrl+Shift+S)")
+            }
+            hairline_h(mut v, "sb_d0", p.hairline)
+
+            v.scroll("sb_scroll", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                v.col("sb_body", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+                    // 1. Live workspace tabs
+                    v.col("sb_tabs_sec", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                        v.row("sb_tabs_h", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                            v.text("sb_tabs_l", "Open tabs (${s.ws_tabs.len()})", sec_st)
+                            if s.ws_tabs.len() < 8u64 {
+                                ghost_btn(mut v, "sb_new_tab", "+ New", p, false, Msg.NewWorkspaceTab)
+                            }
+                        }
+                        let ti: u64 = 0u64
+                        for tab in s.ws_tabs {
+                            let is_act = ti == s.active_ws_tab
+                            let t_ref = if is_act { chapter_crumb(s.book_id, s.chapter) } else { chapter_crumb(tab.book_id, tab.chapter) }
+                            let t_ttl = if is_act { active_workspace_label(s) } else { tab.title.clone() }
+                            v.row("sbtab_${tab.id}", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, gap: 4.0, style: if is_act { row_act_st } else { row_st } }) { mut v =>
+                                v.on_click(Msg.SwitchWorkspaceTab(tab.id))
+                                v.col("sbtabl_${tab.id}", ui.Box { w: .Fill, h: .Hug, gap: 1.0 }) { mut v =>
+                                    v.text("sbtabn_${tab.id}", t_ttl, lbl_st)
+                                    v.text("sbtabr_${tab.id}", t_ref, sub_st)
+                                }
+                                if s.ws_tabs.len() > 1u64 {
+                                    draw_icon_close_btn(mut v, "sbtabx_${tab.id}", p, Msg.CloseWorkspaceTab(tab.id))
+                                }
+                            }
+                            ti = ti + 1u64
+                        }
+                    }
+
+                    hairline_h(mut v, "sb_d1", p.hairline)
+
+                    // 2. Visual layout template grid (top 6 compact thumbnails + All templates...)
+                    v.col("sb_tpl_sec", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+                        v.row("sb_tpl_h", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                            v.text("sb_tpl_l", "Layouts", sec_st)
+                            ghost_btn(mut v, "sb_tpl_all", "All…", p, false, Msg.OpenTemplatePicker)
+                        }
+                        let show_cnt = std.num.min(6u64, tpls.len())
+                        let ri: u64 = 0u64
+                        while ri < show_cnt {
+                            let end_i = std.num.min(ri + 2u64, show_cnt)
+                            v.row("sbtplr_${ri}", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
+                                for idx in ri..end_i {
+                                    let tpl = tpls[idx]
+                                    let is_act = s.active_workspace == tpl.id || cur_tree == tpl.tree
+                                    let tree_copy = tpl.tree.clone()
+                                    v.col("sbtpl_${tpl.id}", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center, style: if is_act { tpl_act_st } else { tpl_card_st } }) { mut v =>
+                                        v.on_click(Msg.ApplyLayoutTemplate(tpl.id.clone()))
+                                        v.canvas("sbtplc_${tpl.id}", ui.Size { w: 72.0, h: 42.0 }) { mut c, _t =>
+                                            draw_layout_wireframe(mut c, tree_copy, 72.0, 42.0, is_act, p)
+                                        }
+                                        v.text("sbtpln_${tpl.id}", tpl.name, tpl_lbl_st)
+                                    }
+                                }
+                            }
+                            ri = end_i
+                        }
+                        v.row("sb_split_r", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                            ghost_btn(mut v, "sb_sr", "Split right", p, false, Msg.SplitPane { pane_id: s.tiles.focused_pane, axis: .Horizontal })
+                            ghost_btn(mut v, "sb_sd", "Split down", p, false, Msg.SplitPane { pane_id: s.tiles.focused_pane, axis: .Vertical })
+                        }
+                    }
+
+                    // 3. Saved bookmarks quick jump
+                    if !s.bookmarks.is_empty() {
+                        hairline_h(mut v, "sb_d2", p.hairline)
+                        v.col("sb_bm_sec", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                            v.text("sb_bm_h", "Bookmarks (${s.bookmarks.len()})", sec_st)
+                            let bi: u64 = 0u64
+                            for bm in s.bookmarks {
+                                if bi >= 6u64 { break }
+                                let dec = graphe_core.decode_verse_id(bm.verse_id)
+                                v.row("sbbm_${bm.id}", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, style: row_st }) { mut v =>
+                                    v.on_click(Msg.OpenHit { book_id: dec.book_id, chapter: dec.chapter, verse: dec.verse })
+                                    v.text("sbbml_${bm.id}", bm.label, lbl_st)
+                                }
+                                bi = bi + 1u64
+                            }
+                        }
+                    }
+
+                    // 4. Recent notes quick jump
+                    if !s.recent_notes.is_empty() {
+                        hairline_h(mut v, "sb_d3", p.hairline)
+                        v.col("sb_nt_sec", ui.Box { w: .Fill, h: .Hug, gap: 3.0 }) { mut v =>
+                            v.text("sb_nt_h", "Recent notes", sec_st)
+                            let ni: u64 = 0u64
+                            for nt in s.recent_notes {
+                                if ni >= 5u64 { break }
+                                let nref = graphe_core.format_verse_range_ref(nt.verse_id, nt.end_verse_id)
+                                v.row("sbnt_${nt.id}", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, style: row_st }) { mut v =>
+                                    v.on_click(Msg.OpenNote { verse_id: nt.verse_id })
+                                    v.text("sbntl_${nt.id}", nref, lbl_st)
+                                }
+                                ni = ni + 1u64
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn draw_layout_template_picker(s: AppState, p: Palette, mut v: ui.View<Msg>) {
+    let scrim_st = v.style(ui.Style {
+        bg: .Some(p.scrim),
+        overlay: true,
+        pad: ui.Insets.all(28.0),
+    })
+    let modal_st = v.style(ui.Style {
+        bg: .Some(p.elevated),
+        border: .Some(p.border_strong),
+        border_w: 1.0,
+        radius: 10.0,
+        shadow_blur: 32.0,
+        shadow_dy: 14.0,
+        shadow_alpha: p.shadow_alpha,
+        pad: ui.Insets.all(18.0),
+    })
+    let title_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: ui_font(15.0, ui.FACE_SEMIBOLD),
+    })
+    let sub_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: ui_font(11.5, ui.FACE_REGULAR),
+    })
+    let sec_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: ui_font(10.5, ui.FACE_SEMIBOLD),
+    })
+    let card_st = v.style(ui.Style {
+        bg: .Some(p.surface),
+        hover_bg: .Some(p.hover),
+        border: .Some(p.hairline),
+        hover_border: .Some(p.border_strong),
+        border_w: 1.0,
+        radius: 7.0,
+        pad: ui.Insets.all(10.0),
+    })
+    let card_act_st = v.style(ui.Style {
+        bg: .Some(p.rubric_soft),
+        hover_bg: .Some(p.rubric_soft),
+        border: .Some(p.rubric_border),
+        border_w: 1.0,
+        radius: 7.0,
+        pad: ui.Insets.all(10.0),
+    })
+    let name_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: ui_font(12.0, ui.FACE_SEMIBOLD),
+    })
+    let desc_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: ui_font(10.5, ui.FACE_REGULAR),
+    })
+
+    let tpls = builtin_layout_templates()
+    let cur_tree = tile_serialize(s.tiles)
+
+    v.col("tpl_scrim", ui.Box { w: .Fill, h: .Fill, align: .Center, justify: .Center, style: scrim_st }) { mut v =>
+        v.on_click(Msg.CloseOverlay)
+        v.col("tpl_modal", ui.Box { w: .Fill, max_w: 720.0, h: .Hug, max_h: 600.0, gap: 12.0, style: modal_st }) { mut v =>
+            v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.CloseOverlay)
+
+            v.row("tpl_hdr", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
+                v.col("tpl_hdr_l", ui.Box { w: .Hug, h: .Hug, gap: 2.0 }) { mut v =>
+                    v.text("tpl_ttl", "Layout templates", title_st)
+                    v.text("tpl_sub", "Pick a pane arrangement or apply a saved custom layout", sub_st)
+                }
+                draw_icon_close_btn(mut v, "tpl_close", p, Msg.CloseOverlay)
+            }
+            hairline_h(mut v, "tpl_d0", p.hairline)
+
+            v.scroll("tpl_scroll", ui.Box { w: .Fill, h: .Hug, max_h: 470.0 }) { mut v =>
+                v.col("tpl_body", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
+                    let ti: u64 = 0u64
+                    while ti < tpls.len() {
+                        let end_i = std.num.min(ti + 4u64, tpls.len())
+                        v.row("tpl_row_${ti}", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+                            for idx in ti..end_i {
+                                let tpl = tpls[idx]
+                                let is_act = s.active_workspace == tpl.id || cur_tree == tpl.tree
+                                let t_tree = tpl.tree.clone()
+                                v.col("tpl_c_${tpl.id}", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center, style: if is_act { card_act_st } else { card_st } }) { mut v =>
+                                    v.on_click(Msg.ApplyLayoutTemplate(tpl.id.clone()))
+                                    v.canvas("tpl_cv_${tpl.id}", ui.Size { w: 128.0, h: 74.0 }) { mut c, _t =>
+                                        draw_layout_wireframe(mut c, t_tree, 128.0, 74.0, is_act, p)
+                                    }
+                                    v.text("tpl_nm_${tpl.id}", tpl.name, name_st)
+                                    v.text("tpl_ds_${tpl.id}", tpl.subtitle, desc_st)
+                                }
+                            }
+                        }
+                        ti = end_i
+                    }
+
+                    if !s.custom_workspaces.is_empty() {
+                        hairline_h(mut v, "tpl_d1", p.hairline)
+                        v.text("tpl_cu_h", "Saved custom layouts", sec_st)
+                        let ci: u64 = 0u64
+                        while ci < s.custom_workspaces.len() {
+                            let end_c = std.num.min(ci + 4u64, s.custom_workspaces.len())
+                            v.row("tpl_crow_${ci}", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
+                                for idx in ci..end_c {
+                                    let cw = s.custom_workspaces[idx]
+                                    let is_act = s.active_workspace == cw.id
+                                    let cw_tree = if !cw.layout_tree.is_empty() {
+                                        cw.layout_tree.clone()
+                                    } else {
+                                        tile_serialize(tile_from_legacy(
+                                            parse_pane_role(cw.pane2_role),
+                                            parse_pane_role(cw.pane3_role),
+                                            cw.split_2_pct,
+                                            cw.split_3_p1_pct,
+                                            cw.split_3_p2_pct,
+                                        ))
+                                    }
+                                    v.col("tpl_cu_${cw.id}", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Center, style: if is_act { card_act_st } else { card_st } }) { mut v =>
+                                        v.on_click(Msg.ApplyWorkspace(cw.id.clone()))
+                                        v.canvas("tpl_cuv_${cw.id}", ui.Size { w: 128.0, h: 74.0 }) { mut c, _t =>
+                                            draw_layout_wireframe(mut c, cw_tree, 128.0, 74.0, is_act, p)
+                                        }
+                                        v.text("tpl_cun_${cw.id}", cw.name, name_st)
+                                    }
+                                }
+                            }
+                            ci = end_c
+                        }
+                    }
+                }
+            }
+        }
+        v.on_input_masked(ui.InputMask.of(.Down), { move _ev => .Take })
+    }
+}
+
+// ============================================================================
+// PHASE 3: MINIMIZED PANE DOCK & NON-MODAL FLOATING PANE WINDOW
+// ============================================================================
+pub fn draw_minimized_dock(s: AppState, p: Palette, mut v: ui.View<Msg>) {
+    if s.zen_mode || s.minimized_panes.is_empty() { return }
+    let dock_st = v.style(ui.Style {
+        bg: .Some(p.surface),
+        border: .Some(p.hairline),
+        border_w: 1.0,
+        radius: 5.0,
+        pad: ui.Insets.xy(10.0, 0.0),
+    })
+    let lbl_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: ui_font(10.5, ui.FACE_SEMIBOLD),
+    })
+    let chip_st = v.style(ui.Style {
+        bg: .Some(p.elevated),
+        hover_bg: .Some(p.hover),
+        border: .Some(p.border_strong),
+        border_w: 1.0,
+        radius: 4.0,
+        pad: ui.Insets.xy(8.0, 3.0),
+    })
+    let chip_txt_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: ui_font(11.0, ui.FACE_MEDIUM),
+    })
+    let x_st = v.style(ui.Style {
+        hover_bg: .Some(p.hover),
+        radius: 3.0,
+    })
+
+    v.row("min_dock", ui.Box { w: .Fill, h: .Fixed { pt: 32.0 }, justify: .SpaceBetween, align: .Center, gap: 8.0, style: dock_st }) { mut v =>
+        v.row("min_dock_l", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center }) { mut v =>
+            v.text("min_dock_lbl", "Minimized", lbl_st)
+            let mi: u64 = 0u64
+            for mp in s.minimized_panes {
+                v.row("min_chip_${mi}", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center, style: chip_st }) { mut v =>
+                    v.on_click(Msg.RestoreMinimizedPane(mi))
+                    v.text("min_cl_${mi}", mp.label, chip_txt_st)
+                    v.row("min_cx_${mi}", ui.Box { w: .Fixed { pt: 16.0 }, h: .Fixed { pt: 16.0 }, align: .Center, justify: .Center, style: x_st }) { mut v =>
+                        v.on_click(Msg.DismissMinimizedPane(mi))
+                        draw_icon_close(mut v, "min_cxi_${mi}", p.muted)
+                    }
+                }
+                attach_tooltip(mut v, "Click to restore ${mp.label}")
+                mi = mi + 1u64
+            }
+        }
+        if s.minimized_panes.len() > 1u64 {
+            ghost_btn(mut v, "min_restore_all", "Restore all", p, false, Msg.RestoreAllMinimized)
+        }
+    }
+}
+
+pub fn draw_floating_pane_layer(s: AppState, p: Palette, vw: f32, vh: f32, mut v: ui.View<Msg>) {
+    if s.zen_mode { return }
+    let fp = match s.floating_pane {
+        .Some(f) => f,
+        .None => return,
+    }
+    let max_x = if vw - fp.w - 10.0 > 10.0 { vw - fp.w - 10.0 } else { 10.0 }
+    let max_y = if vh - fp.h - 10.0 > 46.0 { vh - fp.h - 10.0 } else { 46.0 }
+    let fx = if fp.x < 10.0 { 10.0 } else if fp.x > max_x { max_x } else { fp.x }
+    let fy = if fp.y < 46.0 { 46.0 } else if fp.y > max_y { max_y } else { fp.y }
+
+    let pass_st = v.style(ui.Style {
+        overlay: true,
+        blocks_input: false,
+        pad: ui.Insets { left: fx, top: fy, right: 0.0, bottom: 0.0 },
+    })
+    let win_st = v.style(ui.Style {
+        bg: .Some(p.elevated),
+        border: .Some(p.border_strong),
+        border_w: 1.0,
+        radius: 8.0,
+        shadow_blur: 28.0,
+        shadow_dy: 12.0,
+        shadow_alpha: p.shadow_alpha,
+        clip_children: true,
+    })
+    let hdr_st = v.style(ui.Style {
+        bg: .Some(p.surface),
+        pad: ui.Insets.xy(10.0, 0.0),
+    })
+    let ttl_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: ui_font(11.5, ui.FACE_SEMIBOLD),
+    })
+    let ref_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: mono_font(10.5),
+    })
+    let icon_btn_st = v.style(ui.Style {
+        hover_bg: .Some(p.hover),
+        radius: 3.0,
+    })
+
+    let is_dragging = s.float_dragging
+    let wide_mode = fp.w >= 500.0
+
+    v.col("float_layer", ui.Box { w: .Fill, h: .Fill, align: .Start, justify: .Start, style: pass_st }) { mut v =>
+        v.col("float_win", ui.Box { w: .Fixed { pt: fp.w }, h: .Fixed { pt: fp.h }, style: win_st }) { mut v =>
+            v.row("float_hdr", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, justify: .SpaceBetween, align: .Center, gap: 6.0, style: hdr_st }) { mut v =>
+                v.row("float_drag_area", ui.Box { w: .Fill, h: .Fill, gap: 7.0, align: .Center }) { mut v =>
+                    draw_icon_grip_h(mut v, "float_grip", p.muted)
+                    v.text("float_ttl", pane_role_label(fp.role), ttl_st)
+                    v.text("float_ref", inspector_verse_ref(s), ref_st)
+                }
+                let fmask = ui.InputMask.of(.Down).with(.Move).with(.Up).with(.Cancel)
+                v.on_input_masked(fmask, { move ev =>
+                    match ev.kind {
+                        .Down { button: .Left, clicks: _ } => .Send(Msg.StartFloatDrag {
+                            abs_x: ev.rect.x + ev.x,
+                            abs_y: ev.rect.y + ev.y,
+                        }),
+                        .Move => if is_dragging {
+                            .Send(Msg.MoveFloatDrag {
+                                abs_x: ev.rect.x + ev.x,
+                                abs_y: ev.rect.y + ev.y,
+                                vw,
+                                vh,
+                            })
+                        } else {
+                            .Pass
+                        },
+                        .Up { button: _ } => if is_dragging { .Send(Msg.EndFloatDrag) } else { .Pass },
+                        .Cancel => if is_dragging { .Send(Msg.EndFloatDrag) } else { .Pass },
+                        _ => .Pass,
+                    }
+                })
+
+                v.row("float_acts", ui.Box { w: .Hug, h: .Hug, gap: 3.0, align: .Center }) { mut v =>
+                    ghost_btn(mut v, "float_sz", if wide_mode { "Compact" } else { "Wide" }, p, false, Msg.ToggleFloatingSize)
+                    ghost_btn(mut v, "float_dock", "Dock", p, false, Msg.DockFloatingPane)
+                    v.row("float_min", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center, style: icon_btn_st }) { mut v =>
+                        v.on_click(Msg.MinimizeFloatingPane)
+                        draw_icon_minimize(mut v, "float_min_ic", p.secondary)
+                    }
+                    attach_tooltip(mut v, "Minimize")
+                    draw_icon_close_btn(mut v, "float_close", p, Msg.CloseFloatingPane)
+                }
+            }
+            hairline_h(mut v, "float_rule", p.hairline)
+
+            v.scroll("float_scroll", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(14.0) }) { mut v =>
+                v.col("float_body", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
+                    draw_floating_role_body(s, p, fp.role, mut v)
+                }
             }
         }
     }

@@ -44,6 +44,7 @@ pub enum ActiveOverlay {
     PrefsModal
     ContextMenu
     PaneMenu
+    TemplatePicker
 }
 
 pub enum Msg {
@@ -79,6 +80,29 @@ pub enum Msg {
     MovePaneDrag { pane_id: u32, abs_x: f32, abs_y: f32, vw: f32, vh: f32 }
     EndPaneDrag
     CancelPaneDrag
+    // Phase 2: Live multi-tab workspaces, sidebar, tab bar, & visual layout templates
+    ToggleSidebar
+    ToggleTabBar
+    OpenTemplatePicker
+    ApplyLayoutTemplate(str)
+    NewWorkspaceTab
+    SwitchWorkspaceTab(u32)
+    CloseWorkspaceTab(u32)
+    CycleWorkspaceTab(i32)
+    // Phase 3: Floating / minimizable panes & word-occurrence navigation
+    MinimizeTilePane(u32)
+    RestoreMinimizedPane(u64)
+    DismissMinimizedPane(u64)
+    RestoreAllMinimized
+    FloatTilePane(u32)
+    DockFloatingPane
+    MinimizeFloatingPane
+    CloseFloatingPane
+    ToggleFloatingSize
+    StartFloatDrag { abs_x: f32, abs_y: f32 }
+    MoveFloatDrag { abs_x: f32, abs_y: f32, vw: f32, vh: f32 }
+    EndFloatDrag
+    StepWordOccurrence(i32)
     // Preferences modal & capability / reading / resource customization
     OpenPrefs(PrefsTab)
     SetPrefsTab(PrefsTab)
@@ -316,6 +340,16 @@ pub struct AppState {
     zen_mode: bool = false
     enabled_tabs: str = "greek,xrefs,parallel,comm,topics,notes,search"
     show_gutter_rail: bool = true
+    show_sidebar: bool = false
+    show_tab_bar: bool = false
+    ws_tabs: Vec<WorkspaceTab> = []
+    active_ws_tab: u64 = 0u64
+    next_ws_tab_id: u32 = 2u32
+    minimized_panes: Vec<MinimizedPane> = []
+    floating_pane: Option<FloatingPane> = .None
+    float_dragging: bool = false
+    float_drag_off_x: f32 = 0.0
+    float_drag_off_y: f32 = 0.0
     inline_word_clicks: bool = true
     startup_workspace: str = "last"
     bible_priority: str = ""
@@ -922,6 +956,102 @@ priv fn sync_pack_paths(mut s: AppState) {
     s.lex_db_path = find_pack_db(s.packs, "stepbible-lexicon", "")
 }
 
+priv fn tile_stage_bounds_for(s: AppState, vw: f32, vh: f32) -> TileRect {
+    tile_stage_bounds(vw, vh, StageChrome {
+        zen_mode: s.zen_mode,
+        show_sidebar: s.show_sidebar,
+        show_tab_bar: s.show_tab_bar,
+        has_dock: !s.minimized_panes.is_empty(),
+    })
+}
+
+priv fn make_tab_snapshot(s: AppState, id: u32) -> WorkspaceTab {
+    WorkspaceTab {
+        id,
+        title: active_workspace_label(s),
+        book_id: s.book_id,
+        chapter: s.chapter,
+        active_verse: s.active_verse,
+        range_end_verse: s.range_end_verse,
+        active_workspace: s.active_workspace.clone(),
+        layout_tree: tile_serialize(s.tiles),
+        focused_pane: s.tiles.focused_pane,
+        zoomed_pane: s.tiles.zoomed_pane,
+        primary_pack_id: s.primary_pack_id.clone(),
+        secondary_pack_id: s.secondary_pack_id.clone(),
+        inspector_tab: s.inspector_tab,
+        link_pane2: s.link_pane2,
+        link_inspector: s.link_inspector,
+        link_inspector_scroll: s.link_inspector_scroll,
+        minimized_panes: clone_minimized_panes(s.minimized_panes),
+        floating_pane: s.floating_pane,
+    }
+}
+
+priv fn snapshot_active_ws_tab(mut s: AppState) {
+    if s.ws_tabs.is_empty() {
+        s.ws_tabs.push(make_tab_snapshot(s, 1u32))
+        s.active_ws_tab = 0u64
+        if s.next_ws_tab_id < 2u32 { s.next_ws_tab_id = 2u32 }
+        return
+    }
+    if s.active_ws_tab >= s.ws_tabs.len() {
+        s.active_ws_tab = 0u64
+    }
+    let cur_id = s.ws_tabs[s.active_ws_tab].id
+    s.ws_tabs[s.active_ws_tab] = make_tab_snapshot(s, cur_id)
+}
+
+priv fn restore_ws_tab(mut s: AppState, idx: u64) needs { std.sys.Fs } {
+    if idx >= s.ws_tabs.len() { return }
+    let tab = s.ws_tabs[idx]
+    let need_pack_sync = s.primary_pack_id != tab.primary_pack_id || s.secondary_pack_id != tab.secondary_pack_id
+    let need_chapter = s.book_id != tab.book_id || s.chapter != tab.chapter || s.primary_pack_id != tab.primary_pack_id
+    let need_sec = s.secondary_pack_id != tab.secondary_pack_id
+
+    s.active_ws_tab = idx
+    s.active_workspace = tab.active_workspace.clone()
+    let parsed_tiles = tile_parse(tab.layout_tree) ?? tile_single_reader()
+    parsed_tiles.focused_pane = if tile_has_pane(parsed_tiles, tab.focused_pane) {
+        tab.focused_pane
+    } else {
+        parsed_tiles.focused_pane
+    }
+    parsed_tiles.zoomed_pane = if tab.zoomed_pane != 0u32 && tile_has_pane(parsed_tiles, tab.zoomed_pane) {
+        tab.zoomed_pane
+    } else {
+        0u32
+    }
+    s.tiles = move parsed_tiles
+    s.primary_pack_id = tab.primary_pack_id.clone()
+    s.secondary_pack_id = tab.secondary_pack_id.clone()
+    s.inspector_tab = tab.inspector_tab
+    s.link_pane2 = tab.link_pane2
+    s.link_inspector = tab.link_inspector
+    s.link_inspector_scroll = tab.link_inspector_scroll
+    s.minimized_panes = clone_minimized_panes(tab.minimized_panes)
+    s.floating_pane = tab.floating_pane
+    s.float_dragging = false
+    sync_legacy_from_tiles(mut s)
+    if need_pack_sync {
+        sync_pack_paths(mut s)
+    }
+    if need_chapter {
+        load_chapter_into(mut s, tab.book_id, tab.chapter, tab.active_verse, tab.range_end_verse)
+    } else {
+        s.active_verse = tab.active_verse
+        s.range_end_verse = tab.range_end_verse
+        let av = tab.active_verse ?? 1u32
+        let re = tab.range_end_verse ?? av
+        s.active_vid = graphe_core.encode_verse_id(s.book_id, s.chapter, av)
+        s.range_end_vid = graphe_core.encode_verse_id(s.book_id, s.chapter, re)
+        if has_parallel_pane(s) && (need_sec || s.loaded_secondary_pack != s.secondary_pack_id || s.secondary_verses.is_empty()) {
+            reload_secondary_stream(mut s)
+        }
+        refresh_anchored_study(mut s)
+    }
+}
+
 priv fn persist_workspace(mut s: AppState) needs { std.sys.Fs } {
     let unmounted: Vec<str> = []
     for pk in s.packs {
@@ -971,6 +1101,8 @@ priv fn persist_workspace(mut s: AppState) needs { std.sys.Fs } {
         zen_mode: s.zen_mode,
         enabled_tabs: s.enabled_tabs.clone(),
         show_gutter_rail: s.show_gutter_rail,
+        show_sidebar: s.show_sidebar,
+        show_tab_bar: s.show_tab_bar,
         inline_word_clicks: s.inline_word_clicks,
         startup_workspace: s.startup_workspace.clone(),
         bible_priority: s.bible_priority.clone(),
@@ -1620,6 +1752,24 @@ priv fn run_palette_action(mut s: AppState, move act: PaletteAction, mut cmds: u
         .CloseFocusedPane => {
             on(mut s, Msg.CloseTilePane(s.tiles.focused_pane), mut cmds)
         },
+        .ToggleSidebar => {
+            on(mut s, Msg.ToggleSidebar, mut cmds)
+        },
+        .ToggleTabBar => {
+            on(mut s, Msg.ToggleTabBar, mut cmds)
+        },
+        .OpenTemplatePicker => {
+            on(mut s, Msg.OpenTemplatePicker, mut cmds)
+        },
+        .NewWorkspaceTab => {
+            on(mut s, Msg.NewWorkspaceTab, mut cmds)
+        },
+        .FloatFocusedPane => {
+            on(mut s, Msg.FloatTilePane(s.tiles.focused_pane), mut cmds)
+        },
+        .MinimizeFocusedPane => {
+            on(mut s, Msg.MinimizeTilePane(s.tiles.focused_pane), mut cmds)
+        },
         .OpenPicker => {
             s.overlay = .BookPicker
             s.picker_book_id = s.book_id
@@ -1949,13 +2099,18 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                 ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, gap: 10.0, align: .Center, style: chrome_st },
                 [ui.GridTrack.Fr { n: 1.0 }, ui.GridTrack.Fixed { pt: 256.0 }, ui.GridTrack.Fr { n: 1.0 }],
             ) { mut v =>
-                // Left: Γ · [John 1 ▾] [BSB] [● A]
+                // Left: Γ [Sidebar] · [John 1 ▾] [BSB] [● A]
                 v.row("chrome_left", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, justify: .Start }) { mut v =>
                     v.row("app_mark_btn", ui.Box { w: .Hug, h: .Hug, align: .Center, style: crumb_btn_st }) { mut v =>
                         v.on_click(Msg.SetLayout(.Focus))
                         v.text("app_mark", "Γ", mark_st)
                     }
                     attach_tooltip(mut v, "Focus")
+                    v.row("sb_tog_btn", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center, style: crumb_btn_st }) { mut v =>
+                        v.on_click(Msg.ToggleSidebar)
+                        draw_icon_sidebar(mut v, "sb_tog_ic", if s.show_sidebar { p.rubric } else { p.secondary }, s.show_sidebar)
+                    }
+                    attach_tooltip(mut v, if s.show_sidebar { "Hide sidebar (Ctrl+Shift+S)" } else { "Show sidebar (Ctrl+Shift+S)" })
                     v.text("sep1", "·", sep_st)
 
                     v.row("crumb_btn", ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center, style: crumb_btn_st }) { mut v =>
@@ -2043,13 +2198,18 @@ priv fn draw_chrome_bar(s: AppState, p: Palette, mut v: ui.View<Msg>) {
             }
         } else {
             v.row("chrome_bar", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, gap: 10.0, align: .Center, justify: .SpaceBetween, style: chrome_st }) { mut v =>
-            // Left: Γ · [John 1 ▾] [BSB] [● A]
+            // Left: Γ [Sidebar] · [John 1 ▾] [BSB] [● A]
             v.row("chrome_left", ui.Box { w: .Hug, h: .Fill, gap: 6.0, align: .Center }) { mut v =>
                 v.row("app_mark_btn", ui.Box { w: .Hug, h: .Hug, align: .Center, style: crumb_btn_st }) { mut v =>
                     v.on_click(Msg.SetLayout(.Focus))
                     v.text("app_mark", "Γ", mark_st)
                 }
                 attach_tooltip(mut v, "Focus")
+                v.row("sb_tog_btn", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center, style: crumb_btn_st }) { mut v =>
+                    v.on_click(Msg.ToggleSidebar)
+                    draw_icon_sidebar(mut v, "sb_tog_ic", if s.show_sidebar { p.rubric } else { p.secondary }, s.show_sidebar)
+                }
+                attach_tooltip(mut v, if s.show_sidebar { "Hide sidebar (Ctrl+Shift+S)" } else { "Show sidebar (Ctrl+Shift+S)" })
                 v.text("sep1", "·", sep_st)
 
                 v.row("crumb_btn", ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center, style: crumb_btn_st }) { mut v =>
@@ -2210,20 +2370,68 @@ priv fn compute_prose_avail_w_for(s: AppState, pane_w: f32, is_first_verse: bool
     if avail < 40.0 { 40.0 } else { avail }
 }
 
+priv fn visual_char_len(s: str) -> f32 {
+    let n = s.len()
+    let i: u64 = 0u64
+    let cnt: u64 = 0u64
+    while i < n {
+        let b = s.byte(i)
+        if b < 128u8 {
+            cnt = cnt + 1u64
+            i = i + 1u64
+        } else if (b & 224u8) == 192u8 && i + 1u64 < n {
+            let b1 = s.byte(i + 1u64)
+            // Skip zero-width combining marks: U+0300..U+036F (CC 80..CD AF) and Hebrew nikkud/cantillation U+0591..U+05C7 (D6 91..D7 87)
+            let is_comb = (b == 204u8) ||
+                (b == 205u8 && b1 <= 175u8) ||
+                (b == 214u8 && b1 >= 145u8) ||
+                (b == 215u8 && b1 <= 135u8)
+            if !is_comb {
+                cnt = cnt + 1u64
+            }
+            i = i + 2u64
+        } else if (b & 240u8) == 224u8 && i + 2u64 < n {
+            cnt = cnt + 1u64
+            i = i + 3u64
+        } else if (b & 248u8) == 240u8 && i + 3u64 < n {
+            cnt = cnt + 1u64
+            i = i + 4u64
+        } else {
+            i = i + 1u64
+        }
+    }
+    cnt.to_f32()
+}
+
+priv fn reader_cpl_for(s: AppState, reader_pane_w: f32) -> f32 {
+    let pw = if reader_pane_w > 140.0 { reader_pane_w } else { 640.0 }
+    let avail_w = compute_prose_avail_w_for(s, pw, false, 0.0)
+    let font_sz = if s.theme is .Blood { s.prose_size + 1.0 } else { s.prose_size }
+    let is_orig = s.primary_is_rtl || s.pack_id == "gnt" || s.pack_id == "sblgnt" || s.pack_id == "wlc"
+    let inline_on = s.inline_word_clicks && (is_orig || (!(s.layout is .Focus) && !s.zen_mode))
+    let char_w = font_sz * (if s.primary_is_rtl { 0.60 } else if inline_on { 0.56 } else { 0.48 })
+    let cpl = avail_w / char_w
+    if cpl < 14.0 { 14.0 } else { cpl }
+}
+
 priv fn estimate_verse_row_h(s: AppState, idx: u64, cpl_safe: f32, line_h: f32) -> f32 {
     if idx >= s.verses.len() { return 64.0 }
     let vr = s.verses[idx]
     let is_new_book = idx == 0u64 || s.verses[idx - 1u64].book_id != vr.book_id
     let hdr_h: f32 = if vr.verse == 1u32 {
         if is_new_book && !(s.layout is .Workbench) {
-            116.0
+            if idx == 0u64 {
+                if s.theme is .Blood { 78.0 } else { 94.0 }
+            } else {
+                118.0
+            }
         } else if idx == 0u64 {
-            46.0
+            38.0
         } else {
-            64.0
+            65.0
         }
     } else if s.show_headings && vr.heading is .Some(_) {
-        38.0
+        42.0
     } else {
         0.0
     }
@@ -2234,40 +2442,64 @@ priv fn estimate_verse_row_h(s: AppState, idx: u64, cpl_safe: f32, line_h: f32) 
     } else {
         2.0
     }
-    let lf = (vr.text.len().to_f32() / cpl_safe) + 0.55
+    let vchars = visual_char_len(vr.text)
+    let lf = (vchars / cpl_safe) + 0.55
     let ls = if lf < 1.0 { 1.0 } else { lf }
-    let extra_v1: f32 = if vr.verse == 1u32 && s.show_dropcaps { 10.0 } else { 0.0 }
+    let extra_v1: f32 = if vr.verse == 1u32 && s.show_dropcaps && !s.primary_is_rtl { 10.0 } else { 0.0 }
     let fn_h: f32 = if s.show_footnotes && is_verse_anchored(s, vr.verse_id) && vr.footnotes is .Some(_) { 26.0 } else { 0.0 }
     hdr_h + ls * line_h + top_sp + 5.0 + extra_v1 + fn_h
 }
 
-priv fn compute_visible_row_idx(s: AppState) -> u64 {
-    if s.verses.is_empty() { return 0u64 }
-    let line_h = s.prose_size * line_height_mult(s)
-    let cpl: f32 = if s.zen_mode || (s.layout is .Focus) {
-        62.0 * (19.0 / s.prose_size)
-    } else if s.layout is .Inspector {
-        52.0 * (19.0 / s.prose_size)
-    } else {
-        34.0 * (19.0 / s.prose_size)
+priv fn estimate_secondary_row_h(s: AppState, idx: u64, p2_avail_w: f32, kjv_size: f32, kjv_line: f32) -> f32 {
+    if idx >= s.secondary_verses.len() { return 48.0 }
+    let kv = s.secondary_verses[idx]
+    let ch_div_h: f32 = if kv.verse == 1u32 && idx > 0u64 { 44.0 } else { 0.0 }
+    let eff_sz = if s.secondary_is_rtl { kjv_size + 1.5 } else { kjv_size }
+    let eff_lh = if s.secondary_is_rtl { kjv_line * 1.15 } else { kjv_line }
+    let char_w = eff_sz * (if s.secondary_is_rtl { 0.60 } else if s.inline_word_clicks { 0.56 } else { 0.48 })
+    let cpl = p2_avail_w / char_w
+    let cpl_safe = if cpl < 14.0 { 14.0 } else { cpl }
+    let vchars = visual_char_len(kv.text)
+    let lf = (vchars / cpl_safe) + 0.55
+    let ls = if lf < 1.0 { 1.0 } else { lf }
+    ch_div_h + ls * eff_lh + 6.0
+}
+
+priv fn find_secondary_row_for_vid(s: AppState, target_vid: i64) -> u64 {
+    let par_count = s.secondary_verses.len()
+    if par_count == 0u64 { return 0u64 }
+    let k: u64 = 0u64
+    for sv in s.secondary_verses {
+        if sv.verse_id >= target_vid {
+            return k
+        }
+        k = k + 1u64
     }
-    let cpl_safe = if cpl < 16.0 { 16.0 } else { cpl }
+    par_count - 1u64
+}
+
+priv fn compute_visible_row_pos_for(s: AppState, reader_pane_w: f32, top_bias: f32) -> (u64, f32) {
+    if s.verses.is_empty() { return (0u64, 0.0) }
+    let line_h = s.prose_size * line_height_mult(s)
+    let cpl_safe = reader_cpl_for(s, reader_pane_w)
     let n = s.verses.len()
     let anchor = if s.scroll_anchor_row < n { s.scroll_anchor_row } else { 0u64 }
 
     if s.scroll_top_pt <= 0.0 {
-        let target = -s.scroll_top_pt + 24.0
+        let target = -s.scroll_top_pt + top_bias
         let acc: f32 = 0.0
         let r = anchor
         while r < n {
             let rh = estimate_verse_row_h(s, r, cpl_safe, line_h)
-            if acc + rh >= target {
-                return r
+            if acc + rh > target {
+                let frac = if rh > 1.0 { (target - acc) / rh } else { 0.0 }
+                let clamped = if frac < 0.0 { 0.0 } else if frac > 0.98 { 0.98 } else { frac }
+                return (r, clamped)
             }
             acc = acc + rh
             r = r + 1u64
         }
-        return n - 1u64
+        return (n - 1u64, 0.0)
     }
 
     // Scrolled above anchor (scroll_top_pt > 0.0): walk backward from anchor
@@ -2279,16 +2511,57 @@ priv fn compute_visible_row_idx(s: AppState) -> u64 {
         let rh = estimate_verse_row_h(s, r, cpl_safe, line_h)
         acc_up = acc_up + rh
         if acc_up >= target_up {
-            return r
+            let frac = if rh > 1.0 { (acc_up - target_up) / rh } else { 0.0 }
+            let clamped = if frac < 0.0 { 0.0 } else if frac > 0.98 { 0.98 } else { frac }
+            return (r, clamped)
         }
     }
-    0u64
+    (0u64, 0.0)
+}
+
+priv fn compute_reader_pane_w(s: AppState, vw_raw: f32, vh_raw: f32) -> f32 {
+    let vw = if vw_raw > 100.0 { vw_raw } else { 1240.0 }
+    let vh = if vh_raw > 200.0 { vh_raw } else { 760.0 }
+    let bounds = tile_stage_bounds_for(s, vw, vh)
+    for lr in tile_compute_leaf_rects(s.tiles, bounds, s.show_gutter_rail) {
+        if lr.role is .Reader {
+            return lr.rect.w
+        }
+    }
+    bounds.w
+}
+
+priv fn compute_visible_row_idx(s: AppState) -> u64 {
+    let rw = compute_reader_pane_w(s, 1240.0, 760.0)
+    compute_visible_row_pos_for(s, rw, 24.0).0
+}
+
+priv fn compute_secondary_scroll_bounds_for(s: AppState, anchor_row: u64, pane_w_raw: f32, pane_h_raw: f32) -> (f32, f32) {
+    let pane_w = if pane_w_raw > 140.0 { pane_w_raw } else { 420.0 }
+    let pane_h = if pane_h_raw > 160.0 { pane_h_raw } else { 640.0 }
+    let p2_avail_w = compute_pane2_avail_w_for(s, pane_w)
+    let kjv_size = s.prose_size - 1.5
+    let kjv_line = kjv_size * line_height_mult(s)
+    let above_h: f32 = 0.0
+    let below_h: f32 = 0.0
+    let n = s.secondary_verses.len()
+    let idx: u64 = 0u64
+    while idx < n {
+        let rh = estimate_secondary_row_h(s, idx, p2_avail_w, kjv_size, kjv_line)
+        if idx < anchor_row { above_h = above_h + rh } else { below_h = below_h + rh }
+        idx = idx + 1u64
+    }
+    below_h = below_h + 72.0
+    let list_vp_h = if pane_h > 120.0 { pane_h - 80.0 } else { 140.0 }
+    let max_top = if anchor_row == 0u64 { 0.0 } else { above_h * 0.96 }
+    let min_top = if below_h * 1.05 > list_vp_h { -(below_h * 1.05 - list_vp_h) } else { 0.0 }
+    (min_top, max_top)
 }
 
 priv fn compute_scroll_bounds(s: AppState, anchor_row: u64, vw_raw: f32, vh_raw: f32) -> (f32, f32) {
     let vw = if vw_raw > 100.0 { vw_raw } else { 1240.0 }
     let vh = if vh_raw > 200.0 { vh_raw } else { 760.0 }
-    let bounds = tile_stage_bounds(vw, vh, s.zen_mode)
+    let bounds = tile_stage_bounds_for(s, vw, vh)
     let pw = bounds.w
     let ph = bounds.h
     for lr in tile_compute_leaf_rects(s.tiles, bounds, s.show_gutter_rail) {
@@ -2304,14 +2577,8 @@ priv fn compute_scroll_bounds(s: AppState, anchor_row: u64, vw_raw: f32, vh_raw:
 priv fn compute_scroll_bounds_for(s: AppState, anchor_row: u64, pane_w_raw: f32, pane_h_raw: f32) -> (f32, f32) {
     let pane_w = if pane_w_raw > 140.0 { pane_w_raw } else { 640.0 }
     let pane_h = if pane_h_raw > 160.0 { pane_h_raw } else { 640.0 }
-    let max_m = measure_pt(s)
-    let inner = pane_w - 60.0
-    let col_w = if inner < max_m { inner } else { max_m }
-    let avail_w = if col_w - 34.0 < 140.0 { 140.0 } else { col_w - 34.0 }
-    let font_sz = if s.theme is .Blood { s.prose_size + 1.0 } else { s.prose_size }
     let line_h = s.prose_size * line_height_mult(s)
-    let cpl = avail_w / (font_sz * 0.47)
-    let cpl_safe = if cpl < 16.0 { 16.0 } else { cpl }
+    let cpl_safe = reader_cpl_for(s, pane_w)
 
     let above_h: f32 = 0.0
     let below_h: f32 = 0.0
@@ -2851,7 +3118,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, pane_id: u32, pane_rect: Tile
     let at_bible_end = next_chapter_pos(s.loaded_end_book, s.loaded_end_ch) is .None
     let total_rows = s.verses.len() + (if at_bible_end { 1u64 } else { 0u64 })
     let anchor_row = if s.scroll_anchor_row < total_rows { s.scroll_anchor_row } else { 0u64 }
-    let vis_row_idx = compute_visible_row_idx(s)
+    let vis_row_idx = compute_visible_row_pos_for(s, pane_rect.w, 24.0).0
 
     let (p1_min_top, p1_max_top) = compute_scroll_bounds_for(s, anchor_row, pane_rect.w, pane_rect.h)
 
@@ -3040,7 +3307,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, pane_id: u32, pane_rect: Tile
                                             if anchored {
                                                 let cpl_est = if col_w / (s.prose_size * 0.48) < 18.0 { 18.0 } else { col_w / (s.prose_size * 0.48) }
                                                 let extra_ln: f32 = if verse.verse == 1u32 { 1.0 } else { 0.0 }
-                                                let est_lines = (verse.text.len().to_f32() / cpl_est) + 0.55 + extra_ln
+                                                let est_lines = (visual_char_len(verse.text) / cpl_est) + 0.55 + extra_ln
                                                 let bar_h = std.num.clamp((est_lines * line_h - 8.0).to_i64(), 24i64, 280i64).to_f32()
                                                 v.rect("vbar_${verse.verse_id}", ui.Box { w: .Fixed { pt: 2.5 }, h: .Fixed { pt: bar_h }, style: blood_bar_st })
                                             } else {
@@ -3284,34 +3551,26 @@ priv fn draw_parallel_sheet(s: AppState, p: Palette, pane_id: u32, pane_rect: Ti
     let sync_bar_st = v.style(ui.Style { bg: .Some(p.brass_underline) })
 
     let par_count = s.secondary_verses.len()
-    // Link Set A: match Pane 2's anchor by canonical verse_id across continuous multi-chapter streams
-    let par_anchor: u64 = if par_count > 0u64 && s.scroll_anchor_row < s.verses.len() {
-        let target_vid = s.verses[s.scroll_anchor_row].verse_id
-        let found: u64 = 0u64
-        let k: u64 = 0u64
-        for sv in s.secondary_verses {
-            if sv.verse_id >= target_vid {
-                found = k
-                break
-            }
-            k = k + 1u64
+    let reader_pane_w = compute_reader_pane_w(s, vw, vh)
+    let p2_avail_w = compute_pane2_avail_w_for(s, pane_rect.w)
+    // Link Set A: anchor Pane 2 directly on Pane 1's currently visible verse + proportional sub-verse offset
+    // (eliminates cumulative drift between translations of differing length/headings such as Greek <-> English)
+    let (sync_anchor, sync_top): (u64, f32) = if par_count > 0u64 && !s.verses.is_empty() {
+        if s.scroll_top_pt >= 0.0 && s.scroll_top_pt <= 220.0 && s.scroll_anchor_row < s.verses.len() {
+            let av = find_secondary_row_for_vid(s, s.verses[s.scroll_anchor_row].verse_id)
+            (av, s.scroll_top_pt)
+        } else {
+            let (vis_r, sub_f) = compute_visible_row_pos_for(s, reader_pane_w, 0.0)
+            let vis_vid = if vis_r < s.verses.len() { s.verses[vis_r].verse_id } else { 0i64 }
+            let p2_r = find_secondary_row_for_vid(s, vis_vid)
+            let p2_h = estimate_secondary_row_h(s, p2_r, p2_avail_w, kjv_size, kjv_line)
+            (p2_r, -(sub_f * p2_h))
         }
-        if k == par_count { par_count - 1u64 } else { found }
     } else {
-        0u64
+        (0u64, 0.0)
     }
     let p2_vis_center: u64 = if s.link_pane2 {
-        let vis_p1 = compute_visible_row_idx(s)
-        if par_count > 0u64 && vis_p1 < s.verses.len() {
-            let tv = s.verses[vis_p1].verse_id
-            let f: u64 = 0u64
-            let k: u64 = 0u64
-            for sv in s.secondary_verses {
-                if sv.verse_id >= tv { f = k; break }
-                k = k + 1u64
-            }
-            if k == par_count { par_count - 1u64 } else { f }
-        } else { 0u64 }
+        sync_anchor
     } else {
         s.pane2_scroll_anchor_row
     }
@@ -3363,14 +3622,17 @@ priv fn draw_parallel_sheet(s: AppState, p: Palette, pane_id: u32, pane_rect: Ti
                         }
                     }
                 } else {
-                    let p2_avail_w = compute_pane2_avail_w_for(s, pane_rect.w)
-                    let (p2_min_top, p2_max_top) = compute_scroll_bounds_for(s, s.scroll_anchor_row, pane_rect.w, pane_rect.h)
+                    let (p2_min_top, p2_max_top) = if s.link_pane2 {
+                        compute_scroll_bounds_for(s, s.scroll_anchor_row, reader_pane_w, pane_rect.h)
+                    } else {
+                        compute_secondary_scroll_bounds_for(s, s.pane2_scroll_anchor_row, pane_rect.w, pane_rect.h)
+                    }
                     v.col("kjv_wheel_wrap", ui.Box { w: .Fill, h: .Fill, style: clip_wrap_st }) { mut v =>
                     let par_at = ui.ListAt {
                         first: 0u64,
                         end: par_count,
-                        anchor: if s.link_pane2 { par_anchor } else if s.pane2_scroll_anchor_row < par_count { s.pane2_scroll_anchor_row } else { 0u64 },
-                        top: if s.link_pane2 { s.scroll_top_pt } else { s.pane2_scroll_top_pt },
+                        anchor: if s.link_pane2 { sync_anchor } else if s.pane2_scroll_anchor_row < par_count { s.pane2_scroll_anchor_row } else { 0u64 },
+                        top: if s.link_pane2 { sync_top } else { s.pane2_scroll_top_pt },
                         sticky: .None,
                         count: par_count,
                     }
@@ -3707,7 +3969,7 @@ priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
     v.reads_viewport = true
     let vw = if v.vw > 100.0 { v.vw } else { 1240.0 }
     let vh = if v.vh > 160.0 { v.vh } else { 800.0 }
-    let stage_bounds = tile_stage_bounds(vw, vh, s.zen_mode)
+    let stage_bounds = tile_stage_bounds_for(s, vw, vh)
     let p = palette_for(s.theme)
     let stage_st = v.style(ui.Style {
         bg: .Some(p.well),
@@ -3726,13 +3988,20 @@ priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Char { ch: 100u32 }, ui.Mods { cmd: true, shift: true }, Msg.SplitPane { pane_id: s.tiles.focused_pane, axis: .Vertical })    // Ctrl+Shift+D
         v.key(ui.KeyIn.Char { ch: 122u32 }, ui.Mods { cmd: true, shift: true }, Msg.ToggleZoomPane(s.tiles.focused_pane))                            // Ctrl+Shift+Z
         v.key(ui.KeyIn.Char { ch: 119u32 }, ui.Mods { cmd: true }, Msg.CloseTilePane(s.tiles.focused_pane))                                          // Ctrl+W
+        v.key(ui.KeyIn.Char { ch: 115u32 }, ui.Mods { cmd: true, shift: true }, Msg.ToggleSidebar)                                                   // Ctrl+Shift+S
+        v.key(ui.KeyIn.Char { ch: 98u32 }, ui.Mods { cmd: true, shift: true }, Msg.ToggleTabBar)                                                     // Ctrl+Shift+B
+        v.key(ui.KeyIn.Char { ch: 116u32 }, ui.Mods { cmd: true }, Msg.NewWorkspaceTab)                                                              // Ctrl+T
+        v.key(ui.KeyIn.Tab, ui.Mods { cmd: true }, Msg.CycleWorkspaceTab(1i32))                                                                      // Ctrl+Tab
+        v.key(ui.KeyIn.Tab, ui.Mods { cmd: true, shift: true }, Msg.CycleWorkspaceTab(-1i32))                                                        // Ctrl+Shift+Tab
+        v.key(ui.KeyIn.Char { ch: 109u32 }, ui.Mods { cmd: true }, Msg.MinimizeTilePane(s.tiles.focused_pane))                                       // Ctrl+M
+        v.key(ui.KeyIn.Char { ch: 112u32 }, ui.Mods { cmd: true, shift: true }, Msg.FloatTilePane(s.tiles.focused_pane))                             // Ctrl+Shift+P
         v.key(ui.KeyIn.Char { ch: 98u32 }, ui.Mods { cmd: true }, Msg.ToggleBookmarkActive)     // Ctrl+B
         v.key(ui.KeyIn.Char { ch: 116u32 }, ui.Mods { cmd: true, shift: true }, Msg.CycleTheme) // Ctrl+Shift+T
         v.key(ui.KeyIn.Char { ch: 102u32 }, ui.Mods { cmd: true, shift: true }, Msg.ToggleZenMode) // Ctrl+Shift+F
         v.key(ui.KeyIn.Left, ui.Mods { opt: true }, Msg.PrevChapter)                            // Alt+Left
         v.key(ui.KeyIn.Right, ui.Mods { opt: true }, Msg.NextChapter)                           // Alt+Right
         let modal_open = match s.overlay {
-            .CommandPalette | .BookPicker | .PackLibrary | .PrefsModal | .WorkspacePopover | .PaneMenu => true,
+            .CommandPalette | .BookPicker | .PackLibrary | .PrefsModal | .WorkspacePopover | .PaneMenu | .TemplatePicker => true,
             _ => false,
         }
         if !modal_open && !s.note_body_focused {
@@ -3741,6 +4010,14 @@ priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
             v.key(ui.KeyIn.Char { ch: 93u32 }, ui.Mods {}, Msg.NextChapter)                     // ]
             v.key(ui.KeyIn.Up, ui.Mods {}, Msg.StepVerse(-1i32))
             v.key(ui.KeyIn.Down, ui.Mods {}, Msg.StepVerse(1i32))
+            v.key(ui.KeyIn.Char { ch: 106u32 }, ui.Mods {}, Msg.StepVerse(1i32))                // j (Vim down verse)
+            v.key(ui.KeyIn.Char { ch: 107u32 }, ui.Mods {}, Msg.StepVerse(-1i32))               // k (Vim up verse)
+            v.key(ui.KeyIn.Char { ch: 110u32 }, ui.Mods {}, Msg.StepWordOccurrence(1i32))       // n (next word occurrence)
+            v.key(ui.KeyIn.Char { ch: 78u32 }, ui.Mods {}, Msg.StepWordOccurrence(-1i32))       // N (prev word occurrence)
+            v.key(ui.KeyIn.Char { ch: 110u32 }, ui.Mods { shift: true }, Msg.StepWordOccurrence(-1i32))
+            v.key(ui.KeyIn.Char { ch: 103u32 }, ui.Mods {}, Msg.ScrollToTop)                    // g (top)
+            v.key(ui.KeyIn.Char { ch: 71u32 }, ui.Mods {}, Msg.ScrollToBottom)                  // G (bottom)
+            v.key(ui.KeyIn.Char { ch: 103u32 }, ui.Mods { shift: true }, Msg.ScrollToBottom)
             v.key(ui.KeyIn.PageUp, ui.Mods {}, Msg.ScrollReader { dy: -480.0, precise: true, fast: false, has_bounds: false, min_top: 0.0, max_top: 0.0, pane: 1u8 })
             v.key(ui.KeyIn.PageDown, ui.Mods {}, Msg.ScrollReader { dy: 480.0, precise: true, fast: false, has_bounds: false, min_top: 0.0, max_top: 0.0, pane: 1u8 })
             v.key(ui.KeyIn.Space, ui.Mods {}, Msg.ScrollReader { dy: 480.0, precise: true, fast: false, has_bounds: false, min_top: 0.0, max_top: 0.0, pane: 1u8 })
@@ -3751,11 +4028,14 @@ priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Escape)
         v.key(ui.KeyIn.Char { ch: 113u32 }, ui.Mods { cmd: true }, Msg.Quit)                    // Ctrl+Q
 
-        // Base stage: unified 36px chrome bar + recursive 2D tiling split-tree workspace
+        // Base stage: unified 36px chrome bar + optional tab bar + optional sidebar + 2D tiling workspace + optional minimized dock
         v.col("stage", ui.Box { w: .Fill, h: .Fill, gap: 8.0, style: stage_st }) { mut v =>
             draw_chrome_bar(s, p, mut v)
+            draw_workspace_tab_bar(s, p, mut v)
 
-            v.row("workspace", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+            let ws_gap: f32 = if !s.zen_mode && s.show_sidebar { 8.0 } else { 0.0 }
+            v.row("workspace", ui.Box { w: .Fill, h: .Fill, gap: ws_gap }) { mut v =>
+                draw_left_sidebar(s, p, mut v)
                 if s.zen_mode {
                     let rpid = tile_find_pane_by_role(s.tiles, .Reader)
                     let pid = if rpid != 0u32 { rpid } else { 1u32 }
@@ -3768,7 +4048,12 @@ priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
                     draw_tile_node(s, p, s.tiles.root, stage_bounds, gutter_root, 0u32, vw, vh, mut v)
                 }
             }
+
+            draw_minimized_dock(s, p, mut v)
         }
+
+        // Non-modal floating pane layer (click-through outside window)
+        draw_floating_pane_layer(s, p, vw, vh, mut v)
 
         // Active modal overlay / popover
         match s.overlay {
@@ -3783,6 +4068,7 @@ priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
             .PrefsModal => draw_prefs_modal(s, p, mut v),
             .ContextMenu => draw_context_menu(s, p, mut v),
             .PaneMenu => draw_pane_menu_popover(s, p, mut v),
+            .TemplatePicker => draw_layout_template_picker(s, p, mut v),
         }
 
         // Live drag-to-dock drop-zone preview & ghost chip (click-through)
@@ -3842,13 +4128,9 @@ priv fn move_note_caret_vertical(body: str, caret_raw: u64, dir: i32) -> u64 {
 }
 
 priv fn estimate_rows_height(s: AppState, from_idx: u64, to_idx: u64) -> f32 {
-    let chars_per_line: f32 = match s.layout {
-        .Focus => 62.0 * (19.0 / s.prose_size),
-        .Inspector => 56.0 * (19.0 / s.prose_size),
-        .Workbench => 36.0 * (19.0 / s.prose_size),
-    }
-    let cpl = if chars_per_line < 18.0 { 18.0 } else { chars_per_line }
-    let line_h = s.prose_size * 1.66
+    let rw = compute_reader_pane_w(s, 1240.0, 760.0)
+    let cpl = reader_cpl_for(s, rw)
+    let line_h = s.prose_size * line_height_mult(s)
     let total: f32 = 0.0
     let row = from_idx
     while row < to_idx {
@@ -4238,7 +4520,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             if s.drag_split_node != split_idx.to_i32() || split_idx.to_u64() >= s.tiles.nodes.len() { return }
             let n = s.tiles.nodes[split_idx.to_u64()]
             if !n.is_split { return }
-            let bounds = tile_stage_bounds(vw, vh, s.zen_mode)
+            let bounds = tile_stage_bounds_for(s, vw, vh)
             if tile_split_rect(s.tiles, split_idx, bounds, s.show_gutter_rail) is .Some(sr) {
                 let ratio = match n.axis {
                     .Horizontal => if sr.w > 40.0 { (abs_x - sr.x) / sr.w } else { 0.5 },
@@ -4287,7 +4569,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                 s.pane2_menu_open = false
             }
             if s.drag_pane_active {
-                let bounds = tile_stage_bounds(vw, vh, s.zen_mode)
+                let bounds = tile_stage_bounds_for(s, vw, vh)
                 s.drag_preview = tile_hit_drop_zone(s.tiles, bounds, s.show_gutter_rail, pane_id, abs_x, abs_y)
             }
         },
@@ -4309,6 +4591,386 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             s.drag_pane_id = 0u32
             s.drag_pane_active = false
             s.drag_preview = .None
+        },
+        .ToggleSidebar => {
+            s.show_sidebar = !s.show_sidebar
+            if s.show_sidebar {
+                s.zen_mode = false
+                snapshot_active_ws_tab(mut s)
+            }
+            s.toast = if s.show_sidebar { "Sidebar shown" } else { "Sidebar hidden" }
+            persist_workspace(mut s)
+        },
+        .ToggleTabBar => {
+            s.show_tab_bar = !s.show_tab_bar
+            if s.show_tab_bar {
+                s.zen_mode = false
+                snapshot_active_ws_tab(mut s)
+            }
+            s.toast = if s.show_tab_bar { "Tab bar shown" } else { "Tab bar hidden" }
+            persist_workspace(mut s)
+        },
+        .OpenTemplatePicker => {
+            s.pane1_menu_open = false
+            s.pane2_menu_open = false
+            s.hover_tip_text = ""
+            s.overlay = .TemplatePicker
+        },
+        .ApplyLayoutTemplate(tid) => {
+            s.overlay = .None
+            s.zen_mode = false
+            s.hover_tip_text = ""
+            // Check built-in workspace presets first (e.g. original auto-picks GNT/WLC)
+            if find_workspace_by_id(s, tid) is .Some(ws) {
+                let wname = ws.name.clone()
+                apply_workspace_spec(mut s, ws)
+                s.toast = "Layout: ${wname}"
+                snapshot_active_ws_tab(mut s)
+                persist_workspace(mut s)
+            } else {
+                for tpl in builtin_layout_templates() {
+                    if tpl.id == tid {
+                        if tile_parse(tpl.tree) is .Some(parsed) {
+                            s.tiles = move parsed
+                            s.active_workspace = tpl.id.clone()
+                            sync_legacy_from_tiles(mut s)
+                            if s.active_verse is .None {
+                                let tv = gutter_target_id(s)
+                                let dec = graphe_core.decode_verse_id(tv)
+                                s.active_verse = .Some(dec.verse)
+                                s.range_end_verse = .Some(dec.verse)
+                                s.active_vid = tv
+                                s.range_end_vid = tv
+                            }
+                            if has_parallel_pane(s) && (s.loaded_secondary_pack != s.secondary_pack_id || s.secondary_verses.is_empty()) {
+                                reload_secondary_stream(mut s)
+                            }
+                            refresh_anchored_study(mut s)
+                            s.toast = "Layout: ${tpl.name}"
+                            snapshot_active_ws_tab(mut s)
+                            persist_workspace(mut s)
+                        }
+                        break
+                    }
+                }
+            }
+        },
+        .NewWorkspaceTab => {
+            s.overlay = .None
+            s.zen_mode = false
+            snapshot_active_ws_tab(mut s)
+            if s.ws_tabs.len() >= 8u64 {
+                s.toast = "Maximum 8 workspace tabs"
+                return
+            }
+            let nid = s.next_ws_tab_id
+            s.next_ws_tab_id = nid + 1u32
+            let fresh = make_tab_snapshot(s, nid)
+            s.ws_tabs.push(move fresh)
+            s.active_ws_tab = s.ws_tabs.len() - 1u64
+            s.show_tab_bar = true
+            s.toast = "New workspace tab"
+            persist_workspace(mut s)
+        },
+        .SwitchWorkspaceTab(tab_id) => {
+            s.overlay = .None
+            s.pane1_menu_open = false
+            s.pane2_menu_open = false
+            s.hover_tip_text = ""
+            snapshot_active_ws_tab(mut s)
+            let found_idx: i64 = -1i64
+            let ti: u64 = 0u64
+            for t in s.ws_tabs {
+                if t.id == tab_id {
+                    found_idx = ti.to_i64()
+                    break
+                }
+                ti = ti + 1u64
+            }
+            if found_idx >= 0i64 && found_idx.to_u64() != s.active_ws_tab {
+                restore_ws_tab(mut s, found_idx.to_u64())
+                persist_workspace(mut s)
+            }
+        },
+        .CloseWorkspaceTab(tab_id) => {
+            snapshot_active_ws_tab(mut s)
+            if s.ws_tabs.len() <= 1u64 { return }
+            let rm_idx: i64 = -1i64
+            let ti: u64 = 0u64
+            for t in s.ws_tabs {
+                if t.id == tab_id {
+                    rm_idx = ti.to_i64()
+                    break
+                }
+                ti = ti + 1u64
+            }
+            if rm_idx < 0i64 { return }
+            let ridx = rm_idx.to_u64()
+            let next_tabs: Vec<WorkspaceTab> = []
+            let ki: u64 = 0u64
+            for t in move std.mem.take(mut s.ws_tabs) {
+                if ki != ridx {
+                    next_tabs.push(move t)
+                }
+                ki = ki + 1u64
+            }
+            s.ws_tabs = move next_tabs
+            let was_active = ridx == s.active_ws_tab
+            if ridx < s.active_ws_tab {
+                s.active_ws_tab = s.active_ws_tab - 1u64
+            } else if s.active_ws_tab >= s.ws_tabs.len() {
+                s.active_ws_tab = s.ws_tabs.len() - 1u64
+            }
+            if was_active {
+                restore_ws_tab(mut s, s.active_ws_tab)
+            }
+            persist_workspace(mut s)
+        },
+        .CycleWorkspaceTab(delta) => {
+            snapshot_active_ws_tab(mut s)
+            let cnt = s.ws_tabs.len()
+            if cnt <= 1u64 { return }
+            let next_idx = if delta >= 0i32 {
+                (s.active_ws_tab + 1u64) % cnt
+            } else if s.active_ws_tab == 0u64 {
+                cnt - 1u64
+            } else {
+                s.active_ws_tab - 1u64
+            }
+            restore_ws_tab(mut s, next_idx)
+            persist_workspace(mut s)
+        },
+        .MinimizeTilePane(pane_id) => {
+            s.overlay = .None
+            s.hover_tip_text = ""
+            let target = if tile_has_pane(s.tiles, pane_id) { pane_id } else { s.tiles.focused_pane }
+            if tile_leaf_count(s.tiles) <= 1u32 {
+                s.toast = "Cannot minimize the only pane"
+                return
+            }
+            let role = tile_pane_role(s.tiles, target)
+            if tile_close_pane(mut s.tiles, target) {
+                let lbl = pane_role_label(role)
+                s.minimized_panes.push(MinimizedPane { role, label: lbl.clone() })
+                sync_legacy_from_tiles(mut s)
+                s.active_workspace = if tile_leaf_count(s.tiles) <= 1u32 { "focus" } else { "custom" }
+                s.toast = "Minimized · ${lbl}"
+                snapshot_active_ws_tab(mut s)
+                persist_workspace(mut s)
+            }
+        },
+        .RestoreMinimizedPane(idx) => {
+            if idx >= s.minimized_panes.len() { return }
+            let role = s.minimized_panes[idx].role
+            let lbl = s.minimized_panes[idx].label.clone()
+            let next_m: Vec<MinimizedPane> = []
+            let mi: u64 = 0u64
+            for mp in move std.mem.take(mut s.minimized_panes) {
+                if mi != idx { next_m.push(move mp) }
+                mi = mi + 1u64
+            }
+            s.minimized_panes = move next_m
+            let target = if tile_has_pane(s.tiles, s.tiles.focused_pane) { s.tiles.focused_pane } else { 1u32 }
+            let npid = tile_split_pane(mut s.tiles, target, .Horizontal, role, false)
+            if npid == 0u32 {
+                // Full 6 panes already open -> open as floating pane instead of losing it
+                s.floating_pane = .Some(FloatingPane { role, x: 380.0, y: 110.0, w: 420.0, h: 520.0 })
+            } else {
+                s.active_workspace = "custom"
+                sync_legacy_from_tiles(mut s)
+                if has_parallel_pane(s) && (s.loaded_secondary_pack != s.secondary_pack_id || s.secondary_verses.is_empty()) {
+                    reload_secondary_stream(mut s)
+                }
+            }
+            refresh_anchored_study(mut s)
+            s.toast = "Restored · ${lbl}"
+            snapshot_active_ws_tab(mut s)
+            persist_workspace(mut s)
+        },
+        .DismissMinimizedPane(idx) => {
+            if idx >= s.minimized_panes.len() { return }
+            let next_m: Vec<MinimizedPane> = []
+            let mi: u64 = 0u64
+            for mp in move std.mem.take(mut s.minimized_panes) {
+                if mi != idx { next_m.push(move mp) }
+                mi = mi + 1u64
+            }
+            s.minimized_panes = move next_m
+            snapshot_active_ws_tab(mut s)
+        },
+        .RestoreAllMinimized => {
+            let pending = clone_minimized_panes(s.minimized_panes)
+            s.minimized_panes = []
+            for mp in pending {
+                let target = if tile_has_pane(s.tiles, s.tiles.focused_pane) { s.tiles.focused_pane } else { 1u32 }
+                let _ = tile_split_pane(mut s.tiles, target, .Horizontal, mp.role, false)
+            }
+            sync_legacy_from_tiles(mut s)
+            if has_parallel_pane(s) && (s.loaded_secondary_pack != s.secondary_pack_id || s.secondary_verses.is_empty()) {
+                reload_secondary_stream(mut s)
+            }
+            refresh_anchored_study(mut s)
+            s.toast = "Restored minimized panes"
+            snapshot_active_ws_tab(mut s)
+            persist_workspace(mut s)
+        },
+        .FloatTilePane(pane_id) => {
+            s.overlay = .None
+            s.zen_mode = false
+            s.hover_tip_text = ""
+            let target = if tile_has_pane(s.tiles, pane_id) { pane_id } else { s.tiles.focused_pane }
+            if tile_leaf_count(s.tiles) <= 1u32 {
+                // Single pane -> open Study Inspector as a floating window over Focus reader
+                s.floating_pane = .Some(FloatingPane { role: .Inspector, x: 740.0, y: 92.0, w: 420.0, h: 540.0 })
+                refresh_anchored_study(mut s)
+                s.toast = "Floating · Study"
+                snapshot_active_ws_tab(mut s)
+                return
+            }
+            let role = tile_pane_role(s.tiles, target)
+            if tile_close_pane(mut s.tiles, target) {
+                // If another floating pane was already open, dock it to minimized so nothing is lost
+                if s.floating_pane is .Some(prev_fp) {
+                    s.minimized_panes.push(MinimizedPane { role: prev_fp.role, label: pane_role_label(prev_fp.role) })
+                }
+                s.floating_pane = .Some(FloatingPane { role, x: 720.0, y: 96.0, w: 420.0, h: 540.0 })
+                sync_legacy_from_tiles(mut s)
+                s.active_workspace = if tile_leaf_count(s.tiles) <= 1u32 { "focus" } else { "custom" }
+                refresh_anchored_study(mut s)
+                s.toast = "Floating · ${pane_role_label(role)}"
+                snapshot_active_ws_tab(mut s)
+                persist_workspace(mut s)
+            }
+        },
+        .DockFloatingPane => {
+            s.float_dragging = false
+            if s.floating_pane is .Some(fp) {
+                s.floating_pane = .None
+                let target = if tile_has_pane(s.tiles, s.tiles.focused_pane) { s.tiles.focused_pane } else { 1u32 }
+                let _ = tile_split_pane(mut s.tiles, target, .Horizontal, fp.role, false)
+                s.active_workspace = "custom"
+                sync_legacy_from_tiles(mut s)
+                if has_parallel_pane(s) && (s.loaded_secondary_pack != s.secondary_pack_id || s.secondary_verses.is_empty()) {
+                    reload_secondary_stream(mut s)
+                }
+                refresh_anchored_study(mut s)
+                s.toast = "Docked · ${pane_role_label(fp.role)}"
+                snapshot_active_ws_tab(mut s)
+                persist_workspace(mut s)
+            }
+        },
+        .MinimizeFloatingPane => {
+            s.float_dragging = false
+            if s.floating_pane is .Some(fp) {
+                let lbl = pane_role_label(fp.role)
+                s.minimized_panes.push(MinimizedPane { role: fp.role, label: lbl.clone() })
+                s.floating_pane = .None
+                s.toast = "Minimized · ${lbl}"
+                snapshot_active_ws_tab(mut s)
+            }
+        },
+        .CloseFloatingPane => {
+            s.float_dragging = false
+            s.floating_pane = .None
+            snapshot_active_ws_tab(mut s)
+        },
+        .ToggleFloatingSize => {
+            if s.floating_pane is .Some(fp) {
+                let wide = fp.w >= 500.0
+                s.floating_pane = .Some(FloatingPane {
+                    role: fp.role,
+                    x: fp.x,
+                    y: fp.y,
+                    w: if wide { 400.0 } else { 540.0 },
+                    h: if wide { 500.0 } else { 620.0 },
+                })
+            }
+        },
+        .StartFloatDrag { abs_x, abs_y } => {
+            if s.floating_pane is .Some(fp) {
+                s.float_dragging = true
+                s.float_drag_off_x = abs_x - fp.x
+                s.float_drag_off_y = abs_y - fp.y
+            }
+        },
+        .MoveFloatDrag { abs_x, abs_y, vw, vh } => {
+            if !s.float_dragging { return }
+            if s.floating_pane is .Some(fp) {
+                let max_x = if vw - fp.w - 10.0 > 10.0 { vw - fp.w - 10.0 } else { 10.0 }
+                let max_y = if vh - fp.h - 10.0 > 46.0 { vh - fp.h - 10.0 } else { 46.0 }
+                let nx = abs_x - s.float_drag_off_x
+                let ny = abs_y - s.float_drag_off_y
+                let cx = if nx < 10.0 { 10.0 } else if nx > max_x { max_x } else { nx }
+                let cy = if ny < 46.0 { 46.0 } else if ny > max_y { max_y } else { ny }
+                s.floating_pane = .Some(FloatingPane { role: fp.role, x: cx, y: cy, w: fp.w, h: fp.h })
+            }
+        },
+        .EndFloatDrag => {
+            s.float_dragging = false
+        },
+        .StepWordOccurrence(delta) => {
+            if s.active_strongs.is_empty() {
+                s.toast = "Select a Greek or Hebrew word first"
+                return
+            }
+            let sid = s.active_strongs.clone()
+            let cur_vid = gutter_target_id(s)
+            // Ensure word_study is loaded and expand occurrence list if we're near its tail
+            let need_load = match s.word_study {
+                .Some(ws) => ws.strongs != sid || (delta > 0i32 && ws.has_more_occ && !ws.occurrences.is_empty() && cur_vid >= ws.occurrences[ws.occurrences.len() - 1u64].verse_id),
+                .None => true,
+            }
+            if need_load {
+                if s.word_occ_limit < 64i64 {
+                    s.word_occ_limit = 64i64
+                } else {
+                    s.word_occ_limit = s.word_occ_limit + 64i64
+                }
+                refresh_word_study(mut s, sid.clone(), s.word_gloss_filter.clone(), s.word_book_filter)
+            }
+            if s.word_study is .Some(ws) {
+                let n = ws.occurrences.len()
+                if n == 0u64 {
+                    s.toast = "No occurrences loaded for ${sid}"
+                    return
+                }
+                let target_idx: u64 = 0u64
+                if delta >= 0i32 {
+                    let found = false
+                    let i: u64 = 0u64
+                    for occ in ws.occurrences {
+                        if occ.verse_id > cur_vid {
+                            target_idx = i
+                            found = true
+                            break
+                        }
+                        i = i + 1u64
+                    }
+                    if !found { target_idx = 0u64 }
+                } else {
+                    let found = false
+                    let i = n
+                    while i > 0u64 {
+                        i = i - 1u64
+                        if ws.occurrences[i].verse_id < cur_vid {
+                            target_idx = i
+                            found = true
+                            break
+                        }
+                    }
+                    if !found { target_idx = n - 1u64 }
+                }
+                let dst = ws.occurrences[target_idx]
+                let dst_b = dst.book_id
+                let dst_c = dst.chapter
+                let dst_v = dst.verse
+                let dst_ref = dst.ref_label.clone()
+                load_chapter_into(mut s, dst_b, dst_c, .Some(dst_v), .Some(dst_v))
+                s.active_strongs = sid.clone()
+                refresh_word_study(mut s, sid.clone(), s.word_gloss_filter.clone(), s.word_book_filter)
+                s.toast = "${sid} · ${target_idx + 1u64}/${n} · ${dst_ref}"
+                persist_workspace(mut s)
+            }
         },
         .OpenPrefs(tab) => {
             s.prefs_tab = tab
@@ -5803,6 +6465,8 @@ pub fn main() -> u8 {
             zen_mode: prefs.zen_mode,
             enabled_tabs: prefs.enabled_tabs,
             show_gutter_rail: prefs.show_gutter_rail,
+            show_sidebar: prefs.show_sidebar,
+            show_tab_bar: prefs.show_tab_bar,
             inline_word_clicks: prefs.inline_word_clicks,
             startup_workspace: prefs.startup_workspace,
             bible_priority: prefs.bible_priority,
@@ -5966,6 +6630,7 @@ pub fn main() -> u8 {
             ensure_study_pane_open(mut state, .Greek)
         }
         refresh_saved_hub(mut state)
+        snapshot_active_ws_tab(mut state)
 
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()
@@ -6355,9 +7020,9 @@ test "audit UI regressions: modal click bubbling, slash in import, note editor k
         // 5. Chrome bar: clicking app_mark collapses to Focus; clicking non-button area of chrome_left does NOT
         set_layout_preset(mut s, .Inspector)
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
-        // app_mark is near left edge (x~28, y~28); separator/gap area around link pill is further right (x~195, y~28)
-        w.input_with(mut s, ui.Input.Down { x: 195.0, y: 28.0 }, test_draw, test_on)
-        w.input_with(mut s, ui.Input.Up { x: 195.0, y: 28.0 }, test_draw, test_on)
+        // app_mark is near left edge (x~28, y~28); empty area of chrome_left is further right (x~340, y~28)
+        w.input_with(mut s, ui.Input.Down { x: 340.0, y: 28.0 }, test_draw, test_on)
+        w.input_with(mut s, ui.Input.Up { x: 340.0, y: 28.0 }, test_draw, test_on)
         assert s.layout is .Inspector
         w.input_with(mut s, ui.Input.Down { x: 28.0, y: 28.0 }, test_draw, test_on)
         w.input_with(mut s, ui.Input.Up { x: 28.0, y: 28.0 }, test_draw, test_on)
@@ -6748,7 +7413,7 @@ test "audit UI regressions: modal click bubbling, slash in import, note editor k
         assert s.overlay is .None
 
         // Drag-to-dock live gesture: drag Notes pane onto top edge of Reader pane
-        let bounds = tile_stage_bounds(1240.0, 800.0, false)
+        let bounds = tile_stage_bounds_for(s, 1240.0, 800.0)
         let rdr_pid = tile_find_pane_by_role(s.tiles, .Reader)
         let rdr_x: f32 = 240.0
         let rdr_y: f32 = 80.0
@@ -6776,5 +7441,87 @@ test "audit UI regressions: modal click bubbling, slash in import, note editor k
         on(mut s, Msg.ApplyWorkspace("custom-exegesis-grid"), mut c_ws)
         assert tile_serialize(s.tiles) == saved_tree
         on(mut s, Msg.DeleteCustomWorkspace("custom-exegesis-grid"), mut c_ws)
+
+        // 22. Parallel Greek <-> English follow-along alignment (visual char len + exact verse anchor, zero cumulative drift)
+        assert visual_char_len("In the beginning") == 16.0
+        assert visual_char_len("Ἐν ἀρχῇ ἦν ὁ λόγος") < 20.0
+        assert visual_char_len("בְּרֵאשִׁ֖ית בָּרָ֣א") < 12.0
+        if (std.sys.Fs.exists("resources/gnt/pack.db") ?? false) {
+            load_chapter_into(mut s, 43u32, 1u32, .Some(1u32), .Some(1u32))
+            on(mut s, Msg.ApplyWorkspace("original"), mut c_ws)
+            assert s.secondary_pack_id == "gnt"
+            // Scroll deep into John 1 and verify Pane 1's visible verse maps to the EXACT same canonical verse in GNT
+            on(mut s, Msg.ScrollReader { dy: 620.0, precise: true, fast: false, has_bounds: false, min_top: 0.0, max_top: 0.0, pane: 1u8 }, mut c_ws)
+            let rw_sync = compute_reader_pane_w(s, 1240.0, 800.0)
+            let (vis_r, _) = compute_visible_row_pos_for(s, rw_sync, 0.0)
+            let vis_vid = s.verses[vis_r].verse_id
+            let p2_r = find_secondary_row_for_vid(s, vis_vid)
+            assert s.secondary_verses[p2_r].verse_id == vis_vid
+            let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        }
+
+        // 23. Phase 2: Live multi-tab workspaces, sidebar, tab bar, & visual layout template picker
+        on(mut s, Msg.ToggleSidebar, mut c_ws)
+        assert s.show_sidebar
+        on(mut s, Msg.ToggleTabBar, mut c_ws)
+        assert s.show_tab_bar
+        on(mut s, Msg.OpenTemplatePicker, mut c_ws)
+        assert s.overlay is .TemplatePicker
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        on(mut s, Msg.ApplyLayoutTemplate("quad-exegesis"), mut c_ws)
+        assert s.overlay is .None
+        assert tile_leaf_count(s.tiles) == 4u32
+        let tab1_tree = tile_serialize(s.tiles)
+        let tab1_book = s.book_id
+        on(mut s, Msg.NewWorkspaceTab, mut c_ws)
+        assert s.ws_tabs.len() == 2u64
+        assert s.active_ws_tab == 1u64
+        on(mut s, Msg.ApplyLayoutTemplate("focus"), mut c_ws)
+        assert tile_leaf_count(s.tiles) == 1u32
+        load_chapter_into(mut s, 19u32, 23u32, .Some(1u32), .Some(1u32))
+        assert s.book_id == 19u32
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        on(mut s, Msg.CycleWorkspaceTab(1i32), mut c_ws)
+        assert s.active_ws_tab == 0u64
+        assert s.book_id == tab1_book
+        assert tile_serialize(s.tiles) == tab1_tree
+        let close_tid = s.ws_tabs[1u64].id
+        on(mut s, Msg.CloseWorkspaceTab(close_tid), mut c_ws)
+        assert s.ws_tabs.len() == 1u64
+
+        // 24. Phase 3: Minimize/restore panes, floating pane drag/resize/dock, & Vim / word-occurrence navigation
+        let min_pid = tile_find_pane_by_role(s.tiles, .Commentary)
+        on(mut s, Msg.MinimizeTilePane(min_pid), mut c_ws)
+        assert s.minimized_panes.len() == 1u64
+        assert tile_leaf_count(s.tiles) == 3u32
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        on(mut s, Msg.RestoreMinimizedPane(0u64), mut c_ws)
+        assert s.minimized_panes.is_empty()
+        assert tile_leaf_count(s.tiles) == 4u32
+
+        let flt_pid = tile_find_pane_by_role(s.tiles, .Greek)
+        on(mut s, Msg.FloatTilePane(flt_pid), mut c_ws)
+        assert s.floating_pane is .Some(_)
+        assert tile_leaf_count(s.tiles) == 3u32
+        on(mut s, Msg.StartFloatDrag { abs_x: 740.0, abs_y: 110.0 }, mut c_ws)
+        on(mut s, Msg.MoveFloatDrag { abs_x: 540.0, abs_y: 160.0, vw: 1240.0, vh: 800.0 }, mut c_ws)
+        on(mut s, Msg.EndFloatDrag, mut c_ws)
+        on(mut s, Msg.ToggleFloatingSize, mut c_ws)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        on(mut s, Msg.DockFloatingPane, mut c_ws)
+        assert s.floating_pane is .None
+        assert tile_leaf_count(s.tiles) == 4u32
+
+        // Word-occurrence navigation (n / N)
+        load_chapter_into(mut s, 43u32, 1u32, .Some(1u32), .Some(1u32))
+        let j1v1 = graphe_core.encode_verse_id(43u32, 1u32, 1u32)
+        on(mut s, Msg.ClickInlineWord { verse_id: j1v1, strongs: "G3056", word_text: "Word" }, mut c_ws)
+        let occ_start_vid = s.active_vid
+        on(mut s, Msg.StepWordOccurrence(1i32), mut c_ws)
+        assert s.active_vid != occ_start_vid
+        assert s.active_strongs == "G3056"
+        let occ_next_vid = s.active_vid
+        on(mut s, Msg.StepWordOccurrence(-1i32), mut c_ws)
+        assert s.active_vid != occ_next_vid
     }
 }

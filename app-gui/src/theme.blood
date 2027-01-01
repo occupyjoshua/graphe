@@ -734,6 +734,61 @@ pub fn draw_icon_grip_h<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
     }
 }
 
+pub fn draw_icon_sidebar<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color, active: bool) {
+    v.canvas(key, ui.Size { w: 14.0, h: 14.0 }) { mut c, _t =>
+        let st = ui.canvas.StrokeStyle { width: 1.2, ink }
+        c.line(ui.canvas.Pt.new(1.5, 2.5), ui.canvas.Pt.new(12.5, 2.5), st)
+        c.line(ui.canvas.Pt.new(12.5, 2.5), ui.canvas.Pt.new(12.5, 11.5), st)
+        c.line(ui.canvas.Pt.new(12.5, 11.5), ui.canvas.Pt.new(1.5, 11.5), st)
+        c.line(ui.canvas.Pt.new(1.5, 11.5), ui.canvas.Pt.new(1.5, 2.5), st)
+        c.line(ui.canvas.Pt.new(5.2, 2.5), ui.canvas.Pt.new(5.2, 11.5), st)
+        if active {
+            c.line(ui.canvas.Pt.new(3.3, 4.5), ui.canvas.Pt.new(3.3, 9.5), ui.canvas.StrokeStyle { width: 1.8, ink })
+        }
+    }
+}
+
+pub fn draw_icon_plus<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
+    v.canvas(key, ui.Size { w: 12.0, h: 12.0 }) { mut c, _t =>
+        let st = ui.canvas.StrokeStyle { width: 1.35, ink }
+        c.line(ui.canvas.Pt.new(6.0, 2.2), ui.canvas.Pt.new(6.0, 9.8), st)
+        c.line(ui.canvas.Pt.new(2.2, 6.0), ui.canvas.Pt.new(9.8, 6.0), st)
+    }
+}
+
+pub fn draw_icon_float<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
+    v.canvas(key, ui.Size { w: 13.0, h: 13.0 }) { mut c, _t =>
+        let st = ui.canvas.StrokeStyle { width: 1.15, ink }
+        // Back frame
+        c.line(ui.canvas.Pt.new(2.0, 5.0), ui.canvas.Pt.new(2.0, 11.0), st)
+        c.line(ui.canvas.Pt.new(2.0, 11.0), ui.canvas.Pt.new(8.5, 11.0), st)
+        // Front popped-out frame
+        c.line(ui.canvas.Pt.new(4.5, 2.0), ui.canvas.Pt.new(11.0, 2.0), st)
+        c.line(ui.canvas.Pt.new(11.0, 2.0), ui.canvas.Pt.new(11.0, 8.5), st)
+        c.line(ui.canvas.Pt.new(11.0, 8.5), ui.canvas.Pt.new(4.5, 8.5), st)
+        c.line(ui.canvas.Pt.new(4.5, 8.5), ui.canvas.Pt.new(4.5, 2.0), st)
+    }
+}
+
+pub fn draw_icon_minimize<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
+    v.canvas(key, ui.Size { w: 13.0, h: 13.0 }) { mut c, _t =>
+        let st = ui.canvas.StrokeStyle { width: 1.4, ink }
+        c.line(ui.canvas.Pt.new(2.5, 9.5), ui.canvas.Pt.new(10.5, 9.5), st)
+    }
+}
+
+pub fn draw_icon_grid<Msg>(mut v: ui.View<Msg>, key: str, ink: ui.Color) {
+    v.canvas(key, ui.Size { w: 13.0, h: 13.0 }) { mut c, _t =>
+        let st = ui.canvas.StrokeStyle { width: 1.1, ink }
+        c.line(ui.canvas.Pt.new(1.5, 1.5), ui.canvas.Pt.new(11.5, 1.5), st)
+        c.line(ui.canvas.Pt.new(11.5, 1.5), ui.canvas.Pt.new(11.5, 11.5), st)
+        c.line(ui.canvas.Pt.new(11.5, 11.5), ui.canvas.Pt.new(1.5, 11.5), st)
+        c.line(ui.canvas.Pt.new(1.5, 11.5), ui.canvas.Pt.new(1.5, 1.5), st)
+        c.line(ui.canvas.Pt.new(6.5, 1.5), ui.canvas.Pt.new(6.5, 11.5), st)
+        c.line(ui.canvas.Pt.new(6.5, 6.5), ui.canvas.Pt.new(11.5, 6.5), st)
+    }
+}
+
 pub fn draw_icon_close_btn<Msg>(mut v: ui.View<Msg>, key: str, p: Palette, move msg: Msg) {
     let transparent = ui.Color.srgb(0u8, 0u8, 0u8, 0.0)
     let st = v.style(ui.Style {

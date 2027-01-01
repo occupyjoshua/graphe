@@ -425,14 +425,65 @@ priv fn draw_greek_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                     .None => "",
                 }
             } else { "" }
-            let occ_hdr = if s.word_gloss_filter.is_empty() {
-                "Occurrences · ${ws.strongs}${bk_suffix} (${ws.occurrences.len()} shown)"
-            } else {
-                "Occurrences · \"${s.word_gloss_filter}\"${bk_suffix} (${ws.occurrences.len()})"
-            }
-            v.text("occ_hdr", occ_hdr, sec_lbl_st)
+            let cur_occ_pos: u64 = 0u64
+            let oi: u64 = 0u64
             for occ in ws.occurrences {
-                v.col("occ_${occ.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 3.0, style: card_st }) { mut v =>
+                if occ.verse_id == s.active_vid {
+                    cur_occ_pos = oi + 1u64
+                    break
+                }
+                oi = oi + 1u64
+            }
+            let pos_lbl = if cur_occ_pos > 0u64 {
+                "${cur_occ_pos}/${ws.occurrences.len()}"
+            } else {
+                "${ws.occurrences.len()} shown"
+            }
+            let occ_hdr = if s.word_gloss_filter.is_empty() {
+                "Occurrences · ${ws.strongs}${bk_suffix} (${pos_lbl})"
+            } else {
+                "Occurrences · \"${s.word_gloss_filter}\"${bk_suffix} (${pos_lbl})"
+            }
+            let nav_btn_st = v.style(ui.Style {
+                bg: .Some(p.elevated),
+                hover_bg: .Some(p.hover),
+                border: .Some(p.hairline),
+                border_w: 1.0,
+                radius: 3.0,
+                pad: ui.Insets.xy(6.0, 2.0),
+            })
+            let nav_lbl_st = v.style(ui.Style {
+                color: .Some(p.secondary),
+                hover_color: .Some(p.text),
+                inherit_hover: true,
+                font: mono_font(10.5),
+            })
+            let card_act_st = v.style(ui.Style {
+                bg: .Some(p.elevated),
+                hover_bg: .Some(p.hover),
+                border: .Some(p.rubric_border),
+                border_w: 1.0,
+                radius: 2.0,
+                pad: ui.Insets.xy(10.0, 8.0),
+            })
+            v.row("occ_hdr_row", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, gap: 6.0 }) { mut v =>
+                v.text("occ_hdr", occ_hdr, sec_lbl_st)
+                v.row("occ_nav_btns", ui.Box { w: .Hug, h: .Hug, gap: 3.0, align: .Center }) { mut v =>
+                    v.row("occ_prev_b", ui.Box { w: .Hug, h: .Hug, align: .Center, style: nav_btn_st }) { mut v =>
+                        v.on_click(Msg.StepWordOccurrence(-1i32))
+                        v.text("occ_prev_t", "‹", nav_lbl_st)
+                    }
+                    attach_tooltip(mut v, "Previous occurrence (N)")
+                    v.row("occ_next_b", ui.Box { w: .Hug, h: .Hug, align: .Center, style: nav_btn_st }) { mut v =>
+                        v.on_click(Msg.StepWordOccurrence(1i32))
+                        v.text("occ_next_t", "›", nav_lbl_st)
+                    }
+                    attach_tooltip(mut v, "Next occurrence (n)")
+                }
+            }
+            for occ in ws.occurrences {
+                let is_cur_occ = occ.verse_id == s.active_vid
+                v.col("occ_${occ.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 3.0, style: if is_cur_occ { card_act_st } else { card_st } }) { mut v =>
                     v.on_click(Msg.OpenHit {
                         book_id: occ.book_id,
                         chapter: occ.chapter,
@@ -1574,5 +1625,87 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, pane_id: u32, pane_rect: Ti
                 }
             }
         }
+    }
+}
+
+pub fn draw_floating_role_body(s: AppState, p: Palette, role: PaneRole, mut v: ui.View<Msg>) {
+    match role {
+        .Inspector => {
+            let lang_tab_lbl = if s.book_id <= 39u32 { "Hebrew" } else { "Greek" }
+            let tabs: Vec<(str, str, InspectorTab)> = []
+            if graphe_core.csv_has_token(s.enabled_tabs, "greek") {
+                tabs.push(("ftab_greek", lang_tab_lbl.clone(), .Greek))
+            }
+            if graphe_core.csv_has_token(s.enabled_tabs, "xrefs") {
+                tabs.push(("ftab_xrefs", "Refs", .CrossRefs))
+            }
+            if graphe_core.csv_has_token(s.enabled_tabs, "parallel") {
+                tabs.push(("ftab_parallel", "Parallel", .Parallel))
+            }
+            if graphe_core.csv_has_token(s.enabled_tabs, "comm") {
+                tabs.push(("ftab_comm", "Comm", .Commentary))
+            }
+            if graphe_core.csv_has_token(s.enabled_tabs, "topics") {
+                tabs.push(("ftab_topics", "Topics", .Topics))
+            }
+            if graphe_core.csv_has_token(s.enabled_tabs, "notes") {
+                tabs.push(("ftab_notes", "Notes", .Notes))
+            }
+            if graphe_core.csv_has_token(s.enabled_tabs, "search") {
+                tabs.push(("ftab_search", "Search", .Search))
+            }
+            v.col("finsp_tabs", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                let ti: u64 = 0u64
+                while ti < tabs.len() {
+                    let row_end = std.num.min(ti + 4u64, tabs.len())
+                    v.row("finsp_tr_${ti}", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                        for idx in ti..row_end {
+                            let (tk, tlbl, tval) = tabs[idx]
+                            draw_inspector_tab(mut v, tk, tlbl, tval, s.inspector_tab, p)
+                        }
+                    }
+                    ti = row_end
+                }
+            }
+            hairline_h(mut v, "finsp_rule", p.hairline)
+            match s.inspector_tab {
+                .Greek => draw_greek_tab(s, p, mut v),
+                .CrossRefs => draw_xrefs_tab(s, p, true, mut v),
+                .Parallel => draw_parallel_tab(s, p, mut v),
+                .Commentary => draw_comm_tab(s, p, true, mut v),
+                .Topics => draw_topics_tab(s, p, true, mut v),
+                .Notes => draw_notes_tab(s, p, mut v),
+                .Search => draw_search_tab(s, p, mut v),
+            }
+        },
+        .Greek => draw_greek_tab(s, p, mut v),
+        .CrossRefs => draw_xrefs_tab(s, p, false, mut v),
+        .Commentary => draw_comm_tab(s, p, false, mut v),
+        .Topics => draw_topics_tab(s, p, false, mut v),
+        .Notes => draw_notes_tab(s, p, mut v),
+        .Parallel => draw_parallel_tab(s, p, mut v),
+        .Reader => {
+            let txt_st = v.style(ui.Style {
+                color: .Some(p.text),
+                font: prose_font(15.0, 23.0, s.use_alt_serif, s.theme),
+            })
+            let ref_st = v.style(ui.Style {
+                color: .Some(p.muted),
+                font: mono_font(10.0),
+            })
+            let shown: u64 = 0u64
+            for vr in s.verses {
+                if vr.book_id == s.book_id && vr.chapter == s.chapter {
+                    v.row("frdr_${vr.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Start }) { mut v =>
+                        v.on_click(Msg.SelectVerse(vr.verse_id))
+                        v.text("frdrn_${vr.verse_id}", "${vr.verse}", ref_st)
+                        v.text_box("frdrt_${vr.verse_id}", vr.text, ui.Sizing.Fill, ui.Sizing.Hug, txt_st)
+                    }
+                    shown = shown + 1u64
+                    if shown >= 40u64 { break }
+                }
+            }
+        },
+        .None => {},
     }
 }

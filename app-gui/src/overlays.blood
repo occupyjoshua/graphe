@@ -17,6 +17,12 @@ pub enum PaletteAction {
     SplitDown
     ZoomPane
     CloseFocusedPane
+    ToggleSidebar
+    ToggleTabBar
+    OpenTemplatePicker
+    NewWorkspaceTab
+    FloatFocusedPane
+    MinimizeFocusedPane
     OpenPicker
     OpenLibrary
     OpenSavedHub
@@ -130,6 +136,12 @@ pub fn build_palette_rows(s: AppState) -> Vec<PaletteRow> {
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "split down vertical stack tile pane window", title: "Split pane down", badge: "Ctrl+Shift+D" }, .SplitDown)
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "zoom maximize fullscreen restore pane tile", title: "Zoom / restore pane", badge: "Ctrl+Shift+Z" }, .ZoomPane)
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "close pane tile window", title: "Close focused pane", badge: "Ctrl+W" }, .CloseFocusedPane)
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "sidebar left rail workspaces navigation", title: "Toggle left sidebar", badge: "Ctrl+Shift+S" }, .ToggleSidebar)
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "tab bar workspace tabs multi tab", title: "Toggle workspace tab bar", badge: "Ctrl+Shift+B" }, .ToggleTabBar)
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "layout templates visual grid picker split presets", title: "Layout templates", badge: "Layout" }, .OpenTemplatePicker)
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "new workspace tab open tab", title: "New workspace tab", badge: "Ctrl+T" }, .NewWorkspaceTab)
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "float popout window detach pane", title: "Float focused pane", badge: "Ctrl+Shift+P" }, .FloatFocusedPane)
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "minimize collapse hide dock pane", title: "Minimize focused pane", badge: "Ctrl+M" }, .MinimizeFocusedPane)
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "preferences settings customize options capabilities", title: "Preferences", badge: "Ctrl+," }, .OpenPrefs)
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "zen distraction free full reading", title: "Toggle Zen reading mode", badge: "Ctrl+Shift+F" }, .ToggleZen)
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "reset pane column widths split sizes", title: "Reset split sizes", badge: "Layout" }, .ResetWidths)

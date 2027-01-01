@@ -436,11 +436,27 @@ pub fn tile_dock_pane(mut t: TileLayout, src_pane: u32, dst_pane: u32, zone: Dro
 // ============================================================================
 // GEOMETRY & HIT-TESTING (EXACT SHARED MATH BETWEEN DRAW & DRAG-TO-DOCK)
 // ============================================================================
-pub fn tile_stage_bounds(vw: f32, vh: f32, zen_mode: bool) -> TileRect {
-    let top_y: f32 = if zen_mode { 10.0 } else { 54.0 }
-    let w = if vw > 60.0 { vw - 20.0 } else { 40.0 }
-    let h = if vh > top_y + 40.0 { vh - top_y - 10.0 } else { 200.0 }
-    TileRect { x: 10.0, y: top_y, w, h }
+@derive(Copy, Eq, Show)
+pub struct StageChrome {
+    pub zen_mode: bool = false
+    pub show_sidebar: bool = false
+    pub show_tab_bar: bool = false
+    pub has_dock: bool = false
+}
+
+pub fn tile_stage_bounds(vw: f32, vh: f32, chrome: StageChrome) -> TileRect {
+    let left_x: f32 = if !chrome.zen_mode && chrome.show_sidebar { 242.0 } else { 10.0 }
+    let top_y: f32 = if chrome.zen_mode {
+        10.0
+    } else if chrome.show_tab_bar {
+        90.0
+    } else {
+        54.0
+    }
+    let bot_pad: f32 = if !chrome.zen_mode && chrome.has_dock { 46.0 } else { 10.0 }
+    let w = if vw > left_x + 50.0 { vw - left_x - 10.0 } else { 40.0 }
+    let h = if vh > top_y + bot_pad + 40.0 { vh - top_y - bot_pad } else { 200.0 }
+    TileRect { x: left_x, y: top_y, w, h }
 }
 
 pub fn tile_split_children_rects(
@@ -756,6 +772,159 @@ pub fn tile_parse(raw: str) -> Option<TileLayout> {
     }
     t.focused_pane = leaves[0u64].0
     .Some(move t)
+}
+
+// ============================================================================
+// PHASE 2 & 3: MULTI-TAB WORKSPACES, VISUAL LAYOUT TEMPLATES, FLOAT & MINIMIZE
+// ============================================================================
+@derive(Eq, Show)
+pub struct MinimizedPane {
+    pub role: PaneRole
+    pub label: str
+}
+
+@derive(Copy, Eq, Show)
+pub struct FloatingPane {
+    pub role: PaneRole
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+}
+
+@derive(Eq, Show)
+pub struct WorkspaceTab {
+    pub id: u32
+    pub title: str
+    pub book_id: u32
+    pub chapter: u32
+    pub active_verse: Option<u32>
+    pub range_end_verse: Option<u32>
+    pub active_workspace: str
+    pub layout_tree: str
+    pub focused_pane: u32
+    pub zoomed_pane: u32
+    pub primary_pack_id: str
+    pub secondary_pack_id: str
+    pub inspector_tab: InspectorTab
+    pub link_pane2: bool
+    pub link_inspector: bool
+    pub link_inspector_scroll: bool
+    pub minimized_panes: Vec<MinimizedPane>
+    pub floating_pane: Option<FloatingPane>
+}
+
+pub fn clone_minimized_panes(src: Vec<MinimizedPane>) -> Vec<MinimizedPane> {
+    let out: Vec<MinimizedPane> = []
+    for mp in src {
+        out.push(MinimizedPane { role: mp.role, label: mp.label.clone() })
+    }
+    out
+}
+
+@derive(Eq, Show)
+pub struct LayoutTemplate {
+    pub id: str
+    pub name: str
+    pub subtitle: str
+    pub tree: str
+}
+
+pub fn builtin_layout_templates() -> Vec<LayoutTemplate> {
+    [
+        LayoutTemplate {
+            id: "focus",
+            name: "Focus",
+            subtitle: "Single reading sheet",
+            tree: "L:1:reader",
+        },
+        LayoutTemplate {
+            id: "study",
+            name: "Study",
+            subtitle: "Reader + Study",
+            tree: "H:56(L:1:reader,L:2:inspector)",
+        },
+        LayoutTemplate {
+            id: "workbench",
+            name: "Workbench",
+            subtitle: "3-column parallel",
+            tree: "H:36(L:1:reader,H:50(L:2:parallel,L:3:inspector))",
+        },
+        LayoutTemplate {
+            id: "study-grid",
+            name: "Study Grid",
+            subtitle: "Reader + stacked study",
+            tree: "H:54(L:1:reader,V:52(L:2:commentary,L:3:greek))",
+        },
+        LayoutTemplate {
+            id: "quad-exegesis",
+            name: "Quad Grid",
+            subtitle: "2×2 parallel & exegesis",
+            tree: "V:55(H:54(L:1:reader,L:2:parallel),H:54(L:3:greek,L:4:commentary))",
+        },
+        LayoutTemplate {
+            id: "sermon-desk",
+            name: "Sermon Desk",
+            subtitle: "Reader/Notes + Comm",
+            tree: "H:52(V:62(L:1:reader,L:2:notes),L:3:commentary)",
+        },
+        LayoutTemplate {
+            id: "stacked-study",
+            name: "Stacked",
+            subtitle: "Wide reader + lower deck",
+            tree: "V:60(L:1:reader,H:50(L:2:greek,L:3:xrefs))",
+        },
+        LayoutTemplate {
+            id: "original",
+            name: "Original",
+            subtitle: "English + Greek/Hebrew",
+            tree: "H:54(L:1:reader,L:2:parallel)",
+        },
+    ]
+}
+
+pub fn draw_layout_wireframe(
+    mut c: ui.canvas.Ctx,
+    tree_str: str,
+    w: f32,
+    h: f32,
+    active: bool,
+    p: Palette,
+) {
+    let layout = tile_parse(tree_str) ?? tile_single_reader()
+    let leaves = tile_compute_leaf_rects(layout, TileRect { x: 1.5, y: 1.5, w: w - 3.0, h: h - 3.0 }, false)
+    let stroke_main = ui.canvas.StrokeStyle { width: 1.15, ink: if active { p.rubric } else { p.border_strong } }
+    let stroke_sub = ui.canvas.StrokeStyle { width: 1.0, ink: if active { p.rubric } else { p.muted } }
+    let fill_rdr = if active { p.rubric_soft } else { p.surface }
+    let fill_sub = p.well
+    for lr in leaves {
+        let rx = lr.rect.x + 1.5
+        let ry = lr.rect.y + 1.5
+        let rw = if lr.rect.w > 4.0 { lr.rect.w - 3.0 } else { 2.0 }
+        let rh = if lr.rect.h > 4.0 { lr.rect.h - 3.0 } else { 2.0 }
+        let is_rdr = lr.role is .Reader
+        let fill = if is_rdr { fill_rdr } else { fill_sub }
+        let st = if is_rdr { stroke_main } else { stroke_sub }
+        // Solid fill via two triangles + crisp 4-edge frame
+        c.tri_solid(
+            ui.canvas.Pt.new(rx, ry),
+            ui.canvas.Pt.new(rx + rw, ry),
+            ui.canvas.Pt.new(rx + rw, ry + rh),
+            fill,
+            0u32,
+        )
+        c.tri_solid(
+            ui.canvas.Pt.new(rx, ry),
+            ui.canvas.Pt.new(rx + rw, ry + rh),
+            ui.canvas.Pt.new(rx, ry + rh),
+            fill,
+            0u32,
+        )
+        c.line(ui.canvas.Pt.new(rx, ry), ui.canvas.Pt.new(rx + rw, ry), st)
+        c.line(ui.canvas.Pt.new(rx + rw, ry), ui.canvas.Pt.new(rx + rw, ry + rh), st)
+        c.line(ui.canvas.Pt.new(rx + rw, ry + rh), ui.canvas.Pt.new(rx, ry + rh), st)
+        c.line(ui.canvas.Pt.new(rx, ry + rh), ui.canvas.Pt.new(rx, ry), st)
+    }
 }
 
 pub fn tile_layout_summary(t: TileLayout) -> str {
