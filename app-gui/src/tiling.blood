@@ -1,0 +1,769 @@
+namespace graphe_gui
+
+@derive(Copy, Eq, Show)
+pub enum TileAxis {
+    Horizontal
+    Vertical
+}
+
+@derive(Copy, Eq, Show)
+pub enum DropZone {
+    Left
+    Right
+    Top
+    Bottom
+    Center
+}
+
+@derive(Copy, Eq, Show)
+pub struct TileRect {
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+}
+
+@derive(Copy, Eq, Show)
+pub struct LeafRect {
+    pub pane_id: u32
+    pub role: PaneRole
+    pub rect: TileRect
+}
+
+@derive(Copy, Eq, Show)
+pub struct DropPreview {
+    pub target_pane: u32
+    pub zone: DropZone
+    pub rect: TileRect
+}
+
+@derive(Copy, Eq, Show)
+pub struct TileNode {
+    pub is_split: bool
+    pub axis: TileAxis
+    pub ratio: f32
+    pub first: u32
+    pub second: u32
+    pub pane_id: u32
+    pub role: PaneRole
+}
+
+@derive(Eq, Show)
+pub struct TileLayout {
+    pub nodes: Vec<TileNode>
+    pub root: u32
+    pub next_pane_id: u32
+    pub focused_pane: u32
+    pub zoomed_pane: u32
+}
+
+pub fn tile_leaf_node(pane_id: u32, role: PaneRole) -> TileNode {
+    TileNode {
+        is_split: false,
+        axis: .Horizontal,
+        ratio: 0.5,
+        first: 0u32,
+        second: 0u32,
+        pane_id,
+        role,
+    }
+}
+
+pub fn tile_split_node(axis: TileAxis, ratio: f32, first: u32, second: u32) -> TileNode {
+    let r = if ratio < 0.18 { 0.18 } else if ratio > 0.82 { 0.82 } else { ratio }
+    TileNode {
+        is_split: true,
+        axis,
+        ratio: r,
+        first,
+        second,
+        pane_id: 0u32,
+        role: .None,
+    }
+}
+
+pub fn tile_single_reader() -> TileLayout {
+    TileLayout {
+        nodes: [tile_leaf_node(1u32, .Reader)],
+        root: 0u32,
+        next_pane_id: 2u32,
+        focused_pane: 1u32,
+        zoomed_pane: 0u32,
+    }
+}
+
+pub fn tile_from_legacy(
+    p2: PaneRole,
+    p3: PaneRole,
+    split_2_pct: u32,
+    split_3_p1_pct: u32,
+    split_3_p2_pct: u32,
+) -> TileLayout {
+    if p2 is .None {
+        return tile_single_reader()
+    }
+    if p3 is .None {
+        let r = std.num.clamp(split_2_pct.to_i64(), 20i64, 80i64).to_f32() / 100.0
+        return TileLayout {
+            nodes: [
+                tile_split_node(.Horizontal, r, 1u32, 2u32),
+                tile_leaf_node(1u32, .Reader),
+                tile_leaf_node(2u32, p2),
+            ],
+            root: 0u32,
+            next_pane_id: 3u32,
+            focused_pane: 1u32,
+            zoomed_pane: 0u32,
+        }
+    }
+    let p1_f = std.num.clamp(split_3_p1_pct.to_i64(), 20i64, 60i64).to_f32()
+    let p2_f = std.num.clamp(split_3_p2_pct.to_i64(), 18i64, 60i64).to_f32()
+    let rem = 100.0 - p1_f
+    let r_outer = p1_f / 100.0
+    let r_inner = if rem > 1.0 { p2_f / rem } else { 0.5 }
+    TileLayout {
+        nodes: [
+            tile_split_node(.Horizontal, r_outer, 1u32, 2u32),
+            tile_leaf_node(1u32, .Reader),
+            tile_split_node(.Horizontal, r_inner, 3u32, 4u32),
+            tile_leaf_node(2u32, p2),
+            tile_leaf_node(3u32, p3),
+        ],
+        root: 0u32,
+        next_pane_id: 4u32,
+        focused_pane: 1u32,
+        zoomed_pane: 0u32,
+    }
+}
+
+priv fn collect_leaves_rec(t: TileLayout, idx: u32, depth: u32, mut out: Vec<(u32, PaneRole)>) {
+    if depth > 12u32 || idx.to_u64() >= t.nodes.len() { return }
+    let n = t.nodes[idx.to_u64()]
+    if n.is_split {
+        collect_leaves_rec(t, n.first, depth + 1u32, mut out)
+        collect_leaves_rec(t, n.second, depth + 1u32, mut out)
+    } else {
+        out.push((n.pane_id, n.role))
+    }
+}
+
+pub fn tile_leaves(t: TileLayout) -> Vec<(u32, PaneRole)> {
+    let out: Vec<(u32, PaneRole)> = []
+    collect_leaves_rec(t, t.root, 0u32, mut out)
+    out
+}
+
+pub fn tile_leaf_count(t: TileLayout) -> u32 {
+    tile_leaves(t).len().to_u32()
+}
+
+pub fn tile_has_role(t: TileLayout, role: PaneRole) -> bool {
+    for (_, r) in tile_leaves(t) {
+        if r == role { return true }
+    }
+    false
+}
+
+pub fn tile_find_pane_by_role(t: TileLayout, role: PaneRole) -> u32 {
+    for (pid, r) in tile_leaves(t) {
+        if r == role { return pid }
+    }
+    0u32
+}
+
+pub fn tile_pane_role(t: TileLayout, pane_id: u32) -> PaneRole {
+    for (pid, r) in tile_leaves(t) {
+        if pid == pane_id { return r }
+    }
+    .None
+}
+
+pub fn tile_has_pane(t: TileLayout, pane_id: u32) -> bool {
+    pane_id != 0u32 && !(tile_pane_role(t, pane_id) is .None)
+}
+
+pub fn tile_uses_gutter_rail(t: TileLayout, show_gutter_rail: bool) -> bool {
+    if !show_gutter_rail || t.zoomed_pane != 0u32 {
+        return false
+    }
+    if t.root.to_u64() >= t.nodes.len() { return false }
+    let r = t.nodes[t.root.to_u64()]
+    if !r.is_split || !(r.axis is .Horizontal) {
+        return false
+    }
+    if r.first.to_u64() >= t.nodes.len() || r.second.to_u64() >= t.nodes.len() {
+        return false
+    }
+    let a = t.nodes[r.first.to_u64()]
+    let b = t.nodes[r.second.to_u64()]
+    !a.is_split && !b.is_split && (a.role is .Reader)
+}
+
+pub fn tile_next_split_role(t: TileLayout, source_role: PaneRole) -> PaneRole {
+    let order: Vec<PaneRole> = match source_role {
+        .Reader => [.Inspector, .Parallel, .Commentary, .Greek, .Notes, .CrossRefs, .Topics],
+        .Parallel => [.Inspector, .Commentary, .Greek, .Notes, .CrossRefs, .Topics, .Reader],
+        .Inspector => [.Commentary, .Greek, .Notes, .Parallel, .CrossRefs, .Topics, .Reader],
+        .Commentary => [.Greek, .Notes, .CrossRefs, .Parallel, .Inspector, .Topics, .Reader],
+        .Greek => [.Commentary, .Notes, .CrossRefs, .Parallel, .Inspector, .Topics, .Reader],
+        _ => [.Inspector, .Commentary, .Greek, .Notes, .Parallel, .CrossRefs, .Topics, .Reader],
+    }
+    for cand in order {
+        if !tile_has_role(t, cand) {
+            return cand
+        }
+    }
+    .Notes
+}
+
+priv fn compact_rec(old: TileLayout, idx: u32, depth: u32, mut out_nodes: Vec<TileNode>) -> u32 {
+    if depth > 12u32 || idx.to_u64() >= old.nodes.len() {
+        let leaf_i = out_nodes.len().to_u32()
+        out_nodes.push(tile_leaf_node(1u32, .Reader))
+        return leaf_i
+    }
+    let n = old.nodes[idx.to_u64()]
+    let dst = out_nodes.len().to_u32()
+    if !n.is_split {
+        out_nodes.push(n)
+        return dst
+    }
+    out_nodes.push(n)
+    let f = compact_rec(old, n.first, depth + 1u32, mut out_nodes)
+    let s = compact_rec(old, n.second, depth + 1u32, mut out_nodes)
+    out_nodes[dst.to_u64()] = tile_split_node(n.axis, n.ratio, f, s)
+    dst
+}
+
+pub fn tile_compact(mut t: TileLayout) {
+    let next_nodes: Vec<TileNode> = []
+    let new_root = compact_rec(t, t.root, 0u32, mut next_nodes)
+    t.nodes = move next_nodes
+    t.root = new_root
+    if !tile_has_pane(t, t.focused_pane) {
+        let leaves = tile_leaves(t)
+        t.focused_pane = if leaves.is_empty() { 1u32 } else { leaves[0u64].0 }
+    }
+    if t.zoomed_pane != 0u32 && !tile_has_pane(t, t.zoomed_pane) {
+        t.zoomed_pane = 0u32
+    }
+}
+
+priv fn find_leaf_idx_rec(t: TileLayout, idx: u32, pane_id: u32, depth: u32) -> Option<u32> {
+    if depth > 12u32 || idx.to_u64() >= t.nodes.len() { return .None }
+    let n = t.nodes[idx.to_u64()]
+    if !n.is_split {
+        return if n.pane_id == pane_id { .Some(idx) } else { .None }
+    }
+    match find_leaf_idx_rec(t, n.first, pane_id, depth + 1u32) {
+        .Some(found) => .Some(found),
+        .None => find_leaf_idx_rec(t, n.second, pane_id, depth + 1u32),
+    }
+}
+
+pub fn tile_split_pane(
+    mut t: TileLayout,
+    target_pane: u32,
+    axis: TileAxis,
+    new_role: PaneRole,
+    place_before: bool,
+) -> u32 {
+    if tile_leaf_count(t) >= 6u32 {
+        return 0u32
+    }
+    let idx = match find_leaf_idx_rec(t, t.root, target_pane, 0u32) {
+        .Some(i) => i,
+        .None => return 0u32,
+    }
+    let existing = t.nodes[idx.to_u64()]
+    let new_pid = t.next_pane_id
+    t.next_pane_id = t.next_pane_id + 1u32
+    let existing_new_idx = t.nodes.len().to_u32()
+    t.nodes.push(existing)
+    let added_idx = t.nodes.len().to_u32()
+    t.nodes.push(tile_leaf_node(new_pid, new_role))
+    let first_c = if place_before { added_idx } else { existing_new_idx }
+    let second_c = if place_before { existing_new_idx } else { added_idx }
+    t.nodes[idx.to_u64()] = tile_split_node(axis, 0.5, first_c, second_c)
+    t.focused_pane = new_pid
+    t.zoomed_pane = 0u32
+    tile_compact(mut t)
+    new_pid
+}
+
+priv fn remove_pane_rec(mut t: TileLayout, idx: u32, pane_id: u32, depth: u32) -> (bool, u32) {
+    if depth > 12u32 || idx.to_u64() >= t.nodes.len() {
+        return (false, idx)
+    }
+    let n = t.nodes[idx.to_u64()]
+    if !n.is_split {
+        return (n.pane_id == pane_id, idx)
+    }
+    let (hit_f, new_f) = remove_pane_rec(mut t, n.first, pane_id, depth + 1u32)
+    if hit_f {
+        // Direct leaf child matched -> collapse this split to `second`
+        if !t.nodes[n.first.to_u64()].is_split && t.nodes[n.first.to_u64()].pane_id == pane_id {
+            return (true, n.second)
+        }
+        t.nodes[idx.to_u64()] = tile_split_node(n.axis, n.ratio, new_f, n.second)
+        return (true, idx)
+    }
+    let (hit_s, new_s) = remove_pane_rec(mut t, n.second, pane_id, depth + 1u32)
+    if hit_s {
+        if !t.nodes[n.second.to_u64()].is_split && t.nodes[n.second.to_u64()].pane_id == pane_id {
+            return (true, n.first)
+        }
+        t.nodes[idx.to_u64()] = tile_split_node(n.axis, n.ratio, n.first, new_s)
+        return (true, idx)
+    }
+    (false, idx)
+}
+
+pub fn tile_close_pane(mut t: TileLayout, target_pane: u32) -> bool {
+    if tile_leaf_count(t) <= 1u32 {
+        return false
+    }
+    let (hit, new_root) = remove_pane_rec(mut t, t.root, target_pane, 0u32)
+    if !hit {
+        return false
+    }
+    t.root = new_root
+    if t.zoomed_pane == target_pane {
+        t.zoomed_pane = 0u32
+    }
+    tile_compact(mut t)
+    true
+}
+
+pub fn tile_set_pane_role(mut t: TileLayout, target_pane: u32, new_role: PaneRole) {
+    if new_role is .None { return }
+    let idx = match find_leaf_idx_rec(t, t.root, target_pane, 0u32) {
+        .Some(i) => i,
+        .None => return,
+    }
+    let old_role = t.nodes[idx.to_u64()].role
+    if old_role == new_role { return }
+    // Keep unique Bible roles (Reader / Parallel) unique by swapping if already present elsewhere
+    if (new_role is .Reader) || (new_role is .Parallel) {
+        let other_pid = tile_find_pane_by_role(t, new_role)
+        if other_pid != 0u32 && other_pid != target_pane {
+            if find_leaf_idx_rec(t, t.root, other_pid, 0u32) is .Some(oi) {
+                t.nodes[oi.to_u64()].role = old_role
+            }
+        }
+    }
+    t.nodes[idx.to_u64()].role = new_role
+}
+
+pub fn tile_resize_split(mut t: TileLayout, split_idx: u32, ratio: f32) {
+    if split_idx.to_u64() >= t.nodes.len() { return }
+    if !t.nodes[split_idx.to_u64()].is_split { return }
+    let r = if ratio < 0.18 { 0.18 } else if ratio > 0.82 { 0.82 } else { ratio }
+    t.nodes[split_idx.to_u64()].ratio = r
+}
+
+pub fn tile_reset_split(mut t: TileLayout, split_idx: u32) {
+    if split_idx.to_u64() >= t.nodes.len() { return }
+    if !t.nodes[split_idx.to_u64()].is_split { return }
+    t.nodes[split_idx.to_u64()].ratio = 0.5
+}
+
+pub fn tile_reset_all_ratios(mut t: TileLayout) {
+    let i: u64 = 0u64
+    while i < t.nodes.len() {
+        if t.nodes[i].is_split {
+            t.nodes[i].ratio = 0.5
+        }
+        i = i + 1u64
+    }
+}
+
+pub fn tile_dock_pane(mut t: TileLayout, src_pane: u32, dst_pane: u32, zone: DropZone) -> bool {
+    if src_pane == 0u32 || dst_pane == 0u32 || src_pane == dst_pane {
+        return false
+    }
+    let src_idx = match find_leaf_idx_rec(t, t.root, src_pane, 0u32) {
+        .Some(i) => i,
+        .None => return false,
+    }
+    let dst_idx = match find_leaf_idx_rec(t, t.root, dst_pane, 0u32) {
+        .Some(i) => i,
+        .None => return false,
+    }
+    if zone is .Center {
+        let sr = t.nodes[src_idx.to_u64()].role
+        let dr = t.nodes[dst_idx.to_u64()].role
+        t.nodes[src_idx.to_u64()].role = dr
+        t.nodes[dst_idx.to_u64()].role = sr
+        t.focused_pane = dst_pane
+        return true
+    }
+
+    let src_role = t.nodes[src_idx.to_u64()].role
+    let (removed, new_root) = remove_pane_rec(mut t, t.root, src_pane, 0u32)
+    if !removed {
+        return false
+    }
+    t.root = new_root
+    let dst_after = match find_leaf_idx_rec(t, t.root, dst_pane, 0u32) {
+        .Some(i) => i,
+        .None => {
+            tile_compact(mut t)
+            return false
+        },
+    }
+    let existing = t.nodes[dst_after.to_u64()]
+    let existing_new_idx = t.nodes.len().to_u32()
+    t.nodes.push(existing)
+    let moved_idx = t.nodes.len().to_u32()
+    t.nodes.push(tile_leaf_node(src_pane, src_role))
+    let (axis, place_before): (TileAxis, bool) = match zone {
+        .Left => (.Horizontal, true),
+        .Right => (.Horizontal, false),
+        .Top => (.Vertical, true),
+        .Bottom => (.Vertical, false),
+        .Center => (.Horizontal, false),
+    }
+    let f = if place_before { moved_idx } else { existing_new_idx }
+    let s = if place_before { existing_new_idx } else { moved_idx }
+    t.nodes[dst_after.to_u64()] = tile_split_node(axis, 0.5, f, s)
+    t.focused_pane = src_pane
+    t.zoomed_pane = 0u32
+    tile_compact(mut t)
+    true
+}
+
+// ============================================================================
+// GEOMETRY & HIT-TESTING (EXACT SHARED MATH BETWEEN DRAW & DRAG-TO-DOCK)
+// ============================================================================
+pub fn tile_stage_bounds(vw: f32, vh: f32, zen_mode: bool) -> TileRect {
+    let top_y: f32 = if zen_mode { 10.0 } else { 54.0 }
+    let w = if vw > 60.0 { vw - 20.0 } else { 40.0 }
+    let h = if vh > top_y + 40.0 { vh - top_y - 10.0 } else { 200.0 }
+    TileRect { x: 10.0, y: top_y, w, h }
+}
+
+pub fn tile_split_children_rects(
+    n: TileNode,
+    rect: TileRect,
+    is_gutter_root: bool,
+) -> (TileRect, TileRect, f32) {
+    match n.axis {
+        .Horizontal => {
+            let div: f32 = if is_gutter_root { 38.0 } else { 10.0 }
+            let usable = if rect.w > div + 20.0 { rect.w - div } else { 20.0 }
+            let w1 = usable * n.ratio
+            let w2 = usable - w1
+            (
+                TileRect { x: rect.x, y: rect.y, w: w1, h: rect.h },
+                TileRect { x: rect.x + w1 + div, y: rect.y, w: w2, h: rect.h },
+                div,
+            )
+        },
+        .Vertical => {
+            let div: f32 = 10.0
+            let usable = if rect.h > div + 20.0 { rect.h - div } else { 20.0 }
+            let h1 = usable * n.ratio
+            let h2 = usable - h1
+            (
+                TileRect { x: rect.x, y: rect.y, w: rect.w, h: h1 },
+                TileRect { x: rect.x, y: rect.y + h1 + div, w: rect.w, h: h2 },
+                div,
+            )
+        },
+    }
+}
+
+priv fn leaf_rects_rec(
+    t: TileLayout,
+    idx: u32,
+    rect: TileRect,
+    gutter_root: bool,
+    depth: u32,
+    mut out: Vec<LeafRect>,
+) {
+    if depth > 12u32 || idx.to_u64() >= t.nodes.len() { return }
+    let n = t.nodes[idx.to_u64()]
+    if !n.is_split {
+        out.push(LeafRect { pane_id: n.pane_id, role: n.role, rect })
+        return
+    }
+    let (r1, r2, _) = tile_split_children_rects(n, rect, gutter_root)
+    leaf_rects_rec(t, n.first, r1, false, depth + 1u32, mut out)
+    leaf_rects_rec(t, n.second, r2, false, depth + 1u32, mut out)
+}
+
+pub fn tile_compute_leaf_rects(t: TileLayout, bounds: TileRect, show_gutter_rail: bool) -> Vec<LeafRect> {
+    let out: Vec<LeafRect> = []
+    if t.zoomed_pane != 0u32 && tile_has_pane(t, t.zoomed_pane) {
+        out.push(LeafRect {
+            pane_id: t.zoomed_pane,
+            role: tile_pane_role(t, t.zoomed_pane),
+            rect: bounds,
+        })
+        return out
+    }
+    let gutter_root = tile_uses_gutter_rail(t, show_gutter_rail)
+    leaf_rects_rec(t, t.root, bounds, gutter_root, 0u32, mut out)
+    out
+}
+
+priv fn split_rect_rec(
+    t: TileLayout,
+    idx: u32,
+    target_split: u32,
+    rect: TileRect,
+    gutter_root: bool,
+    depth: u32,
+) -> Option<TileRect> {
+    if depth > 12u32 || idx.to_u64() >= t.nodes.len() { return .None }
+    let n = t.nodes[idx.to_u64()]
+    if !n.is_split { return .None }
+    if idx == target_split {
+        return .Some(rect)
+    }
+    let (r1, r2, _) = tile_split_children_rects(n, rect, gutter_root)
+    match split_rect_rec(t, n.first, target_split, r1, false, depth + 1u32) {
+        .Some(found) => .Some(found),
+        .None => split_rect_rec(t, n.second, target_split, r2, false, depth + 1u32),
+    }
+}
+
+pub fn tile_split_rect(
+    t: TileLayout,
+    split_idx: u32,
+    bounds: TileRect,
+    show_gutter_rail: bool,
+) -> Option<TileRect> {
+    let gutter_root = tile_uses_gutter_rail(t, show_gutter_rail)
+    split_rect_rec(t, t.root, split_idx, bounds, gutter_root, 0u32)
+}
+
+pub fn tile_hit_drop_zone(
+    t: TileLayout,
+    bounds: TileRect,
+    show_gutter_rail: bool,
+    src_pane: u32,
+    abs_x: f32,
+    abs_y: f32,
+) -> Option<DropPreview> {
+    let leaves = tile_compute_leaf_rects(t, bounds, show_gutter_rail)
+    for lr in leaves {
+        if lr.pane_id == src_pane { continue }
+        let r = lr.rect
+        if abs_x >= r.x && abs_x <= r.x + r.w && abs_y >= r.y && abs_y <= r.y + r.h {
+            let nx = if r.w > 1.0 { (abs_x - r.x) / r.w } else { 0.5 }
+            let ny = if r.h > 1.0 { (abs_y - r.y) / r.h } else { 0.5 }
+            if nx >= 0.28 && nx <= 0.72 && ny >= 0.28 && ny <= 0.72 {
+                return .Some(DropPreview { target_pane: lr.pane_id, zone: .Center, rect: r })
+            }
+            let dl = nx
+            let dr = 1.0 - nx
+            let dt = ny
+            let db = 1.0 - ny
+            if dl <= dr && dl <= dt && dl <= db {
+                return .Some(DropPreview {
+                    target_pane: lr.pane_id,
+                    zone: .Left,
+                    rect: TileRect { x: r.x, y: r.y, w: r.w * 0.5, h: r.h },
+                })
+            } else if dr <= dt && dr <= db {
+                return .Some(DropPreview {
+                    target_pane: lr.pane_id,
+                    zone: .Right,
+                    rect: TileRect { x: r.x + r.w * 0.5, y: r.y, w: r.w * 0.5, h: r.h },
+                })
+            } else if dt <= db {
+                return .Some(DropPreview {
+                    target_pane: lr.pane_id,
+                    zone: .Top,
+                    rect: TileRect { x: r.x, y: r.y, w: r.w, h: r.h * 0.5 },
+                })
+            } else {
+                return .Some(DropPreview {
+                    target_pane: lr.pane_id,
+                    zone: .Bottom,
+                    rect: TileRect { x: r.x, y: r.y + r.h * 0.5, w: r.w, h: r.h * 0.5 },
+                })
+            }
+        }
+    }
+    .None
+}
+
+pub fn drop_zone_label(z: DropZone) -> str {
+    match z {
+        .Left => "Dock left",
+        .Right => "Dock right",
+        .Top => "Dock top",
+        .Bottom => "Dock bottom",
+        .Center => "Swap panes",
+    }
+}
+
+priv fn key_path_rec(t: TileLayout, idx: u32, pane_id: u32, depth: u32, mut path: Vec<str>) -> bool {
+    if depth > 12u32 || idx.to_u64() >= t.nodes.len() { return false }
+    let n = t.nodes[idx.to_u64()]
+    if !n.is_split {
+        if n.pane_id == pane_id {
+            path.push("tile_leaf_${n.pane_id}")
+            return true
+        }
+        return false
+    }
+    let is_v = n.axis is .Vertical
+    let split_key = if is_v { "ts_v_${idx}" } else { "ts_h_${idx}" }
+    path.push(move split_key)
+    if is_v { path.push("tsv_a_${idx}") }
+    if key_path_rec(t, n.first, pane_id, depth + 1u32, mut path) {
+        return true
+    }
+    if is_v { let _ = path.pop() ?? "" }
+    if is_v { path.push("tsv_b_${idx}") }
+    if key_path_rec(t, n.second, pane_id, depth + 1u32, mut path) {
+        return true
+    }
+    if is_v { let _ = path.pop() ?? "" }
+    let _ = path.pop() ?? ""
+    false
+}
+
+pub fn tile_key_path_to_pane(t: TileLayout, pane_id: u32) -> Vec<str> {
+    let out: Vec<str> = []
+    if t.zoomed_pane != 0u32 {
+        if t.zoomed_pane == pane_id {
+            out.push("tile_leaf_${pane_id}")
+        }
+        return out
+    }
+    let _ = key_path_rec(t, t.root, pane_id, 0u32, mut out)
+    out
+}
+
+// ============================================================================
+// SERIALIZATION & PARSING (e.g. "H:50(L:1:reader,V:50(L:2:commentary,L:3:greek))")
+// ============================================================================
+priv fn serialize_rec(t: TileLayout, idx: u32, depth: u32) -> str {
+    if depth > 12u32 || idx.to_u64() >= t.nodes.len() {
+        return "L:1:reader"
+    }
+    let n = t.nodes[idx.to_u64()]
+    if !n.is_split {
+        return "L:${n.pane_id}:${pane_role_id(n.role)}"
+    }
+    let tag = if n.axis is .Horizontal { "H" } else { "V" }
+    let pct = std.num.clamp((n.ratio * 100.0 + 0.5).to_i64(), 18i64, 82i64)
+    let a = serialize_rec(t, n.first, depth + 1u32)
+    let b = serialize_rec(t, n.second, depth + 1u32)
+    "${tag}:${pct}(${a},${b})"
+}
+
+pub fn tile_serialize(t: TileLayout) -> str {
+    serialize_rec(t, t.root, 0u32)
+}
+
+priv fn parse_node_rec(
+    src: str,
+    mut pos: u64,
+    depth: u32,
+    mut nodes: Vec<TileNode>,
+    mut max_pid: u32,
+) -> Option<u32> {
+    if depth > 10u32 || pos >= src.len() { return .None }
+    let ch = src.byte(pos)
+    if ch == 76u8 {
+        // Leaf: L:<pane_id>:<role>
+        if pos + 2u64 >= src.len() || src.byte(pos + 1u64) != 58u8 { return .None }
+        pos = pos + 2u64
+        let id_start = pos
+        while pos < src.len() && src.byte(pos) >= 48u8 && src.byte(pos) <= 57u8 {
+            pos = pos + 1u64
+        }
+        if pos == id_start || pos >= src.len() || src.byte(pos) != 58u8 { return .None }
+        let pid_u64 = std.num.parse_u64(src[id_start..pos]) ?? 0u64
+        let pid = if pid_u64 == 0u64 { 1u32 } else { pid_u64.to_u32() }
+        if pid > max_pid { max_pid = pid }
+        pos = pos + 1u64
+        let r_start = pos
+        while pos < src.len() {
+            let b = src.byte(pos)
+            if b == 44u8 || b == 41u8 { break }
+            pos = pos + 1u64
+        }
+        let role_str = src[r_start..pos]
+        let role = parse_pane_role(role_str)
+        if role is .None { return .None }
+        let idx = nodes.len().to_u32()
+        nodes.push(tile_leaf_node(pid, role))
+        return .Some(idx)
+    }
+    if ch == 72u8 || ch == 86u8 {
+        // Split: H:<pct>(<a>,<b>) or V:<pct>(<a>,<b>)
+        let axis: TileAxis = if ch == 72u8 { .Horizontal } else { .Vertical }
+        if pos + 2u64 >= src.len() || src.byte(pos + 1u64) != 58u8 { return .None }
+        pos = pos + 2u64
+        let pct_start = pos
+        while pos < src.len() && src.byte(pos) >= 48u8 && src.byte(pos) <= 57u8 {
+            pos = pos + 1u64
+        }
+        if pos == pct_start || pos >= src.len() || src.byte(pos) != 40u8 { return .None }
+        let pct = std.num.parse_u64(src[pct_start..pos]) ?? 50u64
+        let ratio = std.num.clamp(pct.to_i64(), 18i64, 82i64).to_f32() / 100.0
+        pos = pos + 1u64 // skip '('
+        let idx = nodes.len().to_u32()
+        nodes.push(tile_split_node(axis, ratio, 0u32, 0u32))
+        let first_idx = match parse_node_rec(src, mut pos, depth + 1u32, mut nodes, mut max_pid) {
+            .Some(i) => i,
+            .None => return .None,
+        }
+        if pos >= src.len() || src.byte(pos) != 44u8 { return .None }
+        pos = pos + 1u64 // skip ','
+        let second_idx = match parse_node_rec(src, mut pos, depth + 1u32, mut nodes, mut max_pid) {
+            .Some(i) => i,
+            .None => return .None,
+        }
+        if pos >= src.len() || src.byte(pos) != 41u8 { return .None }
+        pos = pos + 1u64 // skip ')'
+        nodes[idx.to_u64()] = tile_split_node(axis, ratio, first_idx, second_idx)
+        return .Some(idx)
+    }
+    .None
+}
+
+pub fn tile_parse(raw: str) -> Option<TileLayout> {
+    let trimmed = raw.trim()
+    if trimmed.is_empty() { return .None }
+    let nodes: Vec<TileNode> = []
+    let pos: u64 = 0u64
+    let max_pid: u32 = 0u32
+    let root = match parse_node_rec(trimmed, mut pos, 0u32, mut nodes, mut max_pid) {
+        .Some(r) => r,
+        .None => return .None,
+    }
+    if pos != trimmed.len() || nodes.is_empty() {
+        return .None
+    }
+    let t = TileLayout {
+        nodes: move nodes,
+        root,
+        next_pane_id: max_pid + 1u32,
+        focused_pane: 1u32,
+        zoomed_pane: 0u32,
+    }
+    let leaves = tile_leaves(t)
+    if leaves.is_empty() || leaves.len() > 6u64 {
+        return .None
+    }
+    t.focused_pane = leaves[0u64].0
+    .Some(move t)
+}
+
+pub fn tile_layout_summary(t: TileLayout) -> str {
+    let leaves = tile_leaves(t)
+    if leaves.is_empty() { return "1 pane" }
+    let names: Vec<str> = []
+    for (_, r) in leaves {
+        names.push(pane_role_label(r))
+    }
+    std.text.join(names, " · ")
+}

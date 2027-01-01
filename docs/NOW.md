@@ -41,8 +41,9 @@
      - **Commentary Hub:** Source filter chips wrapped 3 per row (`All`, `Calvin`, `Chrysostom`, `Fathers`, `Henry`, `JFB`), monospace source badges, clean ~520-byte excerpts with `"Read full commentary"` expand toggle, and `Ctrl+K` commentary commands (`calvin`, `chrysostom`, `augustine`, `athanasius`, etc.).
      - **Multi-line Hebrew RTL Rendering:** Dedicated `NotoSerifHebrew` face and explicit logical top-to-bottom RTL line wrapping in Parallel (working around `pkg/ui` v0.0.26's reversed multi-line `text_box` RTL line ordering).
      - Real multi-line note editor (`Enter` newline, `Ctrl+Enter`/`Ctrl+S` save, verse-range stepper) + `Saved` Bookmarks & Highlights browser + `Ctrl+B` bookmarking.
-     - **Customization Without Clutter (`prefs.blood` + top-bar Workspace switcher + `Ctrl+,` Preferences):**
-       - Single top-bar `Workspace ▾` switcher popover with 7 built-in presets (`Focus`, `Study`, `Workbench`, `Exegesis`, `Sermon Prep`, `Devotional`, `Original`), custom saved workspaces (save/apply/delete), 1–3 column selector, independent Pane 2/Pane 3 role assignment (`Inspector`, `Parallel`, `Greek/Heb`, `Refs`, `Comm`, `Notes`), and drag-resizable hairline dividers (double-click to reset).
+     - **Customization Without Clutter (`tiling.blood` + `prefs.blood` + top-bar Workspace switcher + `Ctrl+,` Preferences):**
+       - **2D Tiling Split Tree & Drag-to-Dock:** Arbitrary horizontal & vertical pane splits (up to 6 panes) with drag-resizable H/V dividers (double-click to reset), per-pane header controls (`Zoom` / `Ctrl+Shift+Z`, `···` pane menu for `Split right` `Ctrl+D`, `Split down` `Ctrl+Shift+D`, role switching, `Close` `Ctrl+W`), double-click header to zoom, right-click anywhere on a pane header or background to open the cursor-anchored pane tiling menu (plus quick Split/Zoom/Pane/Close controls in the Bible text right-click context menu), live drag-to-dock drop zones (`Left`/`Right`/`Top`/`Bottom`/`Swap`), and SQLite `layout_tree` persistence.
+       - Single top-bar `Workspace ▾` switcher popover with 8 built-in presets (`Focus`, `Study`, `Workbench`, `Exegesis`, `Sermon Prep`, `Devotional`, `Original`, `Study Grid`), custom saved workspaces (preserving exact 2D split trees), quick `Split right`/`Split down` actions, and 1–3 column shortcuts.
        - **Right-Click Bible Text Context Menu:** Right-clicking any English, Greek, or Hebrew word/verse in Pane 1 or Pane 2 opens a compact menu with Word Study (`Strong's`), inline 5-color highlight swatches (with custom labels), Copy verse (using configured citation format), Add/Edit note, Bookmark, enabled study tabs, Display (`AA`), and Preferences.
        - **Full Linked Greek & Hebrew Reading:** Standalone `GNT` (Nestle 1904 Greek NT) and `WLC` (RTL Westminster Leningrad Codex Hebrew OT) packs playable in Pane 1 or Pane 2 with clickable/right-clickable RTL Hebrew and polytonic Greek words linked to Strong's/lexicons, plus automatic `WLC` ↔ `GNT` testament switching.
        - Expanded `AA` Reading & Display popover (text size, compact/book/airy spacing, narrow/book/wide measure, paragraph vs per-verse flow, Literata/Garamond, verse numbers/headings/highlights toggles, themes, Zen mode `Ctrl+Shift+F`).
@@ -57,11 +58,13 @@
 - **Mixed-BiDi shaping in `text_box`:** A leading Hebrew character (e.g. Psalm 119 acrostic letter) inside an English string triggers RTL shaping on the run even with `Direction.LeftToRight`; KJV Psalm 119 strips leading raw Hebrew glyphs while keeping Latin acrostic stanza labels (`NUN.`, etc.).
 
 ## Next Step
-- Optional: build a shared-core `app-tui/` terminal frontend or add additional Bible translations (e.g. WEB / ASV / SBLGNT standalone packs).
+- Phase 2: live multi-tab workspaces + toggleable left sidebar / top tab bar + visual layout template picker.
+- Phase 3: floating/minimizable panes + Vim `j`/`k` verse stepping & next/previous word-occurrence navigation.
+- Optional: build a shared-core `app-tui/` terminal frontend.
 
 ## Key Paths
 - `core/src/{canon,pack,user_db,library,core_tests}.blood`
-- `app-gui/src/{theme,inspector,overlays,prefs,main}.blood`
+- `app-gui/src/{theme,tiling,inspector,overlays,prefs,main}.blood`
 - `pack-builder/{build_commentaries,build_extra_packs,build_starter_packs,build_bsb,verify_pack,canon,schema.sql}`
 - `packaging/graphe.desktop`
 - `docs/{DESIGN_SYSTEM,PACK_SCHEMA,IMPORT_RESOURCES}.md`

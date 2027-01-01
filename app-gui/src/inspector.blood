@@ -613,7 +613,7 @@ priv fn draw_notes_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                 let note_mask = ui.InputMask.of(.Down).with(.Focus).with(.Blur).with(.Text).with(.Key)
                 v.on_input_masked(note_mask, { move ev =>
                     match ev.kind {
-                        .Down { button: _, clicks: _ } => .Send(Msg.FocusNoteBody),
+                        .Down { button: .Left, clicks: _ } => .Send(Msg.FocusNoteBody),
                         .Focus => .Send(Msg.NoteBodyFocusChanged(true)),
                         .Blur => .Send(Msg.NoteBodyFocusChanged(false)),
                         .Text { text } => .Send(Msg.NoteBodyInsertText(text.clone())),
@@ -1243,7 +1243,49 @@ priv fn draw_search_tab(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     }
 }
 
-priv fn draw_pane_link_and_close(s: AppState, p: Palette, pane_slot: u8, key_prefix: str, mut v: ui.View<Msg>) {
+pub fn attach_pane_drag_handle(mut v: ui.View<Msg>, s: AppState, pane_id: u32, vw: f32, vh: f32, can_drag: bool) {
+    let is_dragging = can_drag && s.drag_pane_id == pane_id
+    let mask = ui.InputMask.of(.Down).with(.Move).with(.Up).with(.Cancel)
+    v.on_input_masked(mask, { move ev =>
+        match ev.kind {
+            .Down { button: .Left, clicks } => {
+                if clicks >= 2u32 && can_drag {
+                    .Send(Msg.ToggleZoomPane(pane_id))
+                } else if can_drag {
+                    .Send(Msg.StartPaneDrag { pane_id, start_x: ev.rect.x + ev.x, start_y: ev.rect.y + ev.y })
+                } else {
+                    .Send(Msg.FocusPane(pane_id))
+                }
+            },
+            .Move => if is_dragging {
+                .Send(Msg.MovePaneDrag { pane_id, abs_x: ev.rect.x + ev.x, abs_y: ev.rect.y + ev.y, vw, vh })
+            } else {
+                .Pass
+            },
+            .Up { button: _ } => if is_dragging { .Send(Msg.EndPaneDrag) } else { .Pass },
+            .Cancel => if is_dragging { .Send(Msg.CancelPaneDrag) } else { .Pass },
+            _ => .Pass,
+        }
+    })
+}
+
+@derive(Copy, Eq, Show)
+pub enum TileLinkMode {
+    None
+    Study
+    Parallel
+}
+
+pub fn draw_tile_action_buttons(
+    s: AppState,
+    p: Palette,
+    pane_id: u32,
+    key_prefix: str,
+    link_mode: TileLinkMode,
+    mut v: ui.View<Msg>,
+) {
+    let multi = tile_leaf_count(s.tiles) > 1u32
+    let is_zoomed = s.tiles.zoomed_pane == pane_id
     let lnk_st = v.style(ui.Style {
         bg: .None,
         hover_bg: .Some(p.elevated),
@@ -1258,25 +1300,88 @@ priv fn draw_pane_link_and_close(s: AppState, p: Palette, pane_slot: u8, key_pre
         inherit_hover: true,
         font: mono_font(10.0),
     })
+    let par_lbl_st = v.style(ui.Style {
+        color: .Some(if s.link_pane2 { p.brass } else { p.muted }),
+        hover_color: .Some(p.text),
+        inherit_hover: true,
+        font: mono_font(10.0),
+    })
+    let icon_btn_st = v.style(ui.Style {
+        hover_bg: .Some(p.elevated),
+        pressed_bg: .Some(p.hover),
+        radius: 3.0,
+    })
+    let zoom_act_st = v.style(ui.Style {
+        bg: .Some(p.rubric_soft),
+        hover_bg: .Some(p.rubric_soft),
+        border: .Some(p.rubric_border),
+        border_w: 1.0,
+        radius: 3.0,
+        pad: ui.Insets.xy(6.0, 0.0),
+    })
+    let zoom_lbl_st = v.style(ui.Style {
+        color: .Some(p.rubric),
+        font: ui_font(10.5, ui.FACE_SEMIBOLD),
+    })
+
     v.row("${key_prefix}_acts", ui.Box { w: .Hug, h: .Hug, gap: 2.0, align: .Center }) { mut v =>
-        v.row("${key_prefix}_link_btn", ui.Box { w: .Hug, h: .Hug, align: .Center, style: lnk_st }) { mut v =>
-            v.on_click(Msg.ToggleLinkPopover)
-            let lbl = if s.link_inspector && s.link_inspector_scroll { "● A" } else if s.link_inspector { "◐ A" } else { "○" }
-            v.text("${key_prefix}_link_lbl", lbl, lnk_lbl_st)
+        if link_mode is .Parallel {
+            v.row("${key_prefix}_plink_btn", ui.Box { w: .Hug, h: .Hug, align: .Center, style: lnk_st }) { mut v =>
+                v.on_click(Msg.ToggleLinkPane2)
+                v.text("${key_prefix}_plink_lbl", if s.link_pane2 { "● A" } else { "○" }, par_lbl_st)
+            }
+            attach_tooltip(mut v, if s.link_pane2 { "Synced to Link Set A (click to unlink)" } else { "Unlinked (click to sync)" })
         }
-        attach_tooltip(mut v, if s.link_inspector && s.link_inspector_scroll {
-            "Linked, follows scroll"
-        } else if s.link_inspector {
-            "Linked on click"
-        } else {
-            "Pinned"
+        if link_mode is .Study {
+            v.row("${key_prefix}_link_btn", ui.Box { w: .Hug, h: .Hug, align: .Center, style: lnk_st }) { mut v =>
+                v.on_click(Msg.ToggleLinkPopover)
+                let lbl = if s.link_inspector && s.link_inspector_scroll { "● A" } else if s.link_inspector { "◐ A" } else { "○" }
+                v.text("${key_prefix}_link_lbl", lbl, lnk_lbl_st)
+            }
+            attach_tooltip(mut v, if s.link_inspector && s.link_inspector_scroll {
+                "Linked, follows scroll"
+            } else if s.link_inspector {
+                "Linked on click"
+            } else {
+                "Pinned"
+            })
+        }
+        if is_zoomed {
+            v.row("${key_prefix}_unzoom", ui.Box { w: .Hug, h: .Fixed { pt: 22.0 }, gap: 4.0, align: .Center, style: zoom_act_st }) { mut v =>
+                v.on_click(Msg.ToggleZoomPane(pane_id))
+                draw_icon_zoom(mut v, "${key_prefix}_zmic", p.rubric, true)
+                v.text("${key_prefix}_zmlbl", "Restore", zoom_lbl_st)
+            }
+            attach_tooltip(mut v, "Restore split layout (Esc / Ctrl+Shift+Z)")
+        } else if multi {
+            v.row("${key_prefix}_zoom", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center, style: icon_btn_st }) { mut v =>
+                v.on_click(Msg.ToggleZoomPane(pane_id))
+                draw_icon_zoom(mut v, "${key_prefix}_zmic", p.muted, false)
+            }
+            attach_tooltip(mut v, "Zoom pane (Ctrl+Shift+Z)")
+        }
+        v.row("${key_prefix}_more", ui.Box { w: .Fixed { pt: 24.0 }, h: .Fixed { pt: 24.0 }, align: .Center, justify: .Center, style: icon_btn_st }) { mut v =>
+            draw_icon_more(mut v, "${key_prefix}_more_ic", p.secondary)
+        }
+        v.on_input_masked(ui.InputMask.of(.Down), { move ev =>
+            match ev.kind {
+                .Down { button: .Left, clicks: _ } => .Send(Msg.OpenPaneMenu {
+                    pane_id,
+                    x: ev.rect.x + ev.rect.w - 258.0,
+                    y: ev.rect.y + ev.rect.h + 4.0,
+                }),
+                _ => .Pass,
+            }
         })
-        draw_icon_close_btn(mut v, "${key_prefix}_close", p, Msg.ClosePane(pane_slot))
-        attach_tooltip(mut v, "Close pane")
+        attach_tooltip(mut v, "Split, switch, or manage pane")
+        if multi {
+            draw_icon_close_btn(mut v, "${key_prefix}_close", p, Msg.CloseTilePane(pane_id))
+            attach_tooltip(mut v, "Close pane (Ctrl+W)")
+        }
     }
 }
 
-pub fn draw_tool_pane(s: AppState, p: Palette, role: PaneRole, pane_slot: u8, mut v: ui.View<Msg>) {
+pub fn draw_tool_pane(s: AppState, p: Palette, role: PaneRole, pane_id: u32, pane_rect: TileRect, vw: f32, vh: f32, mut v: ui.View<Msg>) {
     let sheet_st = v.style(ui.Style {
         bg: .Some(p.surface),
         border: .None,
@@ -1287,6 +1392,11 @@ pub fn draw_tool_pane(s: AppState, p: Palette, role: PaneRole, pane_slot: u8, mu
     let hdr_bar_st = v.style(ui.Style {
         pad: ui.Insets.xy(10.0, 0.0),
     })
+    let is_focused = s.tiles.focused_pane == pane_id && tile_leaf_count(s.tiles) > 1u32
+    let pip_st = v.style(ui.Style {
+        bg: .Some(if s.theme is .Linen { p.rubric } else { p.brass }),
+        corners: .Circle,
+    })
     let title_st = v.style(ui.Style {
         color: .Some(p.text),
         font: ui_font(11.5, ui.FACE_SEMIBOLD),
@@ -1295,7 +1405,7 @@ pub fn draw_tool_pane(s: AppState, p: Palette, role: PaneRole, pane_slot: u8, mu
         color: .Some(p.muted),
         font: mono_font(10.5),
     })
-    let kp = "tp${pane_slot}"
+    let kp = "tp${pane_id}"
     let role_title = match role {
         .Greek => if s.book_id <= 39u32 { "Hebrew" } else { "Greek" },
         .CrossRefs => "Cross-references",
@@ -1304,16 +1414,27 @@ pub fn draw_tool_pane(s: AppState, p: Palette, role: PaneRole, pane_slot: u8, mu
         .Notes => "Notes",
         _ => "Study",
     }
+    let can_drag = tile_leaf_count(s.tiles) > 1u32 && s.tiles.zoomed_pane == 0u32
+    let show_ref = pane_rect.w >= 260.0
 
     v.stack("${kp}_sheet", ui.Box { w: .Fill, h: .Fill, style: sheet_st }) { mut v =>
         draw_manuscript_border(mut v, "${kp}_frame", p, s.theme)
         v.col("${kp}_inner", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(20.0) }) { mut v =>
-            v.row("${kp}_hdr", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, justify: .SpaceBetween, align: .Center, style: hdr_bar_st }) { mut v =>
-                v.row("${kp}_hdr_l", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            v.row("${kp}_hdr", ui.Box { w: .Fill, h: .Fixed { pt: 38.0 }, justify: .SpaceBetween, align: .Center, gap: 6.0, style: hdr_bar_st }) { mut v =>
+                v.row("${kp}_hdr_drag", ui.Box { w: .Fill, h: .Fill, gap: 7.0, align: .Center }) { mut v =>
+                    if can_drag {
+                        draw_icon_grip_h(mut v, "${kp}_grip", p.muted)
+                    }
+                    if is_focused {
+                        v.rect("${kp}_fpip", ui.Box { w: .Fixed { pt: 5.0 }, h: .Fixed { pt: 5.0 }, style: pip_st })
+                    }
                     v.text("${kp}_ttl", role_title, title_st)
-                    v.text("${kp}_ref", inspector_verse_ref(s), ref_st)
+                    if show_ref {
+                        v.text("${kp}_ref", inspector_verse_ref(s), ref_st)
+                    }
                 }
-                draw_pane_link_and_close(s, p, pane_slot, kp, mut v)
+                attach_pane_drag_handle(mut v, s, pane_id, vw, vh, can_drag)
+                draw_tile_action_buttons(s, p, pane_id, kp, .Study, mut v)
             }
             hairline_h(mut v, "${kp}_rule", p.hairline)
 
@@ -1333,7 +1454,7 @@ pub fn draw_tool_pane(s: AppState, p: Palette, role: PaneRole, pane_slot: u8, mu
     }
 }
 
-pub fn draw_inspector_sheet(s: AppState, p: Palette, pane_slot: u8, mut v: ui.View<Msg>) {
+pub fn draw_inspector_sheet(s: AppState, p: Palette, pane_id: u32, pane_rect: TileRect, vw: f32, vh: f32, mut v: ui.View<Msg>) {
     v.reads_viewport = true
     let sheet_st = v.style(ui.Style {
         bg: .Some(p.surface),
@@ -1344,6 +1465,11 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, pane_slot: u8, mut v: ui.Vi
     })
     let hdr_bar_st = v.style(ui.Style {
         pad: ui.Insets.xy(10.0, 0.0),
+    })
+    let is_focused = s.tiles.focused_pane == pane_id && tile_leaf_count(s.tiles) > 1u32
+    let pip_st = v.style(ui.Style {
+        bg: .Some(if s.theme is .Linen { p.rubric } else { p.brass }),
+        corners: .Circle,
     })
     let title_st = v.style(ui.Style {
         color: .Some(p.text),
@@ -1357,15 +1483,11 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, pane_slot: u8, mut v: ui.Vi
         pad: ui.Insets { left: 10.0, top: 2.0, right: 10.0, bottom: 9.0 },
     })
 
-    // Estimate actual Inspector inner width so tab buttons never clip or wrap mid-word
-    let vw = if v.vw > 100.0 { v.vw } else { 1240.0 }
-    let insp_pct = if s.layout is .Workbench {
-        if pane_slot == 2u8 { s.split_3_p2_pct } else { 100u32 - s.split_3_p1_pct - s.split_3_p2_pct }
-    } else {
-        100u32 - s.split_2_pct
-    }
-    let est_insp_w = vw * (insp_pct.to_f32() / 100.0) - 68.0
+    // Exact inner width from this tile's rect so tab buttons never clip or wrap mid-word
+    let est_insp_w = if pane_rect.w > 80.0 { pane_rect.w - 60.0 } else { 260.0 }
     let comm_lbl = if est_insp_w >= 340.0 && est_insp_w < 480.0 { "Commentary" } else { "Comm" }
+    let can_drag = tile_leaf_count(s.tiles) > 1u32 && s.tiles.zoomed_pane == 0u32
+    let show_ref = pane_rect.w >= 260.0
 
     let lang_tab_lbl = if s.book_id <= 39u32 { "Hebrew" } else { "Greek" }
     let tabs: Vec<(str, str, InspectorTab)> = []
@@ -1404,13 +1526,22 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, pane_slot: u8, mut v: ui.Vi
     v.stack("inspector_sheet", ui.Box { w: .Fill, h: .Fill, style: sheet_st }) { mut v =>
         draw_manuscript_border(mut v, "insp_frame", p, s.theme)
         v.col("insp_inner", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(20.0) }) { mut v =>
-            // Quiet title row: Study · John 1:1 on left, Link & Close on right
-            v.row("insp_hdr", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, justify: .SpaceBetween, align: .Center, style: hdr_bar_st }) { mut v =>
-                v.row("insp_hdr_l", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+            // Quiet title row: drag handle + Study · John 1:1 on left, Link / Zoom / ··· / Close on right
+            v.row("insp_hdr", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, justify: .SpaceBetween, align: .Center, gap: 6.0, style: hdr_bar_st }) { mut v =>
+                v.row("insp_hdr_drag", ui.Box { w: .Fill, h: .Fill, gap: 7.0, align: .Center }) { mut v =>
+                    if can_drag {
+                        draw_icon_grip_h(mut v, "insp_grip", p.muted)
+                    }
+                    if is_focused {
+                        v.rect("insp_fpip", ui.Box { w: .Fixed { pt: 5.0 }, h: .Fixed { pt: 5.0 }, style: pip_st })
+                    }
                     v.text("insp_ttl", "Study", title_st)
-                    v.text("insp_ref", inspector_verse_ref(s), ref_st)
+                    if show_ref {
+                        v.text("insp_ref", inspector_verse_ref(s), ref_st)
+                    }
                 }
-                draw_pane_link_and_close(s, p, pane_slot, "insp", mut v)
+                attach_pane_drag_handle(mut v, s, pane_id, vw, vh, can_drag)
+                draw_tile_action_buttons(s, p, pane_id, "insp", .Study, mut v)
             }
 
             // Crisp button-styled tab selector (1 row when wide, clean 3-up grid when narrow)

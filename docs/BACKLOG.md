@@ -27,3 +27,7 @@
 - [x] Make Written in Blood a true Easter egg (hidden from normal theme cycle/UI, triggered by clicking the word "blood" in Scripture — plus CLI `--theme blood` / escape back to Obsidian/Linen).
 - [x] Re-shoot Graphe trailer spotlighting Archival Linen by default with a crisp swap to Warm Obsidian, fixing the Church Fathers command-palette freeze, and weaving a tasteful "Written in Blood" creative moment into the trailer/marketing.
 - [x] Publish a passing GitHub Release tag so the Releases sidebar and badge populate on GitHub.
+- [x] Phase 1 2D tiling split tree: arbitrary horizontal/vertical splits (up to 6 panes), resizable H/V dividers, per-pane header controls (`Split Right`, `Split Down`, `Zoom`, `···` menu, `Close`), drag-to-dock drop zones (`Left`/`Right`/`Top`/`Bottom`/`Swap`), `Study Grid` preset, and SQLite layout-tree persistence.
+- [x] Right-click tiling menu: right-clicking a pane (header/body, plus split/zoom actions in the Bible right-click menu) opens the pane action menu for Split right, Split down, Zoom, Switch pane, Reset splits, and Close.
+- [ ] Phase 2 live multi-tab workspaces + toggleable left sidebar / top tab bar + visual layout template picker.
+- [ ] Phase 3 floating/minimizable panes + Vim `j`/`k` verse stepping & next/previous word-occurrence navigation.

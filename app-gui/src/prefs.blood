@@ -150,7 +150,18 @@ pub fn draw_workspace_popover(s: AppState, p: Palette, mut v: ui.View<Msg>) {
 
             v.scroll("ws_scroll", ui.Box { w: .Fill, h: .Hug, max_h: 560.0 }) { mut v =>
                 v.col("ws_body", ui.Box { w: .Fill, h: .Hug, gap: 10.0 }) { mut v =>
-                    // 1. Columns count (1 / 2 / 3)
+                    // 1. Quick tiling split actions & column count (1 / 2 / 3)
+                    let leaf_cnt = tile_leaf_count(s.tiles)
+                    v.row("ws_split_r", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, gap: 6.0 }) { mut v =>
+                        v.row("ws_split_btns", ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                            ghost_btn(mut v, "ws_sp_r", "Split right", p, false, Msg.SplitPane { pane_id: s.tiles.focused_pane, axis: .Horizontal })
+                            ghost_btn(mut v, "ws_sp_d", "Split down", p, false, Msg.SplitPane { pane_id: s.tiles.focused_pane, axis: .Vertical })
+                        }
+                        if leaf_cnt > 1u32 {
+                            v.text("ws_leaf_cnt", "${leaf_cnt} panes", sub_st)
+                        }
+                    }
+
                     v.row("ws_cols_r", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
                         v.text("ws_cols_l", "Columns", lbl_st)
                         v.row("ws_cols_g", ui.Box { w: .Hug, h: .Hug, gap: 2.0, style: seg_wrap_st }) { mut v =>
@@ -196,14 +207,9 @@ pub fn draw_workspace_popover(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                         }
                     }
 
-                    if col_cnt >= 2u32 {
-                        let ratio_lbl = if col_cnt == 2u32 {
-                            "${s.split_2_pct}% / ${100u32 - s.split_2_pct}%"
-                        } else {
-                            "${s.split_3_p1_pct}% / ${s.split_3_p2_pct}% / ${100u32 - s.split_3_p1_pct - s.split_3_p2_pct}%"
-                        }
+                    if leaf_cnt >= 2u32 {
                         v.row("ws_w_row", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
-                            v.text("ws_w_lbl", "Widths · ${ratio_lbl} (drag divider)", sub_st)
+                            v.text("ws_w_lbl", "Drag headers to dock · dividers to resize", sub_st)
                             ghost_btn(mut v, "ws_w_rst", "Reset", p, false, Msg.ResetPaneWidths)
                         }
                     }
@@ -425,6 +431,7 @@ pub fn draw_prefs_modal(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                         ghost_btn(mut v, "st_ser", "Sermon Prep", p, s.startup_workspace == "sermon-prep", Msg.SetStartupWorkspace("sermon-prep"))
                                         ghost_btn(mut v, "st_dev", "Devotional", p, s.startup_workspace == "devotional", Msg.SetStartupWorkspace("devotional"))
                                         ghost_btn(mut v, "st_ori", "Original", p, s.startup_workspace == "original", Msg.SetStartupWorkspace("original"))
+                                        ghost_btn(mut v, "st_grd", "Study Grid", p, s.startup_workspace == "study-grid", Msg.SetStartupWorkspace("study-grid"))
                                     }
                                     if !s.custom_workspaces.is_empty() {
                                         v.row("pc_st_r3", ui.Box { w: .Fill, h: .Hug, gap: 5.0 }) { mut v =>
@@ -722,11 +729,12 @@ pub fn draw_context_menu(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     let vw = if v.vw > 100.0 { v.vw } else { 1240.0 }
     let vh = if v.vh > 100.0 { v.vh } else { 800.0 }
     let menu_w: f32 = 246.0
-    let est_h: f32 = 360.0
+    let est_h: f32 = 436.0
+    let min_y: f32 = if s.zen_mode { 10.0 } else { 44.0 }
     let max_x = if vw - menu_w - 10.0 > 10.0 { vw - menu_w - 10.0 } else { 10.0 }
-    let max_y = if vh - est_h - 10.0 > 44.0 { vh - est_h - 10.0 } else { 44.0 }
+    let max_y = if vh - est_h - 10.0 > min_y { vh - est_h - 10.0 } else { min_y }
     let left_pt = if s.ctx_x < 10.0 { 10.0 } else if s.ctx_x > max_x { max_x } else { s.ctx_x }
-    let top_pt = if s.ctx_y < 44.0 { 44.0 } else if s.ctx_y > max_y { max_y } else { s.ctx_y }
+    let top_pt = if s.ctx_y < min_y { min_y } else if s.ctx_y > max_y { max_y } else { s.ctx_y }
 
     let scrim_st = v.style(ui.Style {
         bg: .None,
@@ -772,6 +780,15 @@ pub fn draw_context_menu(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     let show_comm = graphe_core.csv_has_token(s.enabled_tabs, "comm")
     let show_topics = graphe_core.csv_has_token(s.enabled_tabs, "topics")
     let show_par = graphe_core.csv_has_token(s.enabled_tabs, "parallel")
+    let target_pid = if tile_has_pane(s.tiles, s.ctx_pane_id) { s.ctx_pane_id } else { s.tiles.focused_pane }
+    let ctx_pack_lbl = if tile_pane_role(s.tiles, target_pid) is .Parallel && !s.secondary_short.is_empty() {
+        s.secondary_short.clone()
+    } else {
+        s.pack_short.clone()
+    }
+    let can_split = tile_leaf_count(s.tiles) < 6u32
+    let can_close = tile_leaf_count(s.tiles) > 1u32
+    let is_zoomed = s.tiles.zoomed_pane == target_pid
 
     v.col("ctx_scrim", ui.Box { w: .Fill, h: .Fill, align: .Start, justify: .Start, style: scrim_st }) { mut v =>
         v.on_click(Msg.CloseOverlay)
@@ -783,7 +800,7 @@ pub fn draw_context_menu(s: AppState, p: Palette, mut v: ui.View<Msg>) {
             v.col("ctx_hdr", ui.Box { w: .Fill, h: .Hug, gap: 2.0, pad: ui.Insets.xy(9.0, 4.0) }) { mut v =>
                 v.row("ctx_hdr_top", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center }) { mut v =>
                     v.text("ctx_ref", vref, ref_st)
-                    v.text("ctx_pack", s.pack_short, sub_st)
+                    v.text("ctx_pack", ctx_pack_lbl, sub_st)
                 }
                 if !s.ctx_strongs.is_empty() {
                     let wdisp = if s.ctx_word_text.is_empty() { s.ctx_strongs.clone() } else { "\"${s.ctx_word_text}\" · ${s.ctx_strongs}" }
@@ -842,6 +859,33 @@ pub fn draw_context_menu(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                 }
             }
 
+            // Quick pane tiling controls (split, zoom/restore, full pane menu, close)
+            hairline_h(mut v, "ctx_d_pane", p.hairline)
+            v.col("ctx_pane_sec", ui.Box { w: .Fill, h: .Hug, gap: 3.0, pad: ui.Insets.xy(4.0, 2.0) }) { mut v =>
+                if can_split {
+                    v.row("ctx_sp_row", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                        ghost_btn(mut v, "ctx_sp_r", "Split right", p, false, Msg.SplitPane { pane_id: target_pid, axis: .Horizontal })
+                        ghost_btn(mut v, "ctx_sp_d", "Split down", p, false, Msg.SplitPane { pane_id: target_pid, axis: .Vertical })
+                    }
+                }
+                v.row("ctx_pm_row", ui.Box { w: .Fill, h: .Hug, gap: 4.0, align: .Center }) { mut v =>
+                    if can_close || is_zoomed {
+                        ghost_btn(mut v, "ctx_zm", if is_zoomed { "Restore" } else { "Zoom" }, p, is_zoomed, Msg.ToggleZoomPane(target_pid))
+                    }
+                    ghost_btn(
+                        mut v,
+                        "ctx_pm_open",
+                        if can_close || is_zoomed { "Pane…" } else { "Pane menu…" },
+                        p,
+                        false,
+                        Msg.OpenPaneMenu { pane_id: target_pid, x: s.ctx_x, y: s.ctx_y },
+                    )
+                    if can_close {
+                        ghost_btn(mut v, "ctx_pcls", "Close", p, false, Msg.CloseTilePane(target_pid))
+                    }
+                }
+            }
+
             // Quick display & preferences footer
             hairline_h(mut v, "ctx_d2", p.hairline)
             v.row("ctx_foot", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, pad: ui.Insets.xy(4.0, 2.0) }) { mut v =>
@@ -850,5 +894,220 @@ pub fn draw_context_menu(s: AppState, p: Palette, mut v: ui.View<Msg>) {
             }
         }
         v.on_input_masked(ui.InputMask.of(.Down), { move _ev => .Take })
+    }
+    v.on_input_masked(ui.InputMask.of(.Down), { move ev =>
+        match ev.kind {
+            .Down { button: .Right, clicks: _ } => .Send(Msg.CloseOverlay),
+            _ => .Pass,
+        }
+    })
+}
+
+// ============================================================================
+// PER-PANE TILING ACTION POPOVER (···)
+// ============================================================================
+priv fn draw_tile_role_chip(
+    mut v: ui.View<Msg>,
+    key: str,
+    label: str,
+    pane_id: u32,
+    role: PaneRole,
+    current: PaneRole,
+    p: Palette,
+) {
+    ghost_btn(mut v, key, label, p, role == current, Msg.SetTilePaneRole { pane_id, role })
+}
+
+pub fn draw_pane_menu_popover(s: AppState, p: Palette, mut v: ui.View<Msg>) {
+    let pid = s.pane_menu_id
+    if pid == 0u32 || !tile_has_pane(s.tiles, pid) { return }
+    v.reads_viewport = true
+    let vw = if v.vw > 100.0 { v.vw } else { 1240.0 }
+    let vh = if v.vh > 100.0 { v.vh } else { 800.0 }
+    let menu_w: f32 = 258.0
+    let est_h: f32 = 320.0
+    let min_y: f32 = if s.zen_mode { 10.0 } else { 44.0 }
+    let raw_x = s.pane_menu_x
+    let max_x = if vw - menu_w - 10.0 > 10.0 { vw - menu_w - 10.0 } else { 10.0 }
+    let max_y = if vh - est_h - 10.0 > min_y { vh - est_h - 10.0 } else { min_y }
+    let left_pt = if raw_x < 10.0 { 10.0 } else if raw_x > max_x { max_x } else { raw_x }
+    let top_pt = if s.pane_menu_y < min_y { min_y } else if s.pane_menu_y > max_y { max_y } else { s.pane_menu_y }
+
+    let scrim_st = v.style(ui.Style {
+        bg: .None,
+        overlay: true,
+        pad: ui.Insets { left: left_pt, top: top_pt, right: 10.0, bottom: 10.0 },
+    })
+    let card_st = v.style(ui.Style {
+        bg: .Some(p.elevated),
+        border: .Some(p.border_strong),
+        border_w: 1.0,
+        radius: 8.0,
+        shadow_blur: 24.0,
+        shadow_dy: 10.0,
+        shadow_alpha: p.shadow_alpha,
+        pad: ui.Insets.all(8.0),
+    })
+    let hdr_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: ui_font(10.5, ui.FACE_SEMIBOLD),
+    })
+    let role = tile_pane_role(s.tiles, pid)
+    let is_zoomed = s.tiles.zoomed_pane == pid
+    let can_split = tile_leaf_count(s.tiles) < 6u32
+    let can_close = tile_leaf_count(s.tiles) > 1u32
+
+    v.col("pm_scrim", ui.Box { w: .Fill, h: .Fill, align: .Start, justify: .Start, style: scrim_st }) { mut v =>
+        v.on_click(Msg.CloseOverlay)
+        v.col("pm_card", ui.Box { w: .Fixed { pt: menu_w }, h: .Hug, gap: 4.0, style: card_st }) { mut v =>
+            v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.CloseOverlay)
+
+            v.row("pm_hdr", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, pad: ui.Insets.xy(8.0, 2.0) }) { mut v =>
+                v.text("pm_ttl", pane_role_label(role), hdr_st)
+                draw_icon_close_btn(mut v, "pm_x", p, Msg.CloseOverlay)
+            }
+            hairline_h(mut v, "pm_d0", p.hairline)
+
+            if can_split {
+                draw_ctx_row(mut v, "pm_sr", "Split right", "Ctrl+D", p, Msg.SplitPane { pane_id: pid, axis: .Horizontal })
+                draw_ctx_row(mut v, "pm_sd", "Split down", "Ctrl+Shift+D", p, Msg.SplitPane { pane_id: pid, axis: .Vertical })
+            }
+            if can_close || is_zoomed {
+                draw_ctx_row(
+                    mut v,
+                    "pm_zm",
+                    if is_zoomed { "Restore split layout" } else { "Zoom pane" },
+                    "Ctrl+Shift+Z",
+                    p,
+                    Msg.ToggleZoomPane(pid),
+                )
+            }
+            if s.zen_mode {
+                draw_ctx_row(mut v, "pm_zen", "Exit Zen mode", "Ctrl+Shift+F", p, Msg.ToggleZenMode)
+            }
+
+            hairline_h(mut v, "pm_d1", p.hairline)
+            v.col("pm_roles", ui.Box { w: .Fill, h: .Hug, gap: 4.0, pad: ui.Insets.xy(4.0, 2.0) }) { mut v =>
+                v.text("pm_rl", "Pane view", hdr_st)
+                v.row("pm_r1", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                    draw_tile_role_chip(mut v, "pm_re", "Bible", pid, .Reader, role, p)
+                    draw_tile_role_chip(mut v, "pm_pa", "Parallel", pid, .Parallel, role, p)
+                    draw_tile_role_chip(mut v, "pm_in", "Study", pid, .Inspector, role, p)
+                    draw_tile_role_chip(mut v, "pm_gr", "Greek", pid, .Greek, role, p)
+                }
+                v.row("pm_r2", ui.Box { w: .Fill, h: .Hug, gap: 4.0 }) { mut v =>
+                    draw_tile_role_chip(mut v, "pm_xr", "Refs", pid, .CrossRefs, role, p)
+                    draw_tile_role_chip(mut v, "pm_co", "Comm", pid, .Commentary, role, p)
+                    draw_tile_role_chip(mut v, "pm_tp", "Topics", pid, .Topics, role, p)
+                    draw_tile_role_chip(mut v, "pm_nt", "Notes", pid, .Notes, role, p)
+                }
+            }
+
+            if can_close {
+                hairline_h(mut v, "pm_d2", p.hairline)
+                draw_ctx_row(mut v, "pm_rst", "Reset split sizes", "", p, Msg.ResetPaneWidths)
+                draw_ctx_row(mut v, "pm_cls", "Close pane", "Ctrl+W", p, Msg.CloseTilePane(pid))
+            }
+        }
+        v.on_input_masked(ui.InputMask.of(.Down), { move _ev => .Take })
+    }
+    v.on_input_masked(ui.InputMask.of(.Down), { move ev =>
+        match ev.kind {
+            .Down { button: .Right, clicks: _ } => .Send(Msg.CloseOverlay),
+            _ => .Pass,
+        }
+    })
+}
+
+// ============================================================================
+// DRAG-TO-DOCK LIVE DROP-ZONE OVERLAY
+// ============================================================================
+pub fn draw_drag_dock_overlay(s: AppState, p: Palette, mut v: ui.View<Msg>) {
+    if !s.drag_pane_active || s.drag_pane_id == 0u32 { return }
+    v.reads_viewport = true
+    let vw = if v.vw > 100.0 { v.vw } else { 1240.0 }
+    let vh = if v.vh > 100.0 { v.vh } else { 800.0 }
+    let pass_st = v.style(ui.Style { overlay: true, blocks_input: false })
+
+    v.stack("dock_ov_root", ui.Box { w: .Fill, h: .Fill, style: pass_st }) { mut v =>
+        // 1. Live translucent drop-zone preview over target edge or swap target
+        if s.drag_preview is .Some(dp) {
+            let rx = dp.rect.x + 5.0
+            let ry = dp.rect.y + 5.0
+            let rw = if dp.rect.w > 20.0 { dp.rect.w - 10.0 } else { 20.0 }
+            let rh = if dp.rect.h > 20.0 { dp.rect.h - 10.0 } else { 20.0 }
+            let pos_st = v.style(ui.Style {
+                blocks_input: false,
+                pad: ui.Insets { left: rx, top: ry, right: 0.0, bottom: 0.0 },
+            })
+            let zone_bg = match s.theme {
+                .Linen => ui.Color.srgb(168u8, 62u8, 42u8, 0.12),
+                .Blood => ui.Color.srgb(208u8, 42u8, 52u8, 0.18),
+                .Obsidian => ui.Color.srgb(198u8, 160u8, 92u8, 0.14),
+            }
+            let zone_border = match s.theme {
+                .Linen => p.rubric,
+                .Blood => p.rubric,
+                .Obsidian => p.brass,
+            }
+            let box_st = v.style(ui.Style {
+                bg: .Some(zone_bg),
+                border: .Some(zone_border),
+                border_w: 2.0,
+                radius: 6.0,
+                blocks_input: false,
+            })
+            let badge_st = v.style(ui.Style {
+                bg: .Some(p.elevated),
+                border: .Some(zone_border),
+                border_w: 1.0,
+                radius: 5.0,
+                pad: ui.Insets.xy(10.0, 5.0),
+                blocks_input: false,
+            })
+            let badge_txt_st = v.style(ui.Style {
+                color: .Some(p.text),
+                font: ui_font(11.5, ui.FACE_SEMIBOLD),
+                blocks_input: false,
+            })
+            v.col("dock_zone_pos", ui.Box { w: .Fill, h: .Fill, align: .Start, justify: .Start, style: pos_st }) { mut v =>
+                v.row("dock_zone_box", ui.Box { w: .Fixed { pt: rw }, h: .Fixed { pt: rh }, align: .Center, justify: .Center, style: box_st }) { mut v =>
+                    v.row("dock_zone_badge", ui.Box { w: .Hug, h: .Hug, style: badge_st }) { mut v =>
+                        v.text("dock_zone_lbl", drop_zone_label(dp.zone), badge_txt_st)
+                    }
+                }
+            }
+        }
+
+        // 2. Floating ghost chip following the cursor
+        let drag_role = tile_pane_role(s.tiles, s.drag_pane_id)
+        let gx = std.num.clamp((s.drag_cur_x + 14.0).to_i64(), 10i64, (vw - 140.0).to_i64()).to_f32()
+        let gy = std.num.clamp((s.drag_cur_y + 12.0).to_i64(), 10i64, (vh - 44.0).to_i64()).to_f32()
+        let gpos_st = v.style(ui.Style {
+            blocks_input: false,
+            pad: ui.Insets { left: gx, top: gy, right: 0.0, bottom: 0.0 },
+        })
+        let ghost_st = v.style(ui.Style {
+            bg: .Some(p.elevated),
+            border: .Some(p.border_strong),
+            border_w: 1.0,
+            radius: 5.0,
+            shadow_blur: 16.0,
+            shadow_dy: 6.0,
+            shadow_alpha: p.shadow_alpha,
+            pad: ui.Insets.xy(10.0, 5.0),
+            blocks_input: false,
+        })
+        let ghost_txt_st = v.style(ui.Style {
+            color: .Some(p.text),
+            font: ui_font(11.5, ui.FACE_MEDIUM),
+            blocks_input: false,
+        })
+        v.col("dock_ghost_pos", ui.Box { w: .Fill, h: .Fill, align: .Start, justify: .Start, style: gpos_st }) { mut v =>
+            v.row("dock_ghost_chip", ui.Box { w: .Hug, h: .Hug, gap: 6.0, align: .Center, style: ghost_st }) { mut v =>
+                draw_icon_grip_h(mut v, "dock_ghost_ic", p.muted)
+                v.text("dock_ghost_lbl", pane_role_label(drag_role), ghost_txt_st)
+            }
+        }
     }
 }

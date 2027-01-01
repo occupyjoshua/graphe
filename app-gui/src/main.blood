@@ -10,6 +10,7 @@ pub enum LayoutState {
 @derive(Copy, Eq, Show)
 pub enum PaneRole {
     None
+    Reader
     Parallel
     Inspector
     Greek
@@ -42,6 +43,7 @@ pub enum ActiveOverlay {
     WorkspacePopover
     PrefsModal
     ContextMenu
+    PaneMenu
 }
 
 pub enum Msg {
@@ -62,6 +64,21 @@ pub enum Msg {
     DragResizeDivider { div: u8, abs_x: f32, vw: f32 }
     EndResizeDivider
     ResetPaneWidths
+    // 2D tiling split tree, per-pane actions, zoom, & drag-to-dock
+    SplitPane { pane_id: u32, axis: TileAxis }
+    CloseTilePane(u32)
+    ToggleZoomPane(u32)
+    FocusPane(u32)
+    SetTilePaneRole { pane_id: u32, role: PaneRole }
+    OpenPaneMenu { pane_id: u32, x: f32, y: f32 }
+    StartSplitDrag(u32)
+    DragSplitNode { split_idx: u32, abs_x: f32, abs_y: f32, vw: f32, vh: f32 }
+    EndSplitDrag
+    ResetSplitNode(u32)
+    StartPaneDrag { pane_id: u32, start_x: f32, start_y: f32 }
+    MovePaneDrag { pane_id: u32, abs_x: f32, abs_y: f32, vw: f32, vh: f32 }
+    EndPaneDrag
+    CancelPaneDrag
     // Preferences modal & capability / reading / resource customization
     OpenPrefs(PrefsTab)
     SetPrefsTab(PrefsTab)
@@ -87,7 +104,7 @@ pub enum Msg {
     ToggleCopyIncludeVnum
     ResetAllPrefs
     // Right-click Bible text context menu
-    OpenContextMenu { verse_id: i64, strongs: str, word_text: str, x: f32, y: f32 }
+    OpenContextMenu { pane_id: u32, verse_id: i64, strongs: str, word_text: str, x: f32, y: f32 }
     CtxOpenWordStudy
     CtxOpenTab(InspectorTab)
     CtxSetHighlight(str)
@@ -264,6 +281,18 @@ pub struct AppState {
     split_3_p1_pct: u32 = 36u32
     split_3_p2_pct: u32 = 32u32
     drag_divider: u8 = 0u8
+    tiles: TileLayout = tile_single_reader()
+    drag_split_node: i32 = -1i32
+    drag_pane_id: u32 = 0u32
+    drag_pane_active: bool = false
+    drag_start_x: f32 = 0.0
+    drag_start_y: f32 = 0.0
+    drag_cur_x: f32 = 0.0
+    drag_cur_y: f32 = 0.0
+    drag_preview: Option<DropPreview> = .None
+    pane_menu_id: u32 = 0u32
+    pane_menu_x: f32 = 0.0
+    pane_menu_y: f32 = 0.0
     custom_workspaces: Vec<graphe_core.SavedWorkspace> = []
     ws_save_name: str = ""
     prefs_tab: PrefsTab = .Capabilities
@@ -333,6 +362,7 @@ pub struct AppState {
     hover_tip_text: str
     hover_tip_x: f32
     hover_tip_y: f32
+    ctx_pane_id: u32 = 0u32
     ctx_verse_id: i64 = 0i64
     ctx_strongs: str = ""
     ctx_word_text: str = ""
@@ -350,6 +380,7 @@ pub struct AppState {
 
 pub fn parse_pane_role(raw: str) -> PaneRole {
     match raw.trim() {
+        "reader" | "bible" => .Reader,
         "parallel" => .Parallel,
         "inspector" => .Inspector,
         "greek" => .Greek,
@@ -364,6 +395,7 @@ pub fn parse_pane_role(raw: str) -> PaneRole {
 pub fn pane_role_id(r: PaneRole) -> str {
     match r {
         .None => "none",
+        .Reader => "reader",
         .Parallel => "parallel",
         .Inspector => "inspector",
         .Greek => "greek",
@@ -377,8 +409,9 @@ pub fn pane_role_id(r: PaneRole) -> str {
 pub fn pane_role_label(r: PaneRole) -> str {
     match r {
         .None => "Off",
+        .Reader => "Bible",
         .Parallel => "Parallel",
-        .Inspector => "Inspector",
+        .Inspector => "Study",
         .Greek => "Greek/Heb",
         .CrossRefs => "Refs",
         .Commentary => "Comm",
@@ -412,13 +445,7 @@ pub fn inspector_tab_id(t: InspectorTab) -> str {
 }
 
 pub fn visible_column_count(s: AppState) -> u32 {
-    if s.pane2_role is .None {
-        1u32
-    } else if s.pane3_role is .None {
-        2u32
-    } else {
-        3u32
-    }
+    tile_leaf_count(s.tiles)
 }
 
 pub fn active_workspace_label(s: AppState) -> str {
@@ -432,14 +459,20 @@ pub fn active_workspace_label(s: AppState) -> str {
             return cw.name.clone()
         }
     }
-    match visible_column_count(s) {
-        1u32 => "Focus",
-        2u32 => "Custom (2)",
-        _ => "Custom (3)",
+    let cnt = tile_leaf_count(s.tiles)
+    if cnt <= 1u32 {
+        "Focus"
+    } else {
+        "Custom (${cnt})"
     }
 }
 
 pub fn workspace_summary(ws: graphe_core.SavedWorkspace) -> str {
+    if !ws.layout_tree.is_empty() {
+        if tile_parse(ws.layout_tree) is .Some(t) {
+            return tile_layout_summary(t)
+        }
+    }
     let p2 = parse_pane_role(ws.pane2_role)
     let p3 = parse_pane_role(ws.pane3_role)
     if p2 is .None {
@@ -498,17 +531,58 @@ pub fn scroll_speed_mult(s: AppState) -> f32 {
     }
 }
 
+priv fn sync_legacy_from_tiles(mut s: AppState) {
+    let leaves = tile_leaves(s.tiles)
+    let others: Vec<PaneRole> = []
+    for (_, r) in leaves {
+        if !(r is .Reader) && !(r is .None) {
+            others.push(r)
+        }
+    }
+    s.pane2_role = if others.len() >= 1u64 { others[0u64] } else { .None }
+    s.pane3_role = if others.len() >= 2u64 { others[1u64] } else { .None }
+    let cnt = leaves.len()
+    s.layout = if cnt <= 1u64 {
+        .Focus
+    } else if cnt == 2u64 {
+        .Inspector
+    } else {
+        .Workbench
+    }
+    if cnt == 2u64 && s.tiles.root.to_u64() < s.tiles.nodes.len() {
+        let rn = s.tiles.nodes[s.tiles.root.to_u64()]
+        if rn.is_split && (rn.axis is .Horizontal) {
+            s.split_2_pct = std.num.clamp((rn.ratio * 100.0 + 0.5).to_i64(), 18i64, 82i64).to_u32()
+        }
+    }
+}
+
 priv fn sync_layout_from_panes(mut s: AppState) {
     if (s.pane2_role is .None) && !(s.pane3_role is .None) {
         s.pane2_role = s.pane3_role
         s.pane3_role = .None
     }
-    s.layout = if s.pane2_role is .None {
-        .Focus
-    } else if s.pane3_role is .None {
-        .Inspector
+    s.tiles = tile_from_legacy(s.pane2_role, s.pane3_role, s.split_2_pct, s.split_3_p1_pct, s.split_3_p2_pct)
+    sync_legacy_from_tiles(mut s)
+}
+
+priv fn note_editor_focus_key(s: AppState) -> ui.Id {
+    let insp_pid = tile_find_pane_by_role(s.tiles, .Inspector)
+    let notes_pid = tile_find_pane_by_role(s.tiles, .Notes)
+    let use_insp = insp_pid != 0u32 && (s.inspector_tab is .Notes || notes_pid == 0u32)
+    let pid = if use_insp { insp_pid } else { notes_pid }
+    if pid == 0u32 {
+        return ui.Id.none()
+    }
+    let key = ui.key("root").child("stage").child("workspace")
+    for seg in tile_key_path_to_pane(s.tiles, pid) {
+        key = key.child(seg)
+    }
+    if use_insp {
+        key.child("inspector_sheet").child("insp_inner").child("insp_scroll").child("insp_body").child("note_form").child("note_body_editor")
     } else {
-        .Workbench
+        let kp = "tp${pid}"
+        key.child("${kp}_sheet").child("${kp}_inner").child("${kp}_scroll").child("${kp}_body").child("note_form").child("note_body_editor")
     }
 }
 
@@ -534,15 +608,37 @@ priv fn set_layout_preset(mut s: AppState, lay: LayoutState) {
 }
 
 priv fn has_parallel_pane(s: AppState) -> bool {
-    (s.pane2_role is .Parallel) || (s.pane3_role is .Parallel)
+    tile_has_role(s.tiles, .Parallel)
 }
 
 priv fn ensure_study_pane_open(mut s: AppState, desired_tab: InspectorTab) {
     s.inspector_tab = desired_tab
-    if s.pane2_role is .None {
-        s.pane2_role = .Inspector
-        s.active_workspace = "study"
-        sync_layout_from_panes(mut s)
+    let matching_role: PaneRole = match desired_tab {
+        .Greek => .Greek,
+        .CrossRefs => .CrossRefs,
+        .Commentary => .Commentary,
+        .Topics => .Topics,
+        .Notes => .Notes,
+        _ => .Inspector,
+    }
+    if s.tiles.zoomed_pane != 0u32 {
+        let zr = tile_pane_role(s.tiles, s.tiles.zoomed_pane)
+        if !(zr is .Inspector) && zr != matching_role {
+            s.tiles.zoomed_pane = 0u32
+        }
+    }
+    if !tile_has_role(s.tiles, .Inspector) && !tile_has_role(s.tiles, matching_role) {
+        let anchor_pid = if tile_has_pane(s.tiles, s.tiles.focused_pane) {
+            s.tiles.focused_pane
+        } else {
+            let rpid = tile_find_pane_by_role(s.tiles, .Reader)
+            if rpid != 0u32 { rpid } else { 1u32 }
+        }
+        let added = tile_split_pane(mut s.tiles, anchor_pid, .Horizontal, .Inspector, false)
+        if added != 0u32 {
+            s.active_workspace = if tile_leaf_count(s.tiles) == 2u32 { "study" } else { "custom" }
+        }
+        sync_legacy_from_tiles(mut s)
     }
 }
 
@@ -628,7 +724,17 @@ priv fn apply_workspace_spec(mut s: AppState, ws: graphe_core.SavedWorkspace) ne
     s.measure_mode = ws.measure_mode
     s.verse_layout = ws.verse_layout
     s.zen_mode = false
-    sync_layout_from_panes(mut s)
+    if !ws.layout_tree.is_empty() {
+        match tile_parse(ws.layout_tree) {
+            .Some(parsed) => {
+                s.tiles = move parsed
+                sync_legacy_from_tiles(mut s)
+            },
+            .None => sync_layout_from_panes(mut s),
+        }
+    } else {
+        sync_layout_from_panes(mut s)
+    }
     sync_pack_paths(mut s)
     if !(s.layout is .Focus) && s.active_verse is .None {
         let tv = gutter_target_id(s)
@@ -840,6 +946,7 @@ priv fn persist_workspace(mut s: AppState) needs { std.sys.Fs } {
         theme: theme_str,
         layout: layout_str,
         active_workspace: s.active_workspace.clone(),
+        layout_tree: tile_serialize(s.tiles),
         pane2_role: pane_role_id(s.pane2_role),
         pane3_role: pane_role_id(s.pane3_role),
         split_2_pct: s.split_2_pct,
@@ -929,11 +1036,11 @@ priv fn invalidate_study_cache(mut s: AppState) {
 }
 
 priv fn pane_needs_role(s: AppState, role: PaneRole) -> bool {
-    !s.zen_mode && (s.pane2_role == role || s.pane3_role == role)
+    !s.zen_mode && tile_has_role(s.tiles, role)
 }
 
 priv fn inspector_is_visible(s: AppState) -> bool {
-    !s.zen_mode && ((s.pane2_role is .Inspector) || (s.pane3_role is .Inspector))
+    !s.zen_mode && tile_has_role(s.tiles, .Inspector)
 }
 
 priv fn refresh_anchored_study(mut s: AppState) needs { std.sys.Fs } {
@@ -1496,8 +1603,22 @@ priv fn run_palette_action(mut s: AppState, move act: PaletteAction, mut cmds: u
             s.split_2_pct = 56u32
             s.split_3_p1_pct = 36u32
             s.split_3_p2_pct = 32u32
-            s.toast = "Pane widths reset"
+            tile_reset_all_ratios(mut s.tiles)
+            sync_legacy_from_tiles(mut s)
+            s.toast = "Split sizes reset"
             persist_workspace(mut s)
+        },
+        .SplitRight => {
+            on(mut s, Msg.SplitPane { pane_id: s.tiles.focused_pane, axis: .Horizontal }, mut cmds)
+        },
+        .SplitDown => {
+            on(mut s, Msg.SplitPane { pane_id: s.tiles.focused_pane, axis: .Vertical }, mut cmds)
+        },
+        .ZoomPane => {
+            on(mut s, Msg.ToggleZoomPane(s.tiles.focused_pane), mut cmds)
+        },
+        .CloseFocusedPane => {
+            on(mut s, Msg.CloseTilePane(s.tiles.focused_pane), mut cmds)
         },
         .OpenPicker => {
             s.overlay = .BookPicker
@@ -2066,29 +2187,18 @@ priv fn ascii_to_upper(s: str) -> str {
     buf.to_str() ?? s.clone()
 }
 
-priv fn compute_verse_col_w(v: ui.View<Msg>, s: AppState, poetry_indent: f32) -> f32 {
-    let vw = if v.vw > 100.0 { v.vw } else { 1240.0 }
+priv fn compute_verse_col_w_for(s: AppState, pane_w: f32, poetry_indent: f32) -> f32 {
     let max_m = measure_pt(s)
-    let inner_w = if s.zen_mode || (s.layout is .Focus) {
-        let inner = vw - 20.0 - 96.0
-        if inner < max_m { inner } else { max_m }
-    } else if s.layout is .Inspector {
-        let mid_w: f32 = if s.show_gutter_rail { 38.0 } else { 10.0 }
-        let usable = vw - 20.0 - mid_w
-        let left = usable * (s.split_2_pct.to_f32() / 100.0) - 68.0
-        if left < max_m { left } else { max_m }
-    } else {
-        let usable = vw - 40.0
-        let col_w = usable * (s.split_3_p1_pct.to_f32() / 100.0)
-        col_w - 60.0
-    }
+    let pad_side: f32 = if s.zen_mode || (s.layout is .Focus) { 96.0 } else if pane_w >= 540.0 { 68.0 } else { 56.0 }
+    let raw_inner = pane_w - pad_side
+    let inner_w = if raw_inner < max_m { raw_inner } else { max_m }
     let bar_w: f32 = if s.theme is .Blood { 12.5 } else { 0.0 }
     let avail = inner_w - 8.0 - bar_w - poetry_indent - 4.0
     if avail < 80.0 { 80.0 } else { avail }
 }
 
-priv fn compute_prose_avail_w(v: ui.View<Msg>, s: AppState, is_first_verse: bool, poetry_indent: f32) -> f32 {
-    let col_w = compute_verse_col_w(v, s, poetry_indent)
+priv fn compute_prose_avail_w_for(s: AppState, pane_w: f32, is_first_verse: bool, poetry_indent: f32) -> f32 {
+    let col_w = compute_verse_col_w_for(s, pane_w, poetry_indent)
     let gutter_w: f32 = if is_first_verse {
         0.0
     } else if s.show_vnums || s.show_margin_marks {
@@ -2178,20 +2288,26 @@ priv fn compute_visible_row_idx(s: AppState) -> u64 {
 priv fn compute_scroll_bounds(s: AppState, anchor_row: u64, vw_raw: f32, vh_raw: f32) -> (f32, f32) {
     let vw = if vw_raw > 100.0 { vw_raw } else { 1240.0 }
     let vh = if vh_raw > 200.0 { vh_raw } else { 760.0 }
-    let max_m = measure_pt(s)
-    let pane_w = if s.zen_mode || (s.layout is .Focus) {
-        let inner = vw - 20.0 - 88.0
-        if inner < max_m { inner } else { max_m }
-    } else if s.layout is .Inspector {
-        let mid_w: f32 = if s.show_gutter_rail { 38.0 } else { 10.0 }
-        let usable = vw - 20.0 - mid_w
-        let left = usable * (s.split_2_pct.to_f32() / 100.0) - 52.0
-        if left < max_m { left } else { max_m }
-    } else {
-        let usable = vw - 40.0
-        usable * (s.split_3_p1_pct.to_f32() / 100.0) - 48.0
+    let bounds = tile_stage_bounds(vw, vh, s.zen_mode)
+    let pw = bounds.w
+    let ph = bounds.h
+    for lr in tile_compute_leaf_rects(s.tiles, bounds, s.show_gutter_rail) {
+        if lr.role is .Reader {
+            pw = lr.rect.w
+            ph = lr.rect.h
+            break
+        }
     }
-    let avail_w = if pane_w - 34.0 < 140.0 { 140.0 } else { pane_w - 34.0 }
+    compute_scroll_bounds_for(s, anchor_row, pw, ph)
+}
+
+priv fn compute_scroll_bounds_for(s: AppState, anchor_row: u64, pane_w_raw: f32, pane_h_raw: f32) -> (f32, f32) {
+    let pane_w = if pane_w_raw > 140.0 { pane_w_raw } else { 640.0 }
+    let pane_h = if pane_h_raw > 160.0 { pane_h_raw } else { 640.0 }
+    let max_m = measure_pt(s)
+    let inner = pane_w - 60.0
+    let col_w = if inner < max_m { inner } else { max_m }
+    let avail_w = if col_w - 34.0 < 140.0 { 140.0 } else { col_w - 34.0 }
     let font_sz = if s.theme is .Blood { s.prose_size + 1.0 } else { s.prose_size }
     let line_h = s.prose_size * line_height_mult(s)
     let cpl = avail_w / (font_sz * 0.47)
@@ -2208,25 +2324,14 @@ priv fn compute_scroll_bounds(s: AppState, anchor_row: u64, vw_raw: f32, vh_raw:
     }
     below_h = below_h + 90.0
 
-    let list_vp_h = if vh > 120.0 { vh - 110.0 } else { 200.0 }
+    let list_vp_h = if pane_h > 120.0 { pane_h - 80.0 } else { 140.0 }
     let max_top = if anchor_row == 0u64 { 0.0 } else { above_h * 0.96 }
     let min_top = if below_h * 1.05 > list_vp_h { -(below_h * 1.05 - list_vp_h) } else { 0.0 }
     (min_top, max_top)
 }
 
-priv fn compute_pane2_avail_w(v: ui.View<Msg>, s: AppState) -> f32 {
-    let vw = if v.vw > 100.0 { v.vw } else { 1240.0 }
-    let col_w: f32 = if s.layout is .Workbench {
-        let usable = vw - 40.0
-        if s.pane2_role is .Parallel {
-            usable * (s.split_3_p2_pct.to_f32() / 100.0)
-        } else {
-            usable * ((100u32 - s.split_3_p1_pct - s.split_3_p2_pct).to_f32() / 100.0)
-        }
-    } else {
-        let mid_w: f32 = if s.show_gutter_rail { 38.0 } else { 10.0 }
-        (vw - 20.0 - mid_w) * ((100u32 - s.split_2_pct).to_f32() / 100.0)
-    }
+priv fn compute_pane2_avail_w_for(s: AppState, pane_w: f32) -> f32 {
+    let col_w = if pane_w > 120.0 { pane_w } else { 360.0 }
     let gutter_w: f32 = if s.show_vnums { 24.0 } else { 0.0 }
     let avail = col_w - 64.0 - gutter_w - 10.0
     if avail < 60.0 { 60.0 } else { avail }
@@ -2306,12 +2411,13 @@ priv fn draw_pane_trans_dropdown(s: AppState, is_secondary: bool, p: Palette, mu
     }
 }
 
-priv fn attach_verse_context_menu(mut v: ui.View<Msg>, verse_id: i64, strongs: str, word_text: str) {
+priv fn attach_verse_context_menu(mut v: ui.View<Msg>, pane_id: u32, verse_id: i64, strongs: str, word_text: str) {
     let sid = strongs.clone()
     let wtxt = word_text.clone()
     v.on_input_masked(ui.InputMask.of(.Down), { move ev =>
         match ev.kind {
             .Down { button: .Right, clicks: _ } => .Send(Msg.OpenContextMenu {
+                pane_id,
                 verse_id,
                 strongs: sid.clone(),
                 word_text: wtxt.clone(),
@@ -2326,6 +2432,7 @@ priv fn attach_verse_context_menu(mut v: ui.View<Msg>, verse_id: i64, strongs: s
 priv fn render_token_line(
     mut v: ui.View<Msg>,
     key_prefix: str,
+    pane_id: u32,
     verse: graphe_core.Verse,
     tokens: Vec<graphe_core.InlineToken>,
     start: u64,
@@ -2355,7 +2462,7 @@ priv fn render_token_line(
                     v.rect("${key_prefix}_wul_${verse.verse_id}_${wi}", ui.Box { w: .Fill, h: .Fixed { pt: 1.5 }, style: word_ul_st })
                 }
                 if !tk.strongs.is_empty() {
-                    attach_verse_context_menu(mut v, verse.verse_id, tk.strongs, tk.text)
+                    attach_verse_context_menu(mut v, pane_id, verse.verse_id, tk.strongs, tk.text)
                 }
             } else {
                 v.row("${key_prefix}_wb_${verse.verse_id}_${wi}", ui.Box { w: .Hug, h: .Hug, style: word_box_plain }) { mut v =>
@@ -2365,7 +2472,7 @@ priv fn render_token_line(
                     v.text("${key_prefix}_wt_${verse.verse_id}_${wi}", tk.text, word_txt_st)
                 }
                 if !tk.strongs.is_empty() {
-                    attach_verse_context_menu(mut v, verse.verse_id, tk.strongs, tk.text)
+                    attach_verse_context_menu(mut v, pane_id, verse.verse_id, tk.strongs, tk.text)
                 }
             }
         }
@@ -2375,6 +2482,7 @@ priv fn render_token_line(
 priv fn draw_inline_verse_words(
     mut v: ui.View<Msg>,
     key_prefix: str,
+    pane_id: u32,
     verse: graphe_core.Verse,
     tokens: Vec<graphe_core.InlineToken>,
     avail_w: f32,
@@ -2417,6 +2525,7 @@ priv fn draw_inline_verse_words(
             render_token_line(
                 mut v,
                 key_prefix,
+                pane_id,
                 verse,
                 tokens,
                 start,
@@ -2440,6 +2549,7 @@ priv fn draw_floated_verse1(
     mut v: ui.View<Msg>,
     s: AppState,
     p: Palette,
+    pane_id: u32,
     verse: graphe_core.Verse,
     raw_tokens: Vec<graphe_core.InlineToken>,
     col_w: f32,
@@ -2541,6 +2651,7 @@ priv fn draw_floated_verse1(
                         render_token_line(
                             mut v,
                             "p1",
+                            pane_id,
                             verse,
                             tokens,
                             start,
@@ -2583,6 +2694,7 @@ priv fn draw_floated_verse1(
                 render_token_line(
                     mut v,
                     "p1",
+                    pane_id,
                     verse,
                     tokens,
                     start,
@@ -2606,9 +2718,12 @@ priv fn draw_floated_verse1(
 // ============================================================================
 // PANE 1: PRIMARY SCRIPTURE READER SHEET (SCROLL-TO-VERSE VIA v.list + USFM)
 // ============================================================================
-priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
+priv fn draw_reader_sheet(s: AppState, p: Palette, pane_id: u32, pane_rect: TileRect, vw: f32, vh: f32, mut v: ui.View<Msg>) {
     v.reads_viewport = true
-    let wide_marginalia = (s.layout is .Focus) && v.vw >= 1320.0
+    let multi_pane = !s.zen_mode && (tile_leaf_count(s.tiles) > 1u32 || s.tiles.zoomed_pane == pane_id)
+    let is_focused = s.tiles.focused_pane == pane_id && tile_leaf_count(s.tiles) > 1u32
+    let can_drag = tile_leaf_count(s.tiles) > 1u32 && s.tiles.zoomed_pane == 0u32
+    let wide_marginalia = !multi_pane && pane_rect.w >= 1300.0
     let sheet_st = v.style(ui.Style {
         bg: .Some(p.surface),
         border: .None,
@@ -2617,10 +2732,18 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         clip_children: true,
     })
     let clip_wrap_st = v.style(ui.Style { clip_children: true })
-    let subhead_st = v.style(ui.Style { pad: ui.Insets.xy(16.0, 9.0) })
+    let subhead_st = v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0) })
     let subhead_lbl_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: ui_font(11.5, ui.FACE_SEMIBOLD),
+    })
+    let subhead_muted_st = v.style(ui.Style {
         color: .Some(p.muted),
-        font: ui_font(10.5, ui.FACE_SEMIBOLD),
+        font: mono_font(10.5),
+    })
+    let pip_st = v.style(ui.Style {
+        bg: .Some(if s.theme is .Linen { p.rubric } else { p.brass }),
+        corners: .Circle,
     })
     let eyebrow_st = v.style(ui.Style {
         color: .Some(p.muted),
@@ -2730,19 +2853,38 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
     let anchor_row = if s.scroll_anchor_row < total_rows { s.scroll_anchor_row } else { 0u64 }
     let vis_row_idx = compute_visible_row_idx(s)
 
-    let (p1_min_top, p1_max_top) = compute_scroll_bounds(s, anchor_row, v.vw, v.vh)
+    let (p1_min_top, p1_max_top) = compute_scroll_bounds_for(s, anchor_row, pane_rect.w, pane_rect.h)
 
     v.stack("reader_pane", ui.Box { w: .Fill, h: .Fill, style: sheet_st }) { mut v =>
         draw_manuscript_border(mut v, "reader_frame", p, s.theme)
         v.col("reader_inner", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(20.0) }) { mut v =>
-            if s.layout is .Workbench {
-                v.row("bsb_sub", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, style: subhead_st }) { mut v =>
-                    v.row("bsb_sub_btn", ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
-                        v.on_click(Msg.TogglePane1Menu)
-                        v.text("bsb_sub_l", s.pack_name, subhead_lbl_st)
-                        draw_icon_chevron_down(mut v, "bsb_chev", p.muted)
+            if multi_pane {
+                let rdr_kp = "rdr_${pane_id}"
+                let pack_lbl = if pane_rect.w >= 340.0 { s.pack_name.clone() } else { s.pack_short.clone() }
+                v.row("bsb_sub", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, justify: .SpaceBetween, align: .Center, gap: 6.0, style: subhead_st }) { mut v =>
+                    v.row("bsb_sub_l_wrap", ui.Box { w: .Hug, h: .Fill, gap: 6.0, align: .Center }) { mut v =>
+                        if can_drag {
+                            v.row("bsb_grip_box", ui.Box { w: .Hug, h: .Fill, align: .Center }) { mut v =>
+                                draw_icon_grip_h(mut v, "bsb_grip", p.muted)
+                            }
+                            attach_pane_drag_handle(mut v, s, pane_id, vw, vh, can_drag)
+                        }
+                        if is_focused {
+                            v.rect("bsb_fpip", ui.Box { w: .Fixed { pt: 5.0 }, h: .Fixed { pt: 5.0 }, style: pip_st })
+                        }
+                        v.row("bsb_sub_btn", ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                            v.on_click(Msg.TogglePane1Menu)
+                            v.text("bsb_sub_l", pack_lbl, subhead_lbl_st)
+                            draw_icon_chevron_down(mut v, "bsb_chev", p.muted)
+                        }
                     }
-                    v.text("bsb_sub_r", chapter_crumb(s.book_id, s.chapter), subhead_lbl_st)
+                    v.row("bsb_drag_sp", ui.Box { w: .Fill, h: .Fill, gap: 6.0, align: .Center, justify: .Start }) { mut v =>
+                        if pane_rect.w >= 300.0 {
+                            v.text("bsb_sub_r", chapter_crumb(s.book_id, s.chapter), subhead_muted_st)
+                        }
+                    }
+                    attach_pane_drag_handle(mut v, s, pane_id, vw, vh, can_drag)
+                    draw_tile_action_buttons(s, p, pane_id, rdr_kp, .None, mut v)
                 }
                 hairline_h(mut v, "bsb_sub_rule", p.hairline)
             }
@@ -2891,7 +3033,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                     style: row_st,
                                 }) { mut v =>
                                     v.on_click(Msg.SelectVerse(verse.verse_id))
-                                    let col_w = compute_verse_col_w(v, s, poetry_indent)
+                                    let col_w = compute_verse_col_w_for(s, pane_rect.w, poetry_indent)
                                     let row_gap: f32 = if s.theme is .Blood { 10.0 } else { 6.0 }
                                     v.row("v_${verse.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: row_gap, align: .Start }) { mut v =>
                                         if s.theme is .Blood {
@@ -2932,6 +3074,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                                     mut v,
                                                     s,
                                                     p,
+                                                    pane_id,
                                                     verse,
                                                     v1_toks,
                                                     col_w,
@@ -2971,7 +3114,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                             if verse.text.is_empty() {
                                                 v.text_box("vt_${verse.verse_id}", "[Omitted in critical text]", ui.Sizing.Fill, ui.Sizing.Hug, omitted_st)
                                             } else {
-                                                let avail_w = compute_prose_avail_w(v, s, false, poetry_indent)
+                                                let avail_w = compute_prose_avail_w_for(s, pane_rect.w, false, poetry_indent)
                                                 let is_orig_pack = s.primary_is_rtl || s.pack_id == "gnt" || s.pack_id == "wlc"
                                                 let use_inline = s.inline_word_clicks && (is_orig_pack || (!(s.layout is .Focus) && !s.zen_mode)) && (near_vis || anchored)
                                                 if use_inline {
@@ -2980,6 +3123,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                                             let _ = draw_inline_verse_words(
                                                                 mut v,
                                                                 "p1",
+                                                                pane_id,
                                                                 verse,
                                                                 toks,
                                                                 avail_w,
@@ -3012,7 +3156,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                         }
                                     }
                                 }
-                                attach_verse_context_menu(mut v, verse.verse_id, "", "")
+                                attach_verse_context_menu(mut v, pane_id, verse.verse_id, "", "")
                             }
 
                             // Wide-window Focus-mode outer marginalia (>= 1320pt)
@@ -3063,7 +3207,7 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                 })
                 }
 
-                if s.layout is .Workbench && s.pane1_menu_open {
+                if multi_pane && s.pane1_menu_open {
                     draw_pane_trans_dropdown(s, false, p, mut v)
                 }
             }
@@ -3074,8 +3218,10 @@ priv fn draw_reader_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
 // ============================================================================
 // PANE 2: SWITCHABLE PARALLEL BIBLE SHEET (WORKBENCH · LINK SET A SCROLL SYNC)
 // ============================================================================
-priv fn draw_parallel_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
+priv fn draw_parallel_sheet(s: AppState, p: Palette, pane_id: u32, pane_rect: TileRect, vw: f32, vh: f32, mut v: ui.View<Msg>) {
     v.reads_viewport = true
+    let is_focused = s.tiles.focused_pane == pane_id && tile_leaf_count(s.tiles) > 1u32
+    let can_drag = tile_leaf_count(s.tiles) > 1u32 && s.tiles.zoomed_pane == 0u32
     let sheet_st = v.style(ui.Style {
         bg: .Some(p.surface),
         border: .None,
@@ -3084,14 +3230,18 @@ priv fn draw_parallel_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         clip_children: true,
     })
     let clip_wrap_st = v.style(ui.Style { clip_children: true })
-    let subhead_st = v.style(ui.Style { pad: ui.Insets.xy(16.0, 9.0) })
+    let subhead_st = v.style(ui.Style { pad: ui.Insets.xy(10.0, 0.0) })
     let sub_lbl_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: ui_font(11.5, ui.FACE_SEMIBOLD),
+    })
+    let sub_muted_st = v.style(ui.Style {
         color: .Some(p.muted),
         font: ui_font(10.5, ui.FACE_SEMIBOLD),
     })
-    let sub_sync_st = v.style(ui.Style {
-        color: .Some(p.brass),
-        font: mono_font(10.5),
+    let pip_st = v.style(ui.Style {
+        bg: .Some(if s.theme is .Linen { p.rubric } else { p.brass }),
+        corners: .Circle,
     })
     let kjv_size = s.prose_size - 1.5
     let kjv_line = kjv_size * line_height_mult(s)
@@ -3166,20 +3316,32 @@ priv fn draw_parallel_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
         s.pane2_scroll_anchor_row
     }
 
+    let par_kp = "par_${pane_id}"
+    let sec_lbl = if pane_rect.w >= 320.0 { s.secondary_name.clone() } else if !s.secondary_short.is_empty() { s.secondary_short.clone() } else { "Parallel" }
+
     v.stack("kjv_pane", ui.Box { w: .Fill, h: .Fill, style: sheet_st }) { mut v =>
         draw_manuscript_border(mut v, "kjv_frame", p, s.theme)
         v.col("kjv_inner", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(20.0) }) { mut v =>
-            v.row("kjv_sub", ui.Box { w: .Fill, h: .Hug, justify: .SpaceBetween, align: .Center, style: subhead_st }) { mut v =>
-                v.row("kjv_sub_btn", ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
-                    v.on_click(Msg.TogglePane2Menu)
-                    v.text("kjv_sub_l", s.secondary_name, sub_lbl_st)
-                    draw_icon_chevron_down(mut v, "kjv_chev", p.muted)
+            v.row("kjv_sub", ui.Box { w: .Fill, h: .Fixed { pt: 36.0 }, justify: .SpaceBetween, align: .Center, gap: 6.0, style: subhead_st }) { mut v =>
+                v.row("kjv_sub_l_wrap", ui.Box { w: .Hug, h: .Fill, gap: 6.0, align: .Center }) { mut v =>
+                    if can_drag {
+                        v.row("kjv_grip_box", ui.Box { w: .Hug, h: .Fill, align: .Center }) { mut v =>
+                            draw_icon_grip_h(mut v, "kjv_grip", p.muted)
+                        }
+                        attach_pane_drag_handle(mut v, s, pane_id, vw, vh, can_drag)
+                    }
+                    if is_focused {
+                        v.rect("kjv_fpip", ui.Box { w: .Fixed { pt: 5.0 }, h: .Fixed { pt: 5.0 }, style: pip_st })
+                    }
+                    v.row("kjv_sub_btn", ui.Box { w: .Hug, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                        v.on_click(Msg.TogglePane2Menu)
+                        v.text("kjv_sub_l", sec_lbl, sub_lbl_st)
+                        draw_icon_chevron_down(mut v, "kjv_chev", p.muted)
+                    }
                 }
-                v.row("kjv_link_btn", ui.Box { w: .Hug, h: .Hug, align: .Center }) { mut v =>
-                    v.on_click(Msg.ToggleLinkPane2)
-                    v.text("kjv_sub_r", if s.link_pane2 { "SYNCED · A" } else { "UNLINKED" }, if s.link_pane2 { sub_sync_st } else { sub_lbl_st })
-                }
-                attach_tooltip(mut v, if s.link_pane2 { "Unlink pane 2" } else { "Link pane 2" })
+                v.row("kjv_drag_sp", ui.Box { w: .Fill, h: .Fill }) { mut _v => }
+                attach_pane_drag_handle(mut v, s, pane_id, vw, vh, can_drag)
+                draw_tile_action_buttons(s, p, pane_id, par_kp, .Parallel, mut v)
             }
             hairline_h(mut v, "kjv_sub_rule", p.hairline)
 
@@ -3201,8 +3363,8 @@ priv fn draw_parallel_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                         }
                     }
                 } else {
-                    let p2_avail_w = compute_pane2_avail_w(v, s)
-                    let (p2_min_top, p2_max_top) = compute_scroll_bounds(s, s.scroll_anchor_row, v.vw, v.vh)
+                    let p2_avail_w = compute_pane2_avail_w_for(s, pane_rect.w)
+                    let (p2_min_top, p2_max_top) = compute_scroll_bounds_for(s, s.scroll_anchor_row, pane_rect.w, pane_rect.h)
                     v.col("kjv_wheel_wrap", ui.Box { w: .Fill, h: .Fill, style: clip_wrap_st }) { mut v =>
                     let par_at = ui.ListAt {
                         first: 0u64,
@@ -3221,7 +3383,7 @@ priv fn draw_parallel_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                 if kv.verse == 1u32 && ki > 0u64 {
                                     v.col("kch_div_${kv.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 6.0, pad: ui.Insets { left: 6.0, top: 18.0, right: 6.0, bottom: 8.0 } }) { mut v =>
                                         hairline_h(mut v, "kch_hr_${kv.verse_id}", p.hairline)
-                                        v.text("kch_lbl_${kv.verse_id}", chapter_crumb(kv.book_id, kv.chapter), sub_lbl_st)
+                                        v.text("kch_lbl_${kv.verse_id}", chapter_crumb(kv.book_id, kv.chapter), sub_muted_st)
                                     }
                                 }
                                 v.row("kv_${kv.verse_id}", ui.Box { w: .Fill, h: .Hug, gap: 6.0, align: .Start, style: if synced { row_sync_st } else { row_st } }) { mut v =>
@@ -3247,6 +3409,7 @@ priv fn draw_parallel_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                                 let _ = draw_inline_verse_words(
                                                     mut v,
                                                     "p2",
+                                                    pane_id,
                                                     kv,
                                                     toks,
                                                     p2_avail_w,
@@ -3265,7 +3428,7 @@ priv fn draw_parallel_sheet(s: AppState, p: Palette, mut v: ui.View<Msg>) {
                                         v.text_box("kvt_${kv.verse_id}", kv.text, ui.Sizing.Fill, ui.Sizing.Hug, if synced { kjv_sync_st } else { kjv_st })
                                     }
                                 }
-                                attach_verse_context_menu(mut v, kv.verse_id, "", "")
+                                attach_verse_context_menu(mut v, pane_id, kv.verse_id, "", "")
                             }
                             ki = ki + 1u64
                         }
@@ -3315,8 +3478,8 @@ priv fn draw_swatch_dot(mut v: ui.View<Msg>, key: str, color_name: str, label: s
     attach_tooltip(mut v, "Highlight: ${label}")
 }
 
-priv fn draw_resize_divider(s: AppState, p: Palette, div_idx: u8, vw: f32, mut v: ui.View<Msg>) {
-    let is_drag = s.drag_divider == div_idx
+priv fn draw_split_divider(s: AppState, p: Palette, split_idx: u32, axis: TileAxis, vw: f32, vh: f32, mut v: ui.View<Msg>) {
+    let is_drag = s.drag_split_node == split_idx.to_i32()
     let bar_st = v.style(ui.Style {
         bg: if is_drag { .Some(p.brass) } else { .Some(p.hairline) },
         hover_bg: .Some(p.border_strong),
@@ -3326,39 +3489,48 @@ priv fn draw_resize_divider(s: AppState, p: Palette, div_idx: u8, vw: f32, mut v
         hover_bg: .Some(p.elevated),
         radius: 2.0,
     })
-    v.col("res_div_${div_idx}", ui.Box { w: .Fixed { pt: 10.0 }, h: .Fill, align: .Center, justify: .Center, style: wrap_st }) { mut v =>
-        v.rect("res_bar_${div_idx}", ui.Box { w: .Fixed { pt: if is_drag { 2.0 } else { 1.0 } }, h: .Fixed { pt: 48.0 }, style: bar_st })
+    match axis {
+        .Horizontal => {
+            v.col("sdiv_h_${split_idx}", ui.Box { w: .Fixed { pt: 10.0 }, h: .Fill, align: .Center, justify: .Center, style: wrap_st }) { mut v =>
+                v.rect("sbar_h_${split_idx}", ui.Box { w: .Fixed { pt: if is_drag { 2.0 } else { 1.0 } }, h: .Fixed { pt: 48.0 }, style: bar_st })
+            }
+        },
+        .Vertical => {
+            v.row("sdiv_v_${split_idx}", ui.Box { w: .Fill, h: .Fixed { pt: 10.0 }, align: .Center, justify: .Center, style: wrap_st }) { mut v =>
+                v.rect("sbar_v_${split_idx}", ui.Box { w: .Fixed { pt: 48.0 }, h: .Fixed { pt: if is_drag { 2.0 } else { 1.0 } }, style: bar_st })
+            }
+        },
     }
     let mask = ui.InputMask.of(.Down).with(.Move).with(.Up).with(.Cancel).with(.Leave)
     let tip = "Drag to resize · double-click to reset"
     v.on_input_masked(mask, { move ev =>
         match ev.kind {
-            .Down { button: _, clicks } => {
+            .Down { button: .Left, clicks } => {
                 if clicks >= 2u32 {
-                    .Send(Msg.ResetPaneWidths)
+                    .Send(Msg.ResetSplitNode(split_idx))
                 } else {
-                    .Send(Msg.StartResizeDivider(div_idx))
+                    .Send(Msg.StartSplitDrag(split_idx))
                 }
             },
             .Move => if is_drag {
-                .Send(Msg.DragResizeDivider { div: div_idx, abs_x: ev.rect.x + ev.x, vw })
+                .Send(Msg.DragSplitNode { split_idx, abs_x: ev.rect.x + ev.x, abs_y: ev.rect.y + ev.y, vw, vh })
             } else {
-                .Send(Msg.SetTooltip { text: tip.clone(), x: ev.rect.x + ev.rect.w * 0.5, y: ev.rect.y + 36.0 })
+                .Send(Msg.SetTooltip { text: tip.clone(), x: ev.rect.x + ev.rect.w * 0.5, y: ev.rect.y + 28.0 })
             },
             .Leave => .Send(Msg.ClearTooltip(tip.clone())),
-            .Up { button: _ } => if is_drag { .Send(Msg.EndResizeDivider) } else { .Pass },
-            .Cancel => if is_drag { .Send(Msg.EndResizeDivider) } else { .Pass },
+            .Up { button: _ } => if is_drag { .Send(Msg.EndSplitDrag) } else { .Pass },
+            .Cancel => if is_drag { .Send(Msg.EndSplitDrag) } else { .Pass },
             _ => .Pass,
         }
     })
 }
 
-priv fn draw_gutter_rail(s: AppState, p: Palette, vw: f32, mut v: ui.View<Msg>) {
+priv fn draw_gutter_rail(s: AppState, p: Palette, split_idx: u32, vw: f32, vh: f32, mut v: ui.View<Msg>) {
     let target_vid = gutter_target_id(s)
     let target_ref = gutter_target_ref(s)
     let active_hl = s.highlights.lookup(target_vid) ?? ""
     let is_bm = s.chapter_bookmarks.lookup(target_vid) ?? false
-    let is_drag = s.drag_divider == 1u8
+    let is_drag = s.drag_split_node == split_idx.to_i32()
     let pill_st = v.style(ui.Style {
         bg: .None,
         border: .None,
@@ -3387,21 +3559,21 @@ priv fn draw_gutter_rail(s: AppState, p: Palette, vw: f32, mut v: ui.View<Msg>) 
         let grip_tip = "Drag to resize · double-click to reset"
         v.on_input_masked(grip_mask, { move ev =>
             match ev.kind {
-                .Down { button: _, clicks } => {
+                .Down { button: .Left, clicks } => {
                     if clicks >= 2u32 {
-                        .Send(Msg.ResetPaneWidths)
+                        .Send(Msg.ResetSplitNode(split_idx))
                     } else {
-                        .Send(Msg.StartResizeDivider(1u8))
+                        .Send(Msg.StartSplitDrag(split_idx))
                     }
                 },
                 .Move => if is_drag {
-                    .Send(Msg.DragResizeDivider { div: 1u8, abs_x: ev.rect.x + ev.x, vw })
+                    .Send(Msg.DragSplitNode { split_idx, abs_x: ev.rect.x + ev.x, abs_y: ev.rect.y + ev.y, vw, vh })
                 } else {
                     .Send(Msg.SetTooltip { text: grip_tip.clone(), x: ev.rect.x + ev.rect.w * 0.5, y: ev.rect.y + ev.rect.h + 6.0 })
                 },
                 .Leave => .Send(Msg.ClearTooltip(grip_tip.clone())),
-                .Up { button: _ } => if is_drag { .Send(Msg.EndResizeDivider) } else { .Pass },
-                .Cancel => if is_drag { .Send(Msg.EndResizeDivider) } else { .Pass },
+                .Up { button: _ } => if is_drag { .Send(Msg.EndSplitDrag) } else { .Pass },
+                .Cancel => if is_drag { .Send(Msg.EndSplitDrag) } else { .Pass },
                 _ => .Pass,
             }
         })
@@ -3449,12 +3621,82 @@ priv fn draw_gutter_rail(s: AppState, p: Palette, vw: f32, mut v: ui.View<Msg>) 
     }
 }
 
-priv fn draw_pane_for_role(s: AppState, p: Palette, role: PaneRole, pane_slot: u8, mut v: ui.View<Msg>) {
-    match role {
-        .Parallel => draw_parallel_sheet(s, p, mut v),
-        .Inspector => draw_inspector_sheet(s, p, pane_slot, mut v),
-        .Greek | .CrossRefs | .Commentary | .Topics | .Notes => draw_tool_pane(s, p, role, pane_slot, mut v),
-        .None => {},
+priv fn draw_tile_leaf(s: AppState, p: Palette, pane_id: u32, role: PaneRole, rect: TileRect, vw: f32, vh: f32, mut v: ui.View<Msg>) {
+    let is_focused = s.tiles.focused_pane == pane_id
+    v.col("tile_leaf_${pane_id}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        match role {
+            .Reader => draw_reader_sheet(s, p, pane_id, rect, vw, vh, mut v),
+            .Parallel => draw_parallel_sheet(s, p, pane_id, rect, vw, vh, mut v),
+            .Inspector => draw_inspector_sheet(s, p, pane_id, rect, vw, vh, mut v),
+            .Greek | .CrossRefs | .Commentary | .Topics | .Notes => draw_tool_pane(s, p, role, pane_id, rect, vw, vh, mut v),
+            .None => {},
+        }
+    }
+    v.on_input_masked(ui.InputMask.of(.Down), { move ev =>
+        match ev.kind {
+            .Down { button: .Right, clicks: _ } => .Send(Msg.OpenPaneMenu {
+                pane_id,
+                x: ev.rect.x + ev.x,
+                y: ev.rect.y + ev.y,
+            }),
+            .Down { button: .Left, clicks: _ } => {
+                if !is_focused {
+                    .Send(Msg.FocusPane(pane_id))
+                } else {
+                    .Pass
+                }
+            },
+            _ => .Pass,
+        }
+    })
+}
+
+priv fn draw_tile_node(
+    s: AppState,
+    p: Palette,
+    idx: u32,
+    rect: TileRect,
+    is_gutter_root: bool,
+    depth: u32,
+    vw: f32,
+    vh: f32,
+    mut v: ui.View<Msg>,
+) {
+    if depth > 10u32 || idx.to_u64() >= s.tiles.nodes.len() { return }
+    let n = s.tiles.nodes[idx.to_u64()]
+    if !n.is_split {
+        draw_tile_leaf(s, p, n.pane_id, n.role, rect, vw, vh, mut v)
+        return
+    }
+    let (r1, r2, div_pt) = tile_split_children_rects(n, rect, is_gutter_root)
+    match n.axis {
+        .Horizontal => {
+            v.grid(
+                "ts_h_${idx}",
+                ui.Box { w: .Fill, h: .Fill, gap: 0.0 },
+                [ui.GridTrack.Fr { n: n.ratio }, ui.GridTrack.Fixed { pt: div_pt }, ui.GridTrack.Fr { n: 1.0 - n.ratio }],
+            ) { mut v =>
+                draw_tile_node(s, p, n.first, r1, false, depth + 1u32, vw, vh, mut v)
+                if is_gutter_root {
+                    draw_gutter_rail(s, p, idx, vw, vh, mut v)
+                } else {
+                    draw_split_divider(s, p, idx, .Horizontal, vw, vh, mut v)
+                }
+                draw_tile_node(s, p, n.second, r2, false, depth + 1u32, vw, vh, mut v)
+            }
+        },
+        .Vertical => {
+            let h1 = if r1.h > 40.0 { r1.h } else { 40.0 }
+            v.col("ts_v_${idx}", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                v.col("tsv_a_${idx}", ui.Box { w: .Fill, h: .Fixed { pt: h1 } }) { mut v =>
+                    draw_tile_node(s, p, n.first, r1, false, depth + 1u32, vw, vh, mut v)
+                }
+                draw_split_divider(s, p, idx, .Vertical, vw, vh, mut v)
+                v.col("tsv_b_${idx}", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+                    draw_tile_node(s, p, n.second, r2, false, depth + 1u32, vw, vh, mut v)
+                }
+            }
+        },
     }
 }
 
@@ -3464,6 +3706,8 @@ priv fn draw_pane_for_role(s: AppState, p: Palette, role: PaneRole, pane_slot: u
 priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
     v.reads_viewport = true
     let vw = if v.vw > 100.0 { v.vw } else { 1240.0 }
+    let vh = if v.vh > 160.0 { v.vh } else { 800.0 }
+    let stage_bounds = tile_stage_bounds(vw, vh, s.zen_mode)
     let p = palette_for(s.theme)
     let stage_st = v.style(ui.Style {
         bg: .Some(p.well),
@@ -3478,13 +3722,17 @@ priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Char { ch: 44u32 }, ui.Mods { cmd: true }, Msg.OpenPrefs(s.prefs_tab))   // Ctrl+,
         v.key(ui.KeyIn.Char { ch: 105u32 }, ui.Mods { cmd: true }, Msg.ToggleInspector)         // Ctrl+I
         v.key(ui.KeyIn.Char { ch: 92u32 }, ui.Mods { cmd: true }, Msg.ToggleWorkbench)          // Ctrl+\
+        v.key(ui.KeyIn.Char { ch: 100u32 }, ui.Mods { cmd: true }, Msg.SplitPane { pane_id: s.tiles.focused_pane, axis: .Horizontal })               // Ctrl+D
+        v.key(ui.KeyIn.Char { ch: 100u32 }, ui.Mods { cmd: true, shift: true }, Msg.SplitPane { pane_id: s.tiles.focused_pane, axis: .Vertical })    // Ctrl+Shift+D
+        v.key(ui.KeyIn.Char { ch: 122u32 }, ui.Mods { cmd: true, shift: true }, Msg.ToggleZoomPane(s.tiles.focused_pane))                            // Ctrl+Shift+Z
+        v.key(ui.KeyIn.Char { ch: 119u32 }, ui.Mods { cmd: true }, Msg.CloseTilePane(s.tiles.focused_pane))                                          // Ctrl+W
         v.key(ui.KeyIn.Char { ch: 98u32 }, ui.Mods { cmd: true }, Msg.ToggleBookmarkActive)     // Ctrl+B
         v.key(ui.KeyIn.Char { ch: 116u32 }, ui.Mods { cmd: true, shift: true }, Msg.CycleTheme) // Ctrl+Shift+T
         v.key(ui.KeyIn.Char { ch: 102u32 }, ui.Mods { cmd: true, shift: true }, Msg.ToggleZenMode) // Ctrl+Shift+F
         v.key(ui.KeyIn.Left, ui.Mods { opt: true }, Msg.PrevChapter)                            // Alt+Left
         v.key(ui.KeyIn.Right, ui.Mods { opt: true }, Msg.NextChapter)                           // Alt+Right
         let modal_open = match s.overlay {
-            .CommandPalette | .BookPicker | .PackLibrary | .PrefsModal | .WorkspacePopover => true,
+            .CommandPalette | .BookPicker | .PackLibrary | .PrefsModal | .WorkspacePopover | .PaneMenu => true,
             _ => false,
         }
         if !modal_open && !s.note_body_focused {
@@ -3503,52 +3751,21 @@ priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
         v.key(ui.KeyIn.Escape, ui.Mods {}, Msg.Escape)
         v.key(ui.KeyIn.Char { ch: 113u32 }, ui.Mods { cmd: true }, Msg.Quit)                    // Ctrl+Q
 
-        // Base stage: unified 36px chrome bar + flexible 1-3 column resizable workspace
+        // Base stage: unified 36px chrome bar + recursive 2D tiling split-tree workspace
         v.col("stage", ui.Box { w: .Fill, h: .Fill, gap: 8.0, style: stage_st }) { mut v =>
             draw_chrome_bar(s, p, mut v)
 
-            let cols = if s.zen_mode { 1u32 } else { visible_column_count(s) }
-            if cols == 1u32 {
-                v.row("workspace", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
-                    draw_reader_sheet(s, p, mut v)
-                }
-            } else if cols == 2u32 {
-                let p1_fr = s.split_2_pct.to_f32()
-                let p2_fr = (100u32 - s.split_2_pct).to_f32()
-                let mid_pt: f32 = if s.show_gutter_rail { 38.0 } else { 10.0 }
-                v.grid(
-                    "workspace",
-                    ui.Box { w: .Fill, h: .Fill, gap: 0.0 },
-                    [ui.GridTrack.Fr { n: p1_fr }, ui.GridTrack.Fixed { pt: mid_pt }, ui.GridTrack.Fr { n: p2_fr }],
-                ) { mut v =>
-                    draw_reader_sheet(s, p, mut v)
-                    if s.show_gutter_rail {
-                        draw_gutter_rail(s, p, vw, mut v)
-                    } else {
-                        draw_resize_divider(s, p, 1u8, vw, mut v)
-                    }
-                    draw_pane_for_role(s, p, s.pane2_role, 2u8, mut v)
-                }
-            } else {
-                let p1_fr = s.split_3_p1_pct.to_f32()
-                let p2_fr = s.split_3_p2_pct.to_f32()
-                let p3_fr = (100u32 - s.split_3_p1_pct - s.split_3_p2_pct).to_f32()
-                v.grid(
-                    "workspace",
-                    ui.Box { w: .Fill, h: .Fill, gap: 0.0 },
-                    [
-                        ui.GridTrack.Fr { n: p1_fr },
-                        ui.GridTrack.Fixed { pt: 10.0 },
-                        ui.GridTrack.Fr { n: p2_fr },
-                        ui.GridTrack.Fixed { pt: 10.0 },
-                        ui.GridTrack.Fr { n: p3_fr },
-                    ],
-                ) { mut v =>
-                    draw_reader_sheet(s, p, mut v)
-                    draw_resize_divider(s, p, 1u8, vw, mut v)
-                    draw_pane_for_role(s, p, s.pane2_role, 2u8, mut v)
-                    draw_resize_divider(s, p, 2u8, vw, mut v)
-                    draw_pane_for_role(s, p, s.pane3_role, 3u8, mut v)
+            v.row("workspace", ui.Box { w: .Fill, h: .Fill, gap: 0.0 }) { mut v =>
+                if s.zen_mode {
+                    let rpid = tile_find_pane_by_role(s.tiles, .Reader)
+                    let pid = if rpid != 0u32 { rpid } else { 1u32 }
+                    draw_tile_leaf(s, p, pid, .Reader, stage_bounds, vw, vh, mut v)
+                } else if s.tiles.zoomed_pane != 0u32 && tile_has_pane(s.tiles, s.tiles.zoomed_pane) {
+                    let zpid = s.tiles.zoomed_pane
+                    draw_tile_leaf(s, p, zpid, tile_pane_role(s.tiles, zpid), stage_bounds, vw, vh, mut v)
+                } else {
+                    let gutter_root = tile_uses_gutter_rail(s.tiles, s.show_gutter_rail)
+                    draw_tile_node(s, p, s.tiles.root, stage_bounds, gutter_root, 0u32, vw, vh, mut v)
                 }
             }
         }
@@ -3565,7 +3782,11 @@ priv fn draw(_wid: ui.app.Main, s: AppState, mut v: ui.View<Msg>) {
             .WorkspacePopover => draw_workspace_popover(s, p, mut v),
             .PrefsModal => draw_prefs_modal(s, p, mut v),
             .ContextMenu => draw_context_menu(s, p, mut v),
+            .PaneMenu => draw_pane_menu_popover(s, p, mut v),
         }
+
+        // Live drag-to-dock drop-zone preview & ghost chip (click-through)
+        draw_drag_dock_overlay(s, p, mut v)
 
         // Hover tooltip layer (click-through, top-most)
         draw_hover_tooltip(s, p, mut v)
@@ -3823,6 +4044,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                     line_spacing: s.line_spacing,
                     measure_mode: s.measure_mode,
                     verse_layout: s.verse_layout,
+                    layout_tree: tile_serialize(s.tiles),
                 }
                 try {
                     graphe_core.save_custom_workspace(s.user_db_path, ws)?
@@ -3861,6 +4083,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                 if usable > 100.0 {
                     let raw = ((abs_x - 10.0) / usable * 100.0).to_i64()
                     s.split_2_pct = std.num.clamp(raw, 30i64, 74i64).to_u32()
+                    tile_resize_split(mut s.tiles, s.tiles.root, s.split_2_pct.to_f32() / 100.0)
                 }
             } else if cols == 3u32 {
                 let usable = vw - 40.0
@@ -3870,12 +4093,20 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                         let max_p1 = 100i64 - s.split_3_p2_pct.to_i64() - 18i64
                         let hi = if max_p1 < 56i64 { max_p1 } else { 56i64 }
                         s.split_3_p1_pct = std.num.clamp(raw, 22i64, if hi > 22i64 { hi } else { 22i64 }).to_u32()
+                        tile_resize_split(mut s.tiles, s.tiles.root, s.split_3_p1_pct.to_f32() / 100.0)
                     } else if div == 2u8 {
                         let raw_sum = ((abs_x - 20.0) / usable * 100.0).to_i64()
                         let raw_p2 = raw_sum - s.split_3_p1_pct.to_i64()
                         let max_p2 = 100i64 - s.split_3_p1_pct.to_i64() - 18i64
                         let hi = if max_p2 < 50i64 { max_p2 } else { 50i64 }
                         s.split_3_p2_pct = std.num.clamp(raw_p2, 18i64, if hi > 18i64 { hi } else { 18i64 }).to_u32()
+                        if s.tiles.root.to_u64() < s.tiles.nodes.len() {
+                            let right_idx = s.tiles.nodes[s.tiles.root.to_u64()].second
+                            let rem = 100.0 - s.split_3_p1_pct.to_f32()
+                            if rem > 1.0 {
+                                tile_resize_split(mut s.tiles, right_idx, s.split_3_p2_pct.to_f32() / rem)
+                            }
+                        }
                     }
                 }
             }
@@ -3891,8 +4122,193 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             s.split_3_p1_pct = 36u32
             s.split_3_p2_pct = 32u32
             s.drag_divider = 0u8
-            s.toast = "Pane widths reset"
+            s.drag_split_node = -1i32
+            tile_reset_all_ratios(mut s.tiles)
+            if tile_leaf_count(s.tiles) == 2u32 && s.tiles.root.to_u64() < s.tiles.nodes.len() {
+                if s.tiles.nodes[s.tiles.root.to_u64()].axis is .Horizontal {
+                    tile_resize_split(mut s.tiles, s.tiles.root, 0.56)
+                }
+            }
+            sync_legacy_from_tiles(mut s)
+            s.toast = "Split sizes reset"
             persist_workspace(mut s)
+        },
+        .SplitPane { pane_id, axis } => {
+            s.overlay = .None
+            s.zen_mode = false
+            s.pane1_menu_open = false
+            s.pane2_menu_open = false
+            s.hover_tip_text = ""
+            let target = if tile_has_pane(s.tiles, pane_id) {
+                pane_id
+            } else if tile_has_pane(s.tiles, s.tiles.focused_pane) {
+                s.tiles.focused_pane
+            } else {
+                let leaves = tile_leaves(s.tiles)
+                if leaves.is_empty() { 1u32 } else { leaves[0u64].0 }
+            }
+            let src_role = tile_pane_role(s.tiles, target)
+            let next_role = tile_next_split_role(s.tiles, src_role)
+            let new_pid = tile_split_pane(mut s.tiles, target, axis, next_role, false)
+            if new_pid == 0u32 {
+                s.toast = "Maximum 6 panes reached"
+            } else {
+                s.active_workspace = "custom"
+                sync_legacy_from_tiles(mut s)
+                if s.active_verse is .None {
+                    let tv = gutter_target_id(s)
+                    let dec = graphe_core.decode_verse_id(tv)
+                    s.active_verse = .Some(dec.verse)
+                    s.range_end_verse = .Some(dec.verse)
+                    s.active_vid = tv
+                    s.range_end_vid = tv
+                }
+                if has_parallel_pane(s) && (s.loaded_secondary_pack != s.secondary_pack_id || s.secondary_verses.is_empty()) {
+                    reload_secondary_stream(mut s)
+                }
+                refresh_anchored_study(mut s)
+                let dir_lbl = if axis is .Horizontal { "right" } else { "down" }
+                s.toast = "Split ${dir_lbl} · ${pane_role_label(next_role)}"
+                persist_workspace(mut s)
+            }
+        },
+        .CloseTilePane(pane_id) => {
+            s.overlay = .None
+            s.pane1_menu_open = false
+            s.pane2_menu_open = false
+            s.hover_tip_text = ""
+            let target = if tile_has_pane(s.tiles, pane_id) { pane_id } else { s.tiles.focused_pane }
+            if tile_close_pane(mut s.tiles, target) {
+                sync_legacy_from_tiles(mut s)
+                s.active_workspace = if tile_leaf_count(s.tiles) <= 1u32 { "focus" } else { "custom" }
+                persist_workspace(mut s)
+            }
+        },
+        .ToggleZoomPane(pane_id) => {
+            s.overlay = .None
+            s.hover_tip_text = ""
+            let target = if tile_has_pane(s.tiles, pane_id) { pane_id } else { s.tiles.focused_pane }
+            if s.tiles.zoomed_pane == target {
+                s.tiles.zoomed_pane = 0u32
+                s.toast = "Split layout restored"
+            } else if tile_leaf_count(s.tiles) > 1u32 && tile_has_pane(s.tiles, target) {
+                s.tiles.zoomed_pane = target
+                s.tiles.focused_pane = target
+                s.toast = "Zoomed · ${pane_role_label(tile_pane_role(s.tiles, target))} (Esc to restore)"
+            }
+        },
+        .FocusPane(pane_id) => {
+            if tile_has_pane(s.tiles, pane_id) {
+                s.tiles.focused_pane = pane_id
+            }
+        },
+        .SetTilePaneRole { pane_id, role } => {
+            s.overlay = .None
+            s.zen_mode = false
+            s.hover_tip_text = ""
+            if tile_has_pane(s.tiles, pane_id) && !(role is .None) {
+                tile_set_pane_role(mut s.tiles, pane_id, role)
+                s.tiles.focused_pane = pane_id
+                s.active_workspace = "custom"
+                sync_legacy_from_tiles(mut s)
+                if has_parallel_pane(s) && (s.loaded_secondary_pack != s.secondary_pack_id || s.secondary_verses.is_empty()) {
+                    reload_secondary_stream(mut s)
+                }
+                refresh_anchored_study(mut s)
+                persist_workspace(mut s)
+            }
+        },
+        .OpenPaneMenu { pane_id, x, y } => {
+            s.pane1_menu_open = false
+            s.pane2_menu_open = false
+            s.hover_tip_text = ""
+            if tile_has_pane(s.tiles, pane_id) {
+                s.tiles.focused_pane = pane_id
+                s.pane_menu_id = pane_id
+                s.pane_menu_x = x
+                s.pane_menu_y = y
+                s.overlay = .PaneMenu
+            }
+        },
+        .StartSplitDrag(split_idx) => {
+            s.drag_split_node = split_idx.to_i32()
+            s.hover_tip_text = ""
+        },
+        .DragSplitNode { split_idx, abs_x, abs_y, vw, vh } => {
+            if s.drag_split_node != split_idx.to_i32() || split_idx.to_u64() >= s.tiles.nodes.len() { return }
+            let n = s.tiles.nodes[split_idx.to_u64()]
+            if !n.is_split { return }
+            let bounds = tile_stage_bounds(vw, vh, s.zen_mode)
+            if tile_split_rect(s.tiles, split_idx, bounds, s.show_gutter_rail) is .Some(sr) {
+                let ratio = match n.axis {
+                    .Horizontal => if sr.w > 40.0 { (abs_x - sr.x) / sr.w } else { 0.5 },
+                    .Vertical => if sr.h > 40.0 { (abs_y - sr.y) / sr.h } else { 0.5 },
+                }
+                tile_resize_split(mut s.tiles, split_idx, ratio)
+                sync_legacy_from_tiles(mut s)
+            }
+        },
+        .EndSplitDrag => {
+            if s.drag_split_node >= 0i32 {
+                s.drag_split_node = -1i32
+                persist_workspace(mut s)
+            }
+        },
+        .ResetSplitNode(split_idx) => {
+            tile_reset_split(mut s.tiles, split_idx)
+            s.drag_split_node = -1i32
+            sync_legacy_from_tiles(mut s)
+            s.toast = "Split reset"
+            persist_workspace(mut s)
+        },
+        .StartPaneDrag { pane_id, start_x, start_y } => {
+            if tile_has_pane(s.tiles, pane_id) {
+                s.tiles.focused_pane = pane_id
+                s.drag_pane_id = pane_id
+                s.drag_pane_active = false
+                s.drag_start_x = start_x
+                s.drag_start_y = start_y
+                s.drag_cur_x = start_x
+                s.drag_cur_y = start_y
+                s.drag_preview = .None
+                s.hover_tip_text = ""
+            }
+        },
+        .MovePaneDrag { pane_id, abs_x, abs_y, vw, vh } => {
+            if s.drag_pane_id != pane_id || pane_id == 0u32 { return }
+            s.drag_cur_x = abs_x
+            s.drag_cur_y = abs_y
+            let dx = if abs_x >= s.drag_start_x { abs_x - s.drag_start_x } else { s.drag_start_x - abs_x }
+            let dy = if abs_y >= s.drag_start_y { abs_y - s.drag_start_y } else { s.drag_start_y - abs_y }
+            if !s.drag_pane_active && (dx > 6.0 || dy > 6.0) {
+                s.drag_pane_active = true
+                s.overlay = .None
+                s.pane1_menu_open = false
+                s.pane2_menu_open = false
+            }
+            if s.drag_pane_active {
+                let bounds = tile_stage_bounds(vw, vh, s.zen_mode)
+                s.drag_preview = tile_hit_drop_zone(s.tiles, bounds, s.show_gutter_rail, pane_id, abs_x, abs_y)
+            }
+        },
+        .EndPaneDrag => {
+            if s.drag_pane_active && s.drag_pane_id != 0u32 {
+                if s.drag_preview is .Some(dp) {
+                    if tile_dock_pane(mut s.tiles, s.drag_pane_id, dp.target_pane, dp.zone) {
+                        s.active_workspace = "custom"
+                        sync_legacy_from_tiles(mut s)
+                        persist_workspace(mut s)
+                    }
+                }
+            }
+            s.drag_pane_id = 0u32
+            s.drag_pane_active = false
+            s.drag_preview = .None
+        },
+        .CancelPaneDrag => {
+            s.drag_pane_id = 0u32
+            s.drag_pane_active = false
+            s.drag_preview = .None
         },
         .OpenPrefs(tab) => {
             s.prefs_tab = tab
@@ -4049,10 +4465,16 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             s.toast = "Preferences reset to defaults"
             persist_workspace(mut s)
         },
-        .OpenContextMenu { verse_id, strongs, word_text, x, y } => {
+        .OpenContextMenu { pane_id, verse_id, strongs, word_text, x, y } => {
             s.pane1_menu_open = false
             s.pane2_menu_open = false
             s.hover_tip_text = ""
+            if tile_has_pane(s.tiles, pane_id) {
+                s.ctx_pane_id = pane_id
+                s.tiles.focused_pane = pane_id
+            } else {
+                s.ctx_pane_id = s.tiles.focused_pane
+            }
             let dec = graphe_core.decode_verse_id(verse_id)
             let changed = s.active_vid != verse_id
             s.book_id = dec.book_id
@@ -4147,7 +4569,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             refresh_anchored_study(mut s)
             s.note_body_focused = true
             persist_workspace(mut s)
-            cmds.focus(ui.key("root").child("stage").child("workspace").child("inspector_sheet").child("insp_inner").child("insp_scroll").child("insp_body").child("note_form").child("note_body_editor"))
+            cmds.focus(note_editor_focus_key(s))
         },
         .CtxToggleBookmark => {
             let vid = if s.ctx_verse_id > 0i64 { s.ctx_verse_id } else { gutter_target_id(s) }
@@ -4631,7 +5053,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                 refresh_anchored_study(mut s)
             }
             s.note_body_focused = true
-            cmds.focus(ui.key("root").child("stage").child("workspace").child("inspector_sheet").child("insp_inner").child("insp_scroll").child("insp_body").child("note_form").child("note_body_editor"))
+            cmds.focus(note_editor_focus_key(s))
         },
         .SelectStrongs(sid) => {
             s.word_occ_limit = 16i64
@@ -4719,7 +5141,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         .FocusNoteBody => {
             s.note_body_focused = true
             s.note_caret = s.note_body.len()
-            cmds.focus(ui.key("root").child("stage").child("workspace").child("inspector_sheet").child("insp_inner").child("insp_scroll").child("insp_body").child("note_form").child("note_body_editor"))
+            cmds.focus(note_editor_focus_key(s))
         },
         .NoteBodyFocusChanged(f) => s.note_body_focused = f,
         .NoteBodyInsertText(txt) => apply_note_insert(mut s, txt),
@@ -5082,7 +5504,12 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
         .Escape => {
             s.hover_tip_text = ""
             s.drag_divider = 0u8
-            if s.pane1_menu_open || s.pane2_menu_open {
+            s.drag_split_node = -1i32
+            if s.drag_pane_active || s.drag_pane_id != 0u32 {
+                s.drag_pane_id = 0u32
+                s.drag_pane_active = false
+                s.drag_preview = .None
+            } else if s.pane1_menu_open || s.pane2_menu_open {
                 s.pane1_menu_open = false
                 s.pane2_menu_open = false
             } else if !(s.overlay is .None) {
@@ -5095,18 +5522,20 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             } else if s.note_body_focused {
                 s.note_body_focused = false
                 cmds.focus(ui.Id.none())
+            } else if s.tiles.zoomed_pane != 0u32 {
+                s.tiles.zoomed_pane = 0u32
+                s.toast = "Split layout restored"
             } else if s.zen_mode {
                 s.zen_mode = false
                 persist_workspace(mut s)
-            } else if !(s.pane3_role is .None) {
-                s.pane3_role = .None
-                sync_layout_from_panes(mut s)
-                persist_workspace(mut s)
-            } else if !(s.pane2_role is .None) {
-                s.pane2_role = .None
-                s.active_workspace = "focus"
-                sync_layout_from_panes(mut s)
-                persist_workspace(mut s)
+            } else if tile_leaf_count(s.tiles) > 1u32 {
+                let leaves = tile_leaves(s.tiles)
+                let close_pid = if leaves.len() > 1u64 { leaves[leaves.len() - 1u64].0 } else { 0u32 }
+                if close_pid != 0u32 && tile_close_pane(mut s.tiles, close_pid) {
+                    sync_legacy_from_tiles(mut s)
+                    if tile_leaf_count(s.tiles) <= 1u32 { s.active_workspace = "focus" }
+                    persist_workspace(mut s)
+                }
             }
         },
         .Quit => cmds.quit(),
@@ -5267,6 +5696,10 @@ pub fn main() -> u8 {
         }
         let init_p2 = parse_pane_role(prefs.pane2_role)
         let init_p3 = parse_pane_role(prefs.pane3_role)
+        let init_tiles = match tile_parse(prefs.layout_tree) {
+            .Some(parsed) => move parsed,
+            .None => tile_from_legacy(init_p2, init_p3, prefs.split_2_pct, prefs.split_3_p1_pct, prefs.split_3_p2_pct),
+        }
         let init_layout: LayoutState = if init_p2 is .None {
             .Focus
         } else if init_p3 is .None {
@@ -5346,6 +5779,7 @@ pub fn main() -> u8 {
             split_3_p1_pct: prefs.split_3_p1_pct,
             split_3_p2_pct: prefs.split_3_p2_pct,
             drag_divider: 0u8,
+            tiles: move init_tiles,
             custom_workspaces: move saved_ws_list,
             ws_save_name: "",
             prefs_tab: .Capabilities,
@@ -5411,6 +5845,7 @@ pub fn main() -> u8 {
             hover_tip_x: 0.0,
             hover_tip_y: 0.0,
         }
+        sync_legacy_from_tiles(mut state)
         sync_pack_paths(mut state)
         ensure_enabled_inspector_tab(mut state)
         if state.startup_workspace != "last" {
@@ -5436,7 +5871,8 @@ pub fn main() -> u8 {
                 i = i + 2u64
             } else if args[i] == "--primary" && i + 1u64 < args.len() {
                 state.primary_pack_id = args[i + 1u64].clone()
-                sync_pack_paths(mut state)
+                sync_legacy_from_tiles(mut state)
+        sync_pack_paths(mut state)
                 i = i + 2u64
             } else if args[i] == "--theme" && i + 1u64 < args.len() {
                 let th = args[i + 1u64]
@@ -5486,6 +5922,7 @@ pub fn main() -> u8 {
                 state.overlay = .AaPopover
                 i = i + 1u64
             } else if args[i] == "--context-menu" {
+                state.ctx_pane_id = state.tiles.focused_pane
                 state.ctx_verse_id = graphe_core.encode_verse_id(state.book_id, state.chapter, state.active_verse ?? 1u32)
                 state.ctx_strongs = "G3056"
                 state.ctx_word_text = "Word"
@@ -5862,7 +6299,7 @@ test "audit UI regressions: modal click bubbling, slash in import, note editor k
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
         w.input_with(
             mut s,
-            ui.Input.Activate { id: ui.key("root").child("stage").child("workspace").child("gutter_rail").child("gutter_act_pill").child("act_note") },
+            ui.Input.Activate { id: ui.key("root").child("stage").child("workspace").child("ts_h_0").child("gutter_rail").child("gutter_act_pill").child("act_note") },
             test_draw,
             test_on,
         )
@@ -6193,17 +6630,19 @@ test "audit UI regressions: modal click bubbling, slash in import, note editor k
         on(mut s, Msg.Escape, mut c_ws)
         assert !s.zen_mode
 
-        // 18. Right-click context menu on Bible text (word + verse actions)
+        // 18. Right-click context menu on Bible text (word + verse + pane tiling actions)
         let ctx_vid = graphe_core.encode_verse_id(43u32, 1u32, 1u32)
-        on(mut s, Msg.OpenContextMenu { verse_id: ctx_vid, strongs: "G3056", word_text: "Word", x: 320.0, y: 220.0 }, mut c_ws)
+        let ctx_rdr_pid = tile_find_pane_by_role(s.tiles, .Reader)
+        on(mut s, Msg.OpenContextMenu { pane_id: ctx_rdr_pid, verse_id: ctx_vid, strongs: "G3056", word_text: "Word", x: 320.0, y: 220.0 }, mut c_ws)
         assert s.overlay is .ContextMenu
+        assert s.ctx_pane_id == ctx_rdr_pid
         assert s.ctx_verse_id == ctx_vid
         assert s.ctx_strongs == "G3056"
         let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
         on(mut s, Msg.CtxSetHighlight("sage"), mut c_ws)
         assert s.overlay is .None
         assert (s.highlights.lookup(ctx_vid) ?? "") == "sage"
-        on(mut s, Msg.OpenContextMenu { verse_id: ctx_vid, strongs: "G3056", word_text: "Word", x: 320.0, y: 220.0 }, mut c_ws)
+        on(mut s, Msg.OpenContextMenu { pane_id: ctx_rdr_pid, verse_id: ctx_vid, strongs: "G3056", word_text: "Word", x: 320.0, y: 220.0 }, mut c_ws)
         on(mut s, Msg.CtxOpenWordStudy, mut c_ws)
         assert s.overlay is .None
         assert s.active_strongs == "G3056"
@@ -6234,5 +6673,108 @@ test "audit UI regressions: modal click bubbling, slash in import, note editor k
         assert s.theme is .Blood
         on(mut s, Msg.ClickInlineWord { verse_id: eph_vid, strongs: "G129", word_text: "blood," }, mut c_ws)
         assert s.theme is .Linen
+
+        // 21. Phase 1 2D tiling split tree: split right/down, serialize/parse, resize, zoom, pane menu, drag-to-dock, & SQLite persistence
+        let t = tile_single_reader()
+        assert tile_leaf_count(t) == 1u32
+        assert !tile_close_pane(mut t, 1u32) // cannot close last pane
+        let p_insp = tile_split_pane(mut t, 1u32, .Horizontal, .Inspector, false)
+        assert p_insp == 2u32 && tile_leaf_count(t) == 2u32
+        let p_comm = tile_split_pane(mut t, p_insp, .Vertical, .Commentary, false)
+        assert p_comm == 3u32 && tile_leaf_count(t) == 3u32
+        let ser = tile_serialize(t)
+        assert ser == "H:50(L:1:reader,V:50(L:2:inspector,L:3:commentary))"
+        match tile_parse(ser) {
+            .Some(rt) => {
+                assert tile_leaf_count(rt) == 3u32
+                assert tile_serialize(rt) == ser
+            },
+            .None => assert false,
+        }
+        assert tile_parse("bad-tree") is .None
+        // Resize clamping + drag-to-dock across edges and center swap
+        tile_resize_split(mut t, t.root, 0.95)
+        assert t.nodes[t.root.to_u64()].ratio <= 0.821
+        assert tile_dock_pane(mut t, p_comm, 1u32, .Top)
+        assert tile_leaf_count(t) == 3u32
+        assert tile_dock_pane(mut t, p_comm, p_insp, .Center)
+        assert tile_pane_role(t, p_insp) is .Commentary
+        assert tile_pane_role(t, p_comm) is .Inspector
+        assert tile_close_pane(mut t, p_comm)
+        assert tile_leaf_count(t) == 2u32
+
+        // Live GUI 2D tiling flow: Study Grid preset, split down, zoom/Esc restore, pane menu, drag-to-dock, & custom workspace roundtrip
+        on(mut s, Msg.ApplyWorkspace("study-grid"), mut c_ws)
+        assert tile_leaf_count(s.tiles) == 3u32
+        assert tile_has_role(s.tiles, .Commentary) && tile_has_role(s.tiles, .Greek)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+
+        // Split Commentary pane down -> 4 panes, render cleanly
+        let comm_pid = tile_find_pane_by_role(s.tiles, .Commentary)
+        let greek_pid = tile_find_pane_by_role(s.tiles, .Greek)
+        on(mut s, Msg.SplitPane { pane_id: comm_pid, axis: .Vertical }, mut c_ws)
+        assert tile_leaf_count(s.tiles) == 4u32
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+
+        // Zoom Greek pane -> Escape restores full 4-pane split layout
+        on(mut s, Msg.ToggleZoomPane(greek_pid), mut c_ws)
+        assert s.tiles.zoomed_pane == greek_pid
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        on(mut s, Msg.Escape, mut c_ws)
+        assert s.tiles.zoomed_pane == 0u32
+        assert tile_leaf_count(s.tiles) == 4u32
+
+        // Pane menu popover & role switch (including right-click context -> pane menu handoff & Focus mode pane menu)
+        on(mut s, Msg.OpenPaneMenu { pane_id: greek_pid, x: 900.0, y: 420.0 }, mut c_ws)
+        assert s.overlay is .PaneMenu
+        assert s.tiles.focused_pane == greek_pid
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        on(mut s, Msg.SetTilePaneRole { pane_id: greek_pid, role: .Notes }, mut c_ws)
+        assert s.overlay is .None
+        assert tile_pane_role(s.tiles, greek_pid) is .Notes
+
+        // Right-clicking Bible text in Reader focuses Reader and transitions cleanly to PaneMenu -> Split right
+        let rdr_ctx_pid = tile_find_pane_by_role(s.tiles, .Reader)
+        on(mut s, Msg.OpenContextMenu { pane_id: rdr_ctx_pid, verse_id: ctx_vid, strongs: "", word_text: "", x: 260.0, y: 180.0 }, mut c_ws)
+        assert s.overlay is .ContextMenu
+        assert s.ctx_pane_id == rdr_ctx_pid
+        assert s.tiles.focused_pane == rdr_ctx_pid
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        on(mut s, Msg.OpenPaneMenu { pane_id: rdr_ctx_pid, x: 260.0, y: 180.0 }, mut c_ws)
+        assert s.overlay is .PaneMenu
+        assert s.pane_menu_id == rdr_ctx_pid
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        on(mut s, Msg.CloseOverlay, mut c_ws)
+        assert s.overlay is .None
+
+        // Drag-to-dock live gesture: drag Notes pane onto top edge of Reader pane
+        let bounds = tile_stage_bounds(1240.0, 800.0, false)
+        let rdr_pid = tile_find_pane_by_role(s.tiles, .Reader)
+        let rdr_x: f32 = 240.0
+        let rdr_y: f32 = 80.0
+        for lr in tile_compute_leaf_rects(s.tiles, bounds, s.show_gutter_rail) {
+            if lr.pane_id == rdr_pid {
+                rdr_x = lr.rect.x + lr.rect.w * 0.5
+                rdr_y = lr.rect.y + lr.rect.h * 0.12
+            }
+        }
+        on(mut s, Msg.StartPaneDrag { pane_id: greek_pid, start_x: 900.0, start_y: 500.0 }, mut c_ws)
+        on(mut s, Msg.MovePaneDrag { pane_id: greek_pid, abs_x: rdr_x, abs_y: rdr_y, vw: 1240.0, vh: 800.0 }, mut c_ws)
+        assert s.drag_pane_active
+        assert s.drag_preview is .Some(_)
+        let _ = w.step_with(s, mut sh, ui.OutlineText {}, test_draw)
+        on(mut s, Msg.EndPaneDrag, mut c_ws)
+        assert !s.drag_pane_active
+        assert tile_leaf_count(s.tiles) == 4u32
+
+        // Save custom 2D tiled workspace -> reload via ApplyWorkspace preserves exact 2D tree
+        let saved_tree = tile_serialize(s.tiles)
+        on(mut s, Msg.WsSaveNameInput("Exegesis Grid"), mut c_ws)
+        on(mut s, Msg.SaveCustomWorkspace, mut c_ws)
+        on(mut s, Msg.ApplyWorkspace("focus"), mut c_ws)
+        assert tile_leaf_count(s.tiles) == 1u32
+        on(mut s, Msg.ApplyWorkspace("custom-exegesis-grid"), mut c_ws)
+        assert tile_serialize(s.tiles) == saved_tree
+        on(mut s, Msg.DeleteCustomWorkspace("custom-exegesis-grid"), mut c_ws)
     }
 }

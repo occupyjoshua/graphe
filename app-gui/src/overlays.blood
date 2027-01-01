@@ -13,6 +13,10 @@ pub enum PaletteAction {
     OpenPrefs
     ToggleZen
     ResetWidths
+    SplitRight
+    SplitDown
+    ZoomPane
+    CloseFocusedPane
     OpenPicker
     OpenLibrary
     OpenSavedHub
@@ -118,12 +122,17 @@ pub fn build_palette_rows(s: AppState) -> Vec<PaletteRow> {
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "sermon prep notes commentary workspace", title: "Workspace: Sermon Prep", badge: "Workspace" }, .ApplyWorkspace("sermon-prep"))
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "devotional quiet reading workspace", title: "Workspace: Devotional", badge: "Workspace" }, .ApplyWorkspace("devotional"))
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "original greek hebrew wlc gnt parallel workspace", title: "Workspace: Original (Greek / Hebrew)", badge: "Workspace" }, .ApplyWorkspace("original"))
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "study grid split vertical stacked commentary greek workspace", title: "Workspace: Study Grid (2D)", badge: "Workspace" }, .ApplyWorkspace("study-grid"))
     for cw in s.custom_workspaces {
         maybe_add_cmd(mut rows, q, CmdSpec { keywords: "workspace custom ${cw.name}", title: "Workspace: ${cw.name}", badge: "Saved" }, .ApplyWorkspace(cw.id.clone()))
     }
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "split right horizontal tile pane window", title: "Split pane right", badge: "Ctrl+D" }, .SplitRight)
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "split down vertical stack tile pane window", title: "Split pane down", badge: "Ctrl+Shift+D" }, .SplitDown)
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "zoom maximize fullscreen restore pane tile", title: "Zoom / restore pane", badge: "Ctrl+Shift+Z" }, .ZoomPane)
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "close pane tile window", title: "Close focused pane", badge: "Ctrl+W" }, .CloseFocusedPane)
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "preferences settings customize options capabilities", title: "Preferences", badge: "Ctrl+," }, .OpenPrefs)
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "zen distraction free full reading", title: "Toggle Zen reading mode", badge: "Ctrl+Shift+F" }, .ToggleZen)
-    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "reset pane column widths split", title: "Reset pane widths", badge: "Layout" }, .ResetWidths)
+    maybe_add_cmd(mut rows, q, CmdSpec { keywords: "reset pane column widths split sizes", title: "Reset split sizes", badge: "Layout" }, .ResetWidths)
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "library packs resources import", title: "Pack library", badge: "Ctrl+L" }, .OpenLibrary)
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "picker books chapters goto", title: "Book picker", badge: "Ctrl+G" }, .OpenPicker)
     maybe_add_cmd(mut rows, q, CmdSpec { keywords: "bookmarks highlights saved", title: "Bookmarks and highlights", badge: "Saved" }, .OpenSavedHub)

@@ -45,6 +45,7 @@ pub struct SavedWorkspace {
     pub line_spacing: u32
     pub measure_mode: u32
     pub verse_layout: u32
+    pub layout_tree: str = ""
 }
 
 @derive(Eq, Show)
@@ -55,6 +56,7 @@ pub struct WorkspacePrefs {
     pub theme: str
     pub layout: str
     pub active_workspace: str = "focus"
+    pub layout_tree: str = ""
     pub pane2_role: str = "none"
     pub pane3_role: str = "none"
     pub split_2_pct: u32 = 56u32
@@ -104,6 +106,7 @@ pub fn default_workspace_prefs() -> WorkspacePrefs {
         theme: "obsidian",
         layout: "focus",
         active_workspace: "focus",
+        layout_tree: "",
         pane2_role: "none",
         pane3_role: "none",
         split_2_pct: 56u32,
@@ -295,6 +298,28 @@ pub fn builtin_workspaces() -> Vec<SavedWorkspace> {
             measure_mode: 1u32,
             verse_layout: 0u32,
         },
+        SavedWorkspace {
+            id: "study-grid",
+            name: "Study Grid",
+            builtin: true,
+            pane2_role: "commentary",
+            pane3_role: "greek",
+            split_2_pct: 48u32,
+            split_3_p1_pct: 48u32,
+            split_3_p2_pct: 26u32,
+            primary_pack: "",
+            secondary_pack: "",
+            inspector_tab: "greek",
+            link_pane2: true,
+            link_inspector: true,
+            link_inspector_scroll: true,
+            show_vnums: true,
+            show_headings: true,
+            line_spacing: 1u32,
+            measure_mode: 1u32,
+            verse_layout: 0u32,
+            layout_tree: "H:48(L:1:reader,V:50(L:2:commentary,L:3:greek))",
+        },
     ]
 }
 
@@ -407,6 +432,7 @@ pub fn load_workspace_prefs(db_path: str) -> WorkspacePrefs needs { std.sys.Fs }
                 "theme" => prefs.theme = v,
                 "layout" => prefs.layout = v,
                 "active_workspace" => if !v.is_empty() { prefs.active_workspace = v },
+                "layout_tree" => prefs.layout_tree = v,
                 "pane2_role" => {
                     prefs.pane2_role = v
                     has_pane_roles = true
@@ -532,6 +558,7 @@ pub fn save_workspace_prefs(db_path: str, prefs: WorkspacePrefs) needs { std.sys
     put_ws_kv(mut db, "theme", prefs.theme)?
     put_ws_kv(mut db, "layout", prefs.layout)?
     put_ws_kv(mut db, "active_workspace", prefs.active_workspace)?
+    put_ws_kv(mut db, "layout_tree", prefs.layout_tree)?
     put_ws_kv(mut db, "pane2_role", prefs.pane2_role)?
     put_ws_kv(mut db, "pane3_role", prefs.pane3_role)?
     put_ws_kv(mut db, "split_2_pct", "${prefs.split_2_pct}")?
@@ -588,14 +615,28 @@ pub fn list_saved_workspaces(db_path: str) -> Vec<SavedWorkspace> needs { std.sy
         .Err(_) => return out,
     }
     defer db.close()
+    let tree_map = Map.new<str, str>()
+    let tqres = try db.query("SELECT key, value FROM workspace_state WHERE key LIKE 'ws_tree:%'")
+    if tqres is .Ok(trs) {
+        for trow in trs.rows {
+            if trow.vals.len() < 2u64 { continue }
+            let tk = uval_str(trow.vals[0u64])
+            let tv = uval_str(trow.vals[1u64])
+            if tk.starts_with("ws_tree:") && tk.len() > 8u64 {
+                tree_map.insert(tk[8u64..tk.len()].clone(), move tv)
+            }
+        }
+    }
     let qres = try db.query(
         "SELECT id, name, pane2_role, pane3_role, split_2_pct, split_3_p1_pct, split_3_p2_pct, primary_pack, secondary_pack, inspector_tab, link_pane2, link_inspector, link_inspector_scroll, show_vnums, show_headings, line_spacing, measure_mode, verse_layout FROM saved_workspaces ORDER BY name ASC",
     )
     if qres is .Ok(rs) {
         for row in rs.rows {
             if row.vals.len() < 18u64 { continue }
+            let wid = uval_str(row.vals[0u64])
+            let ltree = tree_map.lookup(wid) ?? ""
             out.push(SavedWorkspace {
-                id: uval_str(row.vals[0u64]),
+                id: wid,
                 name: uval_str(row.vals[1u64]),
                 builtin: false,
                 pane2_role: uval_str(row.vals[2u64]),
@@ -614,6 +655,7 @@ pub fn list_saved_workspaces(db_path: str) -> Vec<SavedWorkspace> needs { std.sy
                 line_spacing: std.num.clamp(uval_i64(row.vals[15u64]), 0i64, 2i64).to_u32(),
                 measure_mode: std.num.clamp(uval_i64(row.vals[16u64]), 0i64, 2i64).to_u32(),
                 verse_layout: std.num.clamp(uval_i64(row.vals[17u64]), 0i64, 1i64).to_u32(),
+                layout_tree: move ltree,
             })
         }
     }
@@ -651,6 +693,7 @@ pub fn save_custom_workspace(db_path: str, ws: SavedWorkspace) needs { std.sys.F
             ],
         )?
     } catch { e => fail .Sql(e) }
+    put_ws_kv(mut db, "ws_tree:${wid}", ws.layout_tree)?
 }
 
 pub fn delete_custom_workspace(db_path: str, id: str) needs { std.sys.Fs } fails { PackError } {
@@ -659,6 +702,9 @@ pub fn delete_custom_workspace(db_path: str, id: str) needs { std.sys.Fs } fails
     defer db.close()
     let _ = try {
         db.exec_params("DELETE FROM saved_workspaces WHERE id = ?", [bsqlite.OwnedVal.Text(std.bytes.of_str(id))])?
+    } catch { e => fail .Sql(e) }
+    let _ = try {
+        db.exec_params("DELETE FROM workspace_state WHERE key = ?", [bsqlite.OwnedVal.Text(std.bytes.of_str("ws_tree:${id}"))])?
     } catch { e => fail .Sql(e) }
 }
 
