@@ -335,6 +335,13 @@ priv fn uval_str(v: bsqlite.OwnedVal) -> str {
 }
 
 priv fn ensure_user_schema(mut db: bsqlite.Database) needs { std.sys.Fs } fails { PackError } {
+    // Fast-path: skip DDL when current schema tables already exist
+    let check = try db.query("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'saved_workspaces' LIMIT 1")
+    if check is .Ok(rs) {
+        if !rs.rows.is_empty() {
+            return
+        }
+    }
     let stmts: Vec<str> = [
         "CREATE TABLE IF NOT EXISTS user_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
         "CREATE TABLE IF NOT EXISTS workspace_state (key TEXT PRIMARY KEY, value TEXT NOT NULL)",
@@ -511,6 +518,8 @@ priv fn put_ws_kv(mut db: bsqlite.Database, k: str, v: str) needs { std.sys.Fs }
 pub fn save_workspace_prefs(db_path: str, prefs: WorkspacePrefs) needs { std.sys.Fs } fails { PackError } {
     let db = open_user_db(db_path)?
     defer db.close()
+    let _ = try { db.exec("BEGIN TRANSACTION")? } catch { e => fail .Sql(e) }
+    errdefer { let _ = try db.exec("ROLLBACK") }
     put_ws_kv(mut db, "book_id", "${prefs.book_id}")?
     put_ws_kv(mut db, "chapter", "${prefs.chapter}")?
     put_ws_kv(mut db, "active_verse", "${prefs.active_verse}")?
@@ -556,6 +565,7 @@ pub fn save_workspace_prefs(db_path: str, prefs: WorkspacePrefs) needs { std.sys
     put_ws_kv(mut db, "primary_pack", prefs.primary_pack)?
     put_ws_kv(mut db, "secondary_pack", prefs.secondary_pack)?
     put_ws_kv(mut db, "unmounted_packs", prefs.unmounted_packs)?
+    let _ = try { db.exec("COMMIT")? } catch { e => fail .Sql(e) }
 }
 
 // ============================================================================

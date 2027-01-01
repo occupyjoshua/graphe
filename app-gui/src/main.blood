@@ -321,6 +321,13 @@ pub struct AppState {
     ctx_word_text: str = ""
     ctx_x: f32 = 0.0
     ctx_y: f32 = 0.0
+    // Per-capability lazy study cache (eliminates redundant SQLite I/O on layout/tab switches)
+    loaded_greek_vid: i64 = 0i64
+    loaded_xrefs_vid: i64 = 0i64
+    loaded_par_vid: i64 = 0i64
+    loaded_comm_vid: i64 = 0i64
+    loaded_notes_vid: i64 = 0i64
+    loaded_secondary_pack: str = ""
 }
 
 pub fn parse_pane_role(raw: str) -> PaneRole {
@@ -605,7 +612,7 @@ priv fn apply_workspace_spec(mut s: AppState, ws: graphe_core.SavedWorkspace) ne
         s.active_vid = tv
         s.range_end_vid = tv
     }
-    if has_parallel_pane(s) {
+    if has_parallel_pane(s) && (s.loaded_secondary_pack != s.secondary_pack_id || s.secondary_verses.is_empty()) {
         reload_secondary_stream(mut s)
     }
     refresh_anchored_study(mut s)
@@ -886,75 +893,113 @@ priv fn refresh_word_study(mut s: AppState, strongs: str, gloss_filter: str, boo
     }) ?? .None
 }
 
+priv fn invalidate_study_cache(mut s: AppState) {
+    s.loaded_greek_vid = 0i64
+    s.loaded_xrefs_vid = 0i64
+    s.loaded_par_vid = 0i64
+    s.loaded_comm_vid = 0i64
+    s.loaded_notes_vid = 0i64
+}
+
+priv fn pane_needs_role(s: AppState, role: PaneRole) -> bool {
+    !s.zen_mode && (s.pane2_role == role || s.pane3_role == role)
+}
+
+priv fn inspector_is_visible(s: AppState) -> bool {
+    !s.zen_mode && ((s.pane2_role is .Inspector) || (s.pane3_role is .Inspector))
+}
+
 priv fn refresh_anchored_study(mut s: AppState) needs { std.sys.Fs } {
     let vid = active_verse_id(s)
     s.inspector_verse_id = vid
     let cur_v = s.active_verse ?? 1u32
+    let insp_vis = inspector_is_visible(s)
 
-    // 1. Notes & Saved Hub
-    let loaded = graphe_core.load_verse_note(s.user_db_path, vid) ?? .None
-    match loaded {
-        .Some(n) => {
-            s.note_title = n.title
-            s.note_body = n.body
-            s.note_caret = s.note_body.len()
-            let dec_end = graphe_core.decode_verse_id(n.end_verse_id)
-            s.note_end_verse = if dec_end.book_id == s.book_id && dec_end.chapter == s.chapter && dec_end.verse >= cur_v {
-                dec_end.verse
-            } else {
-                cur_v
-            }
-        },
-        .None => {
-            s.note_title = ""
-            s.note_body = ""
-            s.note_caret = 0u64
-            s.note_end_verse = cur_v
-        },
-    }
-    s.recent_notes = graphe_core.list_recent_notes(s.user_db_path, 15i64) ?? []
-    refresh_saved_hub(mut s)
+    let need_notes = pane_needs_role(s, .Notes) || (insp_vis && (s.inspector_tab is .Notes))
+    let need_greek = pane_needs_role(s, .Greek) || (insp_vis && (s.inspector_tab is .Greek))
+    let need_xrefs = pane_needs_role(s, .CrossRefs) || (insp_vis && (s.inspector_tab is .CrossRefs))
+    let need_par = insp_vis && (s.inspector_tab is .Parallel)
+    let need_comm = pane_needs_role(s, .Commentary) || (insp_vis && (s.inspector_tab is .Commentary))
 
-    // 2. Interlinear + default word study
-    s.word_occ_limit = 16i64
-    if pack_is_mounted(s, "berean-interlinear") {
-        s.interlinear = graphe_core.load_verse_interlinear(s.int_db_path, vid) ?? []
-        let pick = ""
-        for w in s.interlinear {
-            if !w.strongs.is_empty() && !w.morph.starts_with("Art") && !w.morph.starts_with("Prep") && !w.morph.starts_with("Conj") {
-                pick = w.strongs.clone()
-                break
-            }
+    // 1. Notes & Saved Hub (lazy-loaded only when Notes pane/tab is visible)
+    if need_notes && s.loaded_notes_vid != vid {
+        let loaded = graphe_core.load_verse_note(s.user_db_path, vid) ?? .None
+        match loaded {
+            .Some(n) => {
+                s.note_title = n.title
+                s.note_body = n.body
+                s.note_caret = s.note_body.len()
+                let dec_end = graphe_core.decode_verse_id(n.end_verse_id)
+                s.note_end_verse = if dec_end.book_id == s.book_id && dec_end.chapter == s.chapter && dec_end.verse >= cur_v {
+                    dec_end.verse
+                } else {
+                    cur_v
+                }
+            },
+            .None => {
+                s.note_title = ""
+                s.note_body = ""
+                s.note_caret = 0u64
+                s.note_end_verse = cur_v
+            },
         }
-        if pick.is_empty() {
+        s.recent_notes = graphe_core.list_recent_notes(s.user_db_path, 15i64) ?? []
+        refresh_saved_hub(mut s)
+        s.loaded_notes_vid = vid
+    }
+
+    // 2. Interlinear + default word study (lazy-loaded)
+    if need_greek && s.loaded_greek_vid != vid {
+        s.word_occ_limit = 16i64
+        if pack_is_mounted(s, "berean-interlinear") {
+            s.interlinear = graphe_core.load_verse_interlinear(s.int_db_path, vid) ?? []
+            let pick = ""
             for w in s.interlinear {
-                if !w.strongs.is_empty() {
+                if !w.strongs.is_empty() && !w.morph.starts_with("Art") && !w.morph.starts_with("Prep") && !w.morph.starts_with("Conj") {
                     pick = w.strongs.clone()
                     break
                 }
             }
+            if pick.is_empty() {
+                for w in s.interlinear {
+                    if !w.strongs.is_empty() {
+                        pick = w.strongs.clone()
+                        break
+                    }
+                }
+            }
+            s.word_study_usage_mode = false
+            refresh_word_study(mut s, pick, "", 0u32)
+        } else {
+            s.interlinear = []
+            s.word_study = .None
         }
-        s.word_study_usage_mode = false
-        refresh_word_study(mut s, pick, "", 0u32)
-    } else {
-        s.interlinear = []
-        s.word_study = .None
+        s.loaded_greek_vid = vid
     }
 
-    // 3. TSK Cross-References
-    if pack_is_mounted(s, "tsk") {
-        s.xrefs = graphe_core.load_verse_xrefs(s.tsk_db_path, s.db_path, vid, 12i64) ?? []
-    } else {
-        s.xrefs = []
+    // 3. TSK Cross-References (lazy-loaded)
+    if need_xrefs && s.loaded_xrefs_vid != vid {
+        if pack_is_mounted(s, "tsk") {
+            s.xrefs = graphe_core.load_verse_xrefs(s.tsk_db_path, s.db_path, vid, 12i64) ?? []
+        } else {
+            s.xrefs = []
+        }
+        s.loaded_xrefs_vid = vid
     }
 
-    // 4. Stacked Parallel Comparison
-    let int_p = if pack_is_mounted(s, "berean-interlinear") { s.int_db_path.clone() } else { "" }
-    s.parallel_rows = graphe_core.load_parallel_verses(s.packs, int_p, vid)
+    // 4. Stacked Parallel Comparison (lazy-loaded)
+    if need_par && s.loaded_par_vid != vid {
+        let int_p = if pack_is_mounted(s, "berean-interlinear") { s.int_db_path.clone() } else { "" }
+        s.parallel_rows = graphe_core.load_parallel_verses(s.packs, int_p, vid)
+        s.loaded_par_vid = vid
+    }
 
-    // 5. All Mounted Commentaries
-    s.commentaries = graphe_core.load_all_commentaries(s.packs, vid)
-    s.expanded_comm_keys = Map.new<str, bool>()
+    // 5. All Mounted Commentaries (lazy-loaded)
+    if need_comm && s.loaded_comm_vid != vid {
+        s.commentaries = graphe_core.load_all_commentaries(s.packs, vid)
+        s.expanded_comm_keys = Map.new<str, bool>()
+        s.loaded_comm_vid = vid
+    }
 }
 
 priv fn next_chapter_pos(book_id: u32, chapter: u32) -> Option<(u32, u32)> {
@@ -1015,7 +1060,7 @@ priv fn append_chapter_to_stream(mut s: AppState, book_id: u32, chapter: u32) ne
     for v in vs {
         s.verses.push(v.clone())
     }
-    if !s.secondary_db_path.is_empty() {
+    if has_parallel_pane(s) && !s.secondary_db_path.is_empty() {
         let svs = graphe_core.load_chapter(s.secondary_db_path, book_id, chapter) ?? []
         let int_p = if pack_is_mounted(s, "berean-interlinear") { s.int_db_path.clone() } else { "" }
         if !int_p.is_empty() && !svs.is_empty() {
@@ -1047,7 +1092,7 @@ priv fn prepend_chapter_to_stream(mut s: AppState, book_id: u32, chapter: u32) n
     // Shift anchor by prepended rows so v.list keeps every visible pixel rock-steady (zero jump!)
     s.scroll_anchor_row = s.scroll_anchor_row + added_p1
 
-    if !s.secondary_db_path.is_empty() {
+    if has_parallel_pane(s) && !s.secondary_db_path.is_empty() {
         let svs = graphe_core.load_chapter(s.secondary_db_path, book_id, chapter) ?? []
         let added_p2 = svs.len()
         let int_p = if pack_is_mounted(s, "berean-interlinear") { s.int_db_path.clone() } else { "" }
@@ -1073,6 +1118,7 @@ priv fn prepend_chapter_to_stream(mut s: AppState, book_id: u32, chapter: u32) n
 priv fn reload_secondary_stream(mut s: AppState) needs { std.sys.Fs } {
     s.secondary_verses = []
     s.secondary_tokens = Map.new<i64, Vec<graphe_core.InlineToken>>()
+    s.loaded_secondary_pack = ""
     if s.secondary_db_path.is_empty() || s.loaded_chapters == 0u32 { return }
     let int_p = if pack_is_mounted(s, "berean-interlinear") { s.int_db_path.clone() } else { "" }
     let cur_b = s.loaded_start_book
@@ -1096,6 +1142,7 @@ priv fn reload_secondary_stream(mut s: AppState) needs { std.sys.Fs } {
         }
         steps = steps + 1u32
     }
+    s.loaded_secondary_pack = s.secondary_pack_id.clone()
 }
 
 priv fn refresh_inspector_on_scroll(mut s: AppState) needs { std.sys.Fs } {
@@ -1205,12 +1252,14 @@ priv fn load_chapter_into(
 
         let int_p = if pack_is_mounted(s, "berean-interlinear") { s.int_db_path.clone() } else { "" }
         s.chapter_tokens = graphe_core.load_chapter_tokens(int_p, s.verses)
-        if !s.secondary_db_path.is_empty() {
+        if has_parallel_pane(s) && !s.secondary_db_path.is_empty() {
             s.secondary_verses = graphe_core.load_chapter(s.secondary_db_path, book_id, chapter) ?? []
             s.secondary_tokens = graphe_core.load_chapter_tokens(int_p, s.secondary_verses)
+            s.loaded_secondary_pack = s.secondary_pack_id.clone()
         } else {
             s.secondary_verses = []
             s.secondary_tokens = Map.new<i64, Vec<graphe_core.InlineToken>>()
+            s.loaded_secondary_pack = ""
         }
         s.highlights = graphe_core.load_chapter_highlights(s.user_db_path, s.pack_id, book_id, chapter) ?? Map.new<i64, str>()
         s.chapter_bookmarks = graphe_core.load_chapter_bookmarks(s.user_db_path, book_id, chapter)
@@ -1410,8 +1459,8 @@ priv fn run_palette_action(mut s: AppState, move act: PaletteAction, mut cmds: u
                 s.range_end_verse = .Some(dec.verse)
                 s.active_vid = tv
                 s.range_end_vid = tv
-                refresh_anchored_study(mut s)
             }
+            refresh_anchored_study(mut s)
             s.comm_pack_filter = move pack_id
             persist_workspace(mut s)
         },
@@ -3508,16 +3557,18 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             s.pane1_menu_open = false
             s.pane2_menu_open = false
             s.hover_tip_text = ""
-            if !(lay is .Focus) && s.active_verse is .None {
-                let tv = gutter_target_id(s)
-                let dec = graphe_core.decode_verse_id(tv)
-                s.active_verse = .Some(dec.verse)
-                s.range_end_verse = .Some(dec.verse)
-                s.active_vid = tv
-                s.range_end_vid = tv
+            if !(lay is .Focus) {
+                if s.active_verse is .None {
+                    let tv = gutter_target_id(s)
+                    let dec = graphe_core.decode_verse_id(tv)
+                    s.active_verse = .Some(dec.verse)
+                    s.range_end_verse = .Some(dec.verse)
+                    s.active_vid = tv
+                    s.range_end_vid = tv
+                }
                 refresh_anchored_study(mut s)
             }
-            if has_parallel_pane(s) && s.secondary_verses.is_empty() {
+            if has_parallel_pane(s) && (s.loaded_secondary_pack != s.secondary_pack_id || s.secondary_verses.is_empty()) {
                 reload_secondary_stream(mut s)
             }
             persist_workspace(mut s)
@@ -3536,8 +3587,8 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                     s.range_end_verse = .Some(dec.verse)
                     s.active_vid = tv
                     s.range_end_vid = tv
-                    refresh_anchored_study(mut s)
                 }
+                refresh_anchored_study(mut s)
             } else {
                 set_layout_preset(mut s, .Focus)
             }
@@ -3559,9 +3610,9 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                     s.range_end_verse = .Some(dec.verse)
                     s.active_vid = tv
                     s.range_end_vid = tv
-                    refresh_anchored_study(mut s)
                 }
-                if s.secondary_verses.is_empty() {
+                refresh_anchored_study(mut s)
+                if s.loaded_secondary_pack != s.secondary_pack_id || s.secondary_verses.is_empty() {
                     reload_secondary_stream(mut s)
                 }
             }
@@ -3607,7 +3658,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                 s.active_vid = tv
                 s.range_end_vid = tv
             }
-            if has_parallel_pane(s) && s.secondary_verses.is_empty() {
+            if has_parallel_pane(s) && (s.loaded_secondary_pack != s.secondary_pack_id || s.secondary_verses.is_empty()) {
                 reload_secondary_stream(mut s)
             }
             refresh_anchored_study(mut s)
@@ -3622,7 +3673,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             }
             s.active_workspace = "custom"
             sync_layout_from_panes(mut s)
-            if has_parallel_pane(s) && s.secondary_verses.is_empty() {
+            if has_parallel_pane(s) && (s.loaded_secondary_pack != s.secondary_pack_id || s.secondary_verses.is_empty()) {
                 reload_secondary_stream(mut s)
             }
             refresh_anchored_study(mut s)
@@ -3825,6 +3876,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                 s.comm_priority = move next_csv
             }
             sync_pack_paths(mut s)
+            invalidate_study_cache(mut s)
             refresh_anchored_study(mut s)
             persist_workspace(mut s)
         },
@@ -4755,6 +4807,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                 }
             }
             sync_pack_paths(mut s)
+            invalidate_study_cache(mut s)
             let av = s.active_verse
             let re = s.range_end_verse
             load_chapter_into(mut s, s.book_id, s.chapter, av, re)
@@ -4814,6 +4867,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             }
             s.packs = move fresh
             sync_pack_paths(mut s)
+            invalidate_study_cache(mut s)
             let av = s.active_verse
             let re = s.range_end_verse
             load_chapter_into(mut s, s.book_id, s.chapter, av, re)
@@ -4843,6 +4897,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                     }
                     s.packs = move fresh
                     sync_pack_paths(mut s)
+                    invalidate_study_cache(mut s)
                     refresh_anchored_study(mut s)
                     persist_workspace(mut s)
                     s.toast = "Imported ${folder}"
@@ -5309,6 +5364,7 @@ pub fn main() -> u8 {
             refresh_word_study(mut state, start_strongs, "", 0u32)
             ensure_study_pane_open(mut state, .Greek)
         }
+        refresh_saved_hub(mut state)
 
         let r = ui.app.Runner.open<ui.app.Main, Msg>()
         defer r.close()

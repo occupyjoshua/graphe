@@ -56,19 +56,25 @@ priv fn lexicon_excerpt(clean: str, target_bytes: u64) -> (str, bool) {
 
 priv fn draw_inspector_tab(mut v: ui.View<Msg>, key: str, label: str, tab: InspectorTab, current: InspectorTab, p: Palette) {
     let active = tab == current
+    let box_st = v.style(ui.Style {
+        bg: if active { .Some(p.rubric_soft) } else { .Some(p.elevated) },
+        hover_bg: if active { .Some(p.rubric_soft) } else { .Some(p.hover) },
+        pressed_bg: .Some(p.hover),
+        border: .Some(if active { p.rubric_border } else { p.hairline }),
+        hover_border: .Some(if active { p.rubric_border } else { p.border_strong }),
+        border_w: 1.0,
+        radius: 4.0,
+        pad: ui.Insets.xy(4.0, 0.0),
+    })
     let lbl_st = v.style(ui.Style {
-        color: .Some(if active { p.text } else { p.muted }),
-        hover_color: .Some(p.text),
-        font: ui_font(10.0, if active { ui.FACE_MEDIUM } else { ui.FACE_REGULAR }),
+        color: .Some(if active { p.rubric } else { p.secondary }),
+        hover_color: .Some(if active { p.rubric } else { p.text }),
+        inherit_hover: true,
+        font: ui_font(11.0, if active { ui.FACE_SEMIBOLD } else { ui.FACE_MEDIUM }),
     })
-    let bar_st = v.style(ui.Style {
-        bg: if active { .Some(p.rubric) } else { .None },
-    })
-    v.col(key, ui.Box { w: .Hug, h: .Fill, justify: .SpaceBetween, align: .Center }) { mut v =>
+    v.row(key, ui.Box { w: .Fill, h: .Fixed { pt: 26.0 }, align: .Center, justify: .Center, style: box_st }) { mut v =>
         v.on_click(Msg.SetInspectorTab(tab))
-        v.rect("${key}_sp", ui.Box { w: .Fixed { pt: 1.0 }, h: .Fixed { pt: 2.0 } })
         v.text("${key}_lbl", label, lbl_st)
-        v.rect("${key}_bar", ui.Box { w: .Fill, h: .Fixed { pt: 2.0 }, style: bar_st })
     }
 }
 
@@ -1096,6 +1102,7 @@ pub fn draw_tool_pane(s: AppState, p: Palette, role: PaneRole, pane_slot: u8, mu
 }
 
 pub fn draw_inspector_sheet(s: AppState, p: Palette, pane_slot: u8, mut v: ui.View<Msg>) {
+    v.reads_viewport = true
     let sheet_st = v.style(ui.Style {
         bg: .Some(p.surface),
         border: .None,
@@ -1103,45 +1110,87 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, pane_slot: u8, mut v: ui.Vi
         radius: 0.0,
         clip_children: true,
     })
-    let tab_bar_st = v.style(ui.Style {
-        pad: ui.Insets.xy(4.0, 0.0),
+    let hdr_bar_st = v.style(ui.Style {
+        pad: ui.Insets.xy(10.0, 0.0),
+    })
+    let title_st = v.style(ui.Style {
+        color: .Some(p.text),
+        font: ui_font(11.5, ui.FACE_SEMIBOLD),
+    })
+    let ref_st = v.style(ui.Style {
+        color: .Some(p.muted),
+        font: mono_font(10.5),
+    })
+    let tabs_wrap_st = v.style(ui.Style {
+        pad: ui.Insets { left: 10.0, top: 2.0, right: 10.0, bottom: 9.0 },
     })
 
-    let is_wb = s.layout is .Workbench
-    let lang_tab_lbl = if s.book_id <= 39u32 {
-        if is_wb { "Heb" } else { "Hebrew" }
+    // Estimate actual Inspector inner width so tab buttons never clip or wrap mid-word
+    let vw = if v.vw > 100.0 { v.vw } else { 1240.0 }
+    let insp_pct = if s.layout is .Workbench {
+        if pane_slot == 2u8 { s.split_3_p2_pct } else { 100u32 - s.split_3_p1_pct - s.split_3_p2_pct }
     } else {
-        if is_wb { "Grk" } else { "Greek" }
+        100u32 - s.split_2_pct
     }
-    let par_tab_lbl = if is_wb { "Par" } else { "Parallel" }
-    let srch_tab_lbl = if is_wb { "Find" } else { "Search" }
+    let est_insp_w = vw * (insp_pct.to_f32() / 100.0) - 68.0
+    let comm_lbl = if est_insp_w >= 340.0 && est_insp_w < 480.0 { "Commentary" } else { "Comm" }
+
+    let lang_tab_lbl = if s.book_id <= 39u32 { "Hebrew" } else { "Greek" }
+    let tabs: Vec<(str, str, InspectorTab)> = []
+    if graphe_core.csv_has_token(s.enabled_tabs, "greek") {
+        tabs.push(("tab_greek", lang_tab_lbl.clone(), .Greek))
+    }
+    if graphe_core.csv_has_token(s.enabled_tabs, "xrefs") {
+        tabs.push(("tab_xrefs", "Refs", .CrossRefs))
+    }
+    if graphe_core.csv_has_token(s.enabled_tabs, "parallel") {
+        tabs.push(("tab_parallel", "Parallel", .Parallel))
+    }
+    if graphe_core.csv_has_token(s.enabled_tabs, "comm") {
+        tabs.push(("tab_comm", comm_lbl, .Commentary))
+    }
+    if graphe_core.csv_has_token(s.enabled_tabs, "notes") {
+        tabs.push(("tab_notes", "Notes", .Notes))
+    }
+    if graphe_core.csv_has_token(s.enabled_tabs, "search") {
+        tabs.push(("tab_search", "Search", .Search))
+    }
+
+    let per_row: u64 = if tabs.len() <= 2u64 {
+        tabs.len()
+    } else if est_insp_w >= 460.0 {
+        tabs.len()
+    } else if est_insp_w >= 240.0 {
+        3u64
+    } else {
+        2u64
+    }
 
     v.stack("inspector_sheet", ui.Box { w: .Fill, h: .Fill, style: sheet_st }) { mut v =>
         draw_manuscript_border(mut v, "insp_frame", p, s.theme)
         v.col("insp_inner", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets.all(20.0) }) { mut v =>
-            // Single 40px hairline tab strip (only shows user-enabled capabilities)
-            v.row("insp_tabs", ui.Box { w: .Fill, h: .Fixed { pt: 40.0 }, justify: .SpaceBetween, align: .Center, style: tab_bar_st }) { mut v =>
-                v.row("tab_strip", ui.Box { w: .Hug, h: .Fill, gap: if is_wb { 4.0 } else { 6.0 }, align: .Center }) { mut v =>
-                    if graphe_core.csv_has_token(s.enabled_tabs, "greek") {
-                        draw_inspector_tab(mut v, "tab_greek", lang_tab_lbl, .Greek, s.inspector_tab, p)
-                    }
-                    if graphe_core.csv_has_token(s.enabled_tabs, "xrefs") {
-                        draw_inspector_tab(mut v, "tab_xrefs", "Refs", .CrossRefs, s.inspector_tab, p)
-                    }
-                    if graphe_core.csv_has_token(s.enabled_tabs, "parallel") {
-                        draw_inspector_tab(mut v, "tab_parallel", par_tab_lbl, .Parallel, s.inspector_tab, p)
-                    }
-                    if graphe_core.csv_has_token(s.enabled_tabs, "comm") {
-                        draw_inspector_tab(mut v, "tab_comm", "Comm", .Commentary, s.inspector_tab, p)
-                    }
-                    if graphe_core.csv_has_token(s.enabled_tabs, "notes") {
-                        draw_inspector_tab(mut v, "tab_notes", "Notes", .Notes, s.inspector_tab, p)
-                    }
-                    if graphe_core.csv_has_token(s.enabled_tabs, "search") {
-                        draw_inspector_tab(mut v, "tab_search", srch_tab_lbl, .Search, s.inspector_tab, p)
-                    }
+            // Quiet title row: Study · John 1:1 on left, Link & Close on right
+            v.row("insp_hdr", ui.Box { w: .Fill, h: .Fixed { pt: 34.0 }, justify: .SpaceBetween, align: .Center, style: hdr_bar_st }) { mut v =>
+                v.row("insp_hdr_l", ui.Box { w: .Hug, h: .Hug, gap: 8.0, align: .Center }) { mut v =>
+                    v.text("insp_ttl", "Study", title_st)
+                    v.text("insp_ref", inspector_verse_ref(s), ref_st)
                 }
                 draw_pane_link_and_close(s, p, pane_slot, "insp", mut v)
+            }
+
+            // Crisp button-styled tab selector (1 row when wide, clean 3-up grid when narrow)
+            v.col("insp_tabs", ui.Box { w: .Fill, h: .Hug, gap: 5.0, style: tabs_wrap_st }) { mut v =>
+                let ti: u64 = 0u64
+                while ti < tabs.len() {
+                    let row_end = std.num.min(ti + per_row, tabs.len())
+                    v.row("insp_tr_${ti}", ui.Box { w: .Fill, h: .Hug, gap: 5.0, align: .Center }) { mut v =>
+                        for idx in ti..row_end {
+                            let (tk, tlbl, tval) = tabs[idx]
+                            draw_inspector_tab(mut v, tk, tlbl, tval, s.inspector_tab, p)
+                        }
+                    }
+                    ti = row_end
+                }
             }
             hairline_h(mut v, "insp_rule", p.hairline)
 
@@ -1149,9 +1198,9 @@ pub fn draw_inspector_sheet(s: AppState, p: Palette, pane_slot: u8, mut v: ui.Vi
                 v.col("insp_body", ui.Box { w: .Fill, h: .Hug, gap: 12.0 }) { mut v =>
                     match s.inspector_tab {
                         .Greek => draw_greek_tab(s, p, mut v),
-                        .CrossRefs => draw_xrefs_tab(s, p, true, mut v),
+                        .CrossRefs => draw_xrefs_tab(s, p, false, mut v),
                         .Parallel => draw_parallel_tab(s, p, mut v),
-                        .Commentary => draw_comm_tab(s, p, true, mut v),
+                        .Commentary => draw_comm_tab(s, p, false, mut v),
                         .Notes => draw_notes_tab(s, p, mut v),
                         .Search => draw_search_tab(s, p, mut v),
                     }
