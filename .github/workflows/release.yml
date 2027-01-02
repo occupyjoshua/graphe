@@ -78,6 +78,8 @@ jobs:
     name: Windows x86-64
     needs: [build-packs]
     runs-on: windows-latest
+    env:
+      BLOOD_CPU: "generic"
     defaults:
       run:
         shell: pwsh
@@ -142,6 +144,7 @@ jobs:
           blood lint
           blood test
           blood build sofer_gui.main -o sofer.exe
+          python packaging/check_isa.py llvm-objdump sofer.exe
 
       - name: Package Windows zip and Inno Setup installer
         run: |
@@ -233,6 +236,8 @@ jobs:
     name: Linux x86-64
     needs: [build-packs]
     runs-on: ubuntu-latest
+    env:
+      BLOOD_CPU: "generic"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -288,6 +293,7 @@ jobs:
           blood lint
           blood test
           blood build sofer_gui.main -o sofer
+          python3 packaging/check_isa.py objdump ./sofer
 
       - name: Package all-inclusive Linux tarball
         run: |

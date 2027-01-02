@@ -31,4 +31,5 @@ python3 pack-builder/verify_pack.py --require-complete resources/kjv
 - **Strong's IDs:** Strip leading zeros (`G3056`, `H7225`).
 - **`pkg/ui`:** On Linux, physical `Ctrl` maps to `ui.Mods { cmd: true }`. `on_input_masked` attaches to `v.last_closed` (call it after closing the block, not inside it). Modal scrims need `v.on_input_masked(ui.InputMask.of(.Down), { move _ev => .Take })` after closing the inner modal card to stop click bubbling.
 - **Mixed-BiDi:** Leading RTL Hebrew glyphs inside an LTR English string reverse shaping; strip raw leading Hebrew letters from English verses.
+- **Portable x86-64 releases:** Blood defaults x86-64 builds to `-march=x86-64-v3` (AVX2/BMI2), which crashes with `0xC000001D` on older pre-Haswell / DDR3 / AMD FX CPUs. Always set `BLOOD_CPU=generic` for distributed Windows and Linux x86-64 builds.
 - **Living docs:** Check `docs/NOW.md` and `docs/BACKLOG.md` before starting work. Never mix user data into `resources/`.
