@@ -1,7 +1,7 @@
 # NOW — Sofer Status
 
 - **Target:** Offline Bible study desktop app.
-- **Milestone:** **v0.2.0 Public Launch Ready (Windows, macOS, Linux + Landing Site)**
+- **Milestone:** **v0.2.1 Portable x86-64 Release (Windows, macOS, Linux + Landing Site)**
 
 ## Current State (Verified)
 1. **Offline Resource Packs (`pack-builder/` -> `resources/*/pack.db`, 28 local packs):**
@@ -28,7 +28,7 @@
      - `resources/naves-topical/` (10.0 MB): 5,319 Nave's Topical Bible outlines, 68,595 verse links (Public Domain).
    - Python tests: `python3 -m unittest discover -s pack-builder/tests -v` (`12/12 OK`).
 2. **Core Engine (`core/src/{canon,pack,user_db,library,core_tests}.blood`):**
-   - `blood check` (`ok`), `blood lint` (`0 lint findings`), `blood test` (`15/15 passed`), `sofer_core.version() == "0.2.0"`, default first-launch theme `linen`.
+   - `blood check` (`ok`), `blood lint` (`0 lint findings`), `blood test` (`16/16 passed`), `sofer_core.version() == "0.2.1"`, default first-launch theme `linen`.
    - Study data export & backup: `export_study_markdown(StudyExportSpec)` (notes, bookmarks, highlights -> Markdown) and `backup_user_db(db_path, out_path)`.
    - Persists full `workspace_state` (book/chapter/verse, active workspace, 1–3 column pane roles & split percentages, link-set flags, typography/spacing/measure/verse-layout/visual-filter toggles, enabled Inspector tabs, startup workspace, Bible & commentary priority order, custom 5-color highlight labels, citation copy format, Zen mode, unmounted packs), custom `saved_workspaces`, multi-line verse-range notes + `notes_fts`, highlights (filterable by color), and bookmarks in `user/notes.db`.
    - Reports real pack file sizes (`MB`), paginated word-study occurrences (`has_more_occ`), per-book usage distribution (`book_bars`), inflected scriptural forms (`form_counts`), prioritized Bible/commentary ordering, citation formatting, and multi-pack commentary loading (`pack_id` / `pack_short` tagging).

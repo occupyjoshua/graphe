@@ -180,7 +180,7 @@ echo "Launcher added to $APP_DIR/sofer.desktop and $BIN_DIR/sofer"
 
 
 def macos_info_plist(version: str) -> str:
-    short_ver = version.lstrip("v") or "0.2.0"
+    short_ver = version.lstrip("v") or "0.2.1"
     return f"""\
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -482,7 +482,7 @@ def main() -> int:
         required=True,
         choices=["windows-x86_64", "macos-arm64", "linux-x86_64", "packs-cache"],
     )
-    ap.add_argument("--version", default="v0.2.0")
+    ap.add_argument("--version", default="v0.2.1")
     ap.add_argument("--binary", default="")
     ap.add_argument("--wgpu-lib", default="/usr/local/lib/libwgpu_native.so")
     ap.add_argument("--out-dir", default=str(ROOT / "dist"))

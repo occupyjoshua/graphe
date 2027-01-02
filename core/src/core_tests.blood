@@ -796,7 +796,7 @@ test "dictionary packs: discovery, headword + FTS5 search, verse links, and full
 
 test "v0.2 defaults, markdown study export, and user_db backup" {
     provide { std.sys.Host } {
-        assert version() == "0.2.0"
+        assert version() == "0.2.1"
         assert default_workspace_prefs().theme == "linen"
 
         let tmp = std.r#test.TempDir.with_prefix("sofer-export-")?

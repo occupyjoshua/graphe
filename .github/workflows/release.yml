@@ -151,7 +151,7 @@ jobs:
           $PSNativeCommandUseErrorActionPreference = $true
           $ver = if ($env:GITHUB_REF_TYPE -eq "tag") { $env:GITHUB_REF_NAME } else { "dev-$($env:GITHUB_SHA.Substring(0, 7))" }
           $numVer = $ver.TrimStart("v")
-          if ($numVer -notmatch '^\d+\.\d+\.\d+') { $numVer = "0.2.0" }
+          if ($numVer -notmatch '^\d+\.\d+\.\d+') { $numVer = "0.2.1" }
           python packaging/package_release.py --target windows-x86_64 --version $ver --binary sofer.exe --stage-dir dist/win-stage
 
           $isccCmd = Get-Command iscc.exe -ErrorAction SilentlyContinue
@@ -235,7 +235,7 @@ jobs:
   build-linux:
     name: Linux x86-64
     needs: [build-packs]
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     env:
       BLOOD_CPU: "generic"
     steps:

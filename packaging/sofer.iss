@@ -4,7 +4,7 @@
 ; and are preserved automatically across upgrades and uninstalls.
 
 #ifndef AppVersion
-  #define AppVersion "0.2.0"
+  #define AppVersion "0.2.1"
 #endif
 #ifndef StageDir
   #define StageDir "..\dist\win-stage"
@@ -13,7 +13,7 @@
   #define OutputDir "..\dist"
 #endif
 #ifndef OutputBase
-  #define OutputBase "sofer-v0.2.0-windows-x86_64-setup"
+  #define OutputBase "sofer-v0.2.1-windows-x86_64-setup"
 #endif
 
 [Setup]
