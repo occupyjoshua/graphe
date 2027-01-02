@@ -33,3 +33,4 @@
 - [x] Phase 3 floating/minimizable panes + Vim `j`/`k` verse stepping & next/previous word-occurrence navigation.
 - [x] Fix Link Set A parallel Greek/Hebrew ↔ English follow-along drift (visual character width + exact verse-anchored sync).
 - [x] v0.2 public launch: remove `sofer.portable` from default releases so upgrades preserve OS AppData `notes.db`, add Windows Inno Setup installer + `.exe` icon, add macOS Apple Silicon (`.app` / `.dmg`) CI build, default new installs to Archival Linen, bump `version()` to `0.2.0`, add in-app `?` Help / Shortcuts + mini keyboard-first tutorial, add Notes Markdown export & `notes.db` backup, update and deploy `site/` (with keyboard-first mini tutorial + direct downloads + SmartScreen/Gatekeeper notes), and unify README/docs.
+- [x] Recapture all screenshots (`assets/screenshots/*.png`, `site/assets/screenshots/*.png`) and `assets/social-preview.png` for Sofer (סוֹפֵר).
