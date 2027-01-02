@@ -21,6 +21,8 @@
 
 Sofer reads local Bible, interlinear, lexicon, cross-reference, commentary, and topical/dictionary SQLite packs from disk, and saves notes, highlights, bookmarks, and workspace layouts in a separate `notes.db` file. It runs without accounts or runtime network access.
 
+https://github.com/user-attachments/assets/5da2b086-7b72-4037-9d6f-3a1b47804325
+
 <table>
   <tr>
     <td width="50%">
