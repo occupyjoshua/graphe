@@ -326,7 +326,6 @@
   bloodReset?.addEventListener("click", () => setBloodMode(false));
 
   const RELEASE_TAG = "v0.2.0";
-  const RELEASE_BASE = `https://github.com/occupyjoshua/sofer/releases/download/${RELEASE_TAG}`;
   const IS_MAC = /Mac|iPhone|iPad|iPod/i.test(navigator.platform || navigator.userAgent || "");
   const IS_WIN = /Win/i.test(navigator.platform || navigator.userAgent || "");
   const IS_LIN = /Linux/i.test(navigator.platform || navigator.userAgent || "") && !/Android/i.test(navigator.userAgent || "");

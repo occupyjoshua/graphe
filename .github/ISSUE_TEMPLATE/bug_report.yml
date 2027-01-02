@@ -6,7 +6,7 @@ body:
     id: version
     attributes:
       label: Version or commit
-      placeholder: v0.1.0 or git commit hash
+      placeholder: v0.2.0 or git commit hash
     validations:
       required: true
 
@@ -16,6 +16,7 @@ body:
       label: Platform
       options:
         - Windows (x86-64)
+        - macOS (Apple Silicon)
         - Linux (Wayland)
         - Linux (X11 / XCB)
         - Built from source

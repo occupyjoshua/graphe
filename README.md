@@ -4,7 +4,7 @@
   <p lang="he" dir="rtl">סוֹפֵר</p>
   <p>Offline Bible study desktop application for Windows, macOS, and Linux, written in <a href="https://github.com/anomalyco/blood">Blood</a> (<code>v0.0.26</code>) with pure-Blood SQLite/FTS5 and GPU text rendering.</p>
   <p>
-    <a href="https://occupyjoshua.github.io/sofer/"><img src="https://img.shields.io/badge/website-sofer-9e2d29?style=flat-square&labelColor=201c18" alt="Website"></a>
+    <a href="https://soferbible.com/"><img src="https://img.shields.io/badge/website-soferbible.com-9e2d29?style=flat-square&labelColor=201c18" alt="Website"></a>
     <a href="https://github.com/occupyjoshua/sofer/releases"><img src="https://img.shields.io/github/v/release/occupyjoshua/sofer?display_name=tag&style=flat-square&color=c45147&labelColor=201c18" alt="Release"></a>
     <a href="https://github.com/occupyjoshua/sofer/actions/workflows/release.yml"><img src="https://img.shields.io/github/actions/workflow/status/occupyjoshua/sofer/release.yml?style=flat-square&label=build&labelColor=201c18" alt="Build"></a>
     <a href="LICENSE"><img src="https://img.shields.io/badge/license-MITNC--1.0-cfa96e?style=flat-square&labelColor=201c18" alt="License: MITNC-1.0"></a>
@@ -20,8 +20,6 @@
 </p>
 
 Sofer reads local Bible, interlinear, lexicon, cross-reference, commentary, and topical/dictionary SQLite packs from disk, and saves notes, highlights, bookmarks, and workspace layouts in a separate `notes.db` file. It runs without accounts or runtime network access.
-
-https://github.com/user-attachments/assets/32932a13-c67f-405f-a5d5-db2086bdfea4
 
 <table>
   <tr>
@@ -196,5 +194,5 @@ python3 packaging/package_release.py --target macos-arm64 --version v0.2.0
 ## Licensing
 
 - **Source code (`core/`, `app-gui/`, `pack-builder/`):** Licensed under **MITNC-1.0** ([LICENSE](LICENSE)), a source-available license (MIT with an exclusion for Anthropic / Claude). It is not an OSI-approved open-source license.
-- **Resource packs (`resources/`):** Each drop-in pack preserves its upstream open license in `manifest.toml` (Public Domain / CC0 and CC BY 4.0).
+- **Resource packs (`resources/`):** Each drop-in pack preserves its upstream open license in `manifest.toml` (Public Domain / CC0, CC BY 4.0, and CC BY-SA 4.0).
 - **Bundled fonts (`resources/fonts/`):** SIL Open Font License 1.1 (Literata, EB Garamond, Noto Serif Hebrew, Inter, JetBrains Mono).

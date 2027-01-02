@@ -82,10 +82,11 @@ jobs:
       run:
         shell: pwsh
     steps:
+      - name: Configure git LF line endings
+        run: git config --global core.autocrlf false
+
       - name: Checkout repository (LF line endings)
         uses: actions/checkout@v4
-        with:
-          autocrlf: false
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -150,16 +151,15 @@ jobs:
           if ($numVer -notmatch '^\d+\.\d+\.\d+') { $numVer = "0.2.0" }
           python packaging/package_release.py --target windows-x86_64 --version $ver --binary sofer.exe --stage-dir dist/win-stage
 
-          $iscc = Get-Command iscc.exe -ErrorAction SilentlyContinue
-          if (-not $iscc -and (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe")) {
-            $iscc = Get-Item "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
-          }
-          if (-not $iscc) {
+          $isccCmd = Get-Command iscc.exe -ErrorAction SilentlyContinue
+          $isccPath = if ($isccCmd) { $isccCmd.Source } elseif (Test-Path "C:\Program Files (x86)\Inno Setup 6\ISCC.exe") { "C:\Program Files (x86)\Inno Setup 6\ISCC.exe" } else { $null }
+          if (-not $isccPath) {
             choco install innosetup -y --no-progress
-            $iscc = Get-Item "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+            $isccPath = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
           }
+          if (-not (Test-Path $isccPath)) { throw "ISCC.exe not found at $isccPath" }
           $setupBase = "sofer-$ver-windows-x86_64-setup"
-          & $iscc.FullName "/DAppVersion=$numVer" "/DStageDir=..\dist\win-stage" "/DOutputDir=..\dist" "/DOutputBase=$setupBase" packaging/sofer.iss
+          & $isccPath "/DAppVersion=$numVer" "/DStageDir=..\dist\win-stage" "/DOutputDir=..\dist" "/DOutputBase=$setupBase" packaging/sofer.iss
           Get-Item "dist\$setupBase.exe"
 
       - name: Upload Windows release bundles

@@ -65,7 +65,7 @@
 - **Mixed-BiDi shaping in `text_box`:** A leading Hebrew character (e.g. Psalm 119 acrostic letter) inside an English string triggers RTL shaping on the run even with `Direction.LeftToRight`; KJV Psalm 119 strips leading raw Hebrew glyphs while keeping Latin acrostic stanza labels (`NUN.`, etc.).
 
 ## Next Step
-- Enable GitHub Pages (Source: GitHub Actions) in repository settings, register custom domain if desired, and push tag `v0.2.0` to publish Windows/macOS/Linux release artifacts.
+- Upload `dist/sofer-trailer-1080p60.mp4` via GitHub's README editor to add the Sofer inline trailer embed back to `README.md`.
 - Post-v0.2: Septuagint (LXX) pack, direct SWORD/USFM/PDF importers, code signing, and optional `app-tui/` terminal frontend.
 
 ## Key Paths

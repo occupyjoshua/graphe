@@ -122,7 +122,7 @@ Sofer - Offline Bible Study
 Quick start (Linux x86-64):
 1. Extract this archive anywhere.
 2. Run ./sofer (or ./sofer.sh to load the bundled libwgpu_native.so).
-   Optional: run ./install.sh to install to ~/.local/opt/sofer and add Sofer
+   Optional: run ./install.sh to install to ~/.local/share/sofer-app and add Sofer
    to your application launcher.
 3. Requires a Vulkan driver plus system Wayland/XCB, FreeType, HarfBuzz, and Fontconfig.
 4. All 28 resource packs (8 Bibles, interlinear, lexicon, cross-references,

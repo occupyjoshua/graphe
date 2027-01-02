@@ -22,4 +22,4 @@ python3 pack-builder/build_commentaries.py --download
 python3 pack-builder/build_extra_packs.py --download
 ```
 
-Built `.db` files are ignored by git; run `pack-builder/` to reproduce them locally from upstream public-domain / CC BY 4.0 sources.
+Built `.db` files are ignored by git; run `pack-builder/` to reproduce them locally from upstream public-domain, CC BY 4.0, and CC BY-SA 4.0 sources.
