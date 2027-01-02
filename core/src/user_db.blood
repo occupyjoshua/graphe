@@ -979,39 +979,62 @@ pub fn search_notes(db_path: str, query: str, limit: i64) -> Vec<UserNote> needs
     }
     defer db.close()
     let lim = if limit <= 0i64 { 6i64 } else { limit }
-    let escaped = q.replace("\"", "\"\"")
-    let fts_q = "\"${escaped}\"*"
-    let rs_opt: Option<bsqlite.RowSet> = match try db.query_params(
-        "SELECT rowid FROM notes_fts WHERE notes_fts MATCH ? LIMIT ?",
-        [bsqlite.OwnedVal.Text(std.bytes.of_str(fts_q)), bsqlite.OwnedVal.Int(lim)],
-    ) {
-        .Ok(rs) => .Some(move rs),
-        .Err(_) => .None,
-    }
-    if rs_opt is .Some(rs) {
-        for row in rs.rows {
-            if row.vals.len() < 1u64 { continue }
-            let nid = uval_i64(row.vals[0u64])
-            let nres = try db.query_params(
-                "SELECT id, verse_id, COALESCE(end_verse_id, verse_id), title, body FROM notes WHERE id = ? LIMIT 1",
-                [bsqlite.OwnedVal.Int(nid)],
-            )
-            if nres is .Ok(nrs) {
-                if !nrs.rows.is_empty() && nrs.rows[0u64].vals.len() >= 5u64 {
-                    let nr = nrs.rows[0u64]
-                    out.push(UserNote {
-                        id: uval_i64(nr.vals[0u64]),
-                        verse_id: uval_i64(nr.vals[1u64]),
-                        end_verse_id: uval_i64(nr.vals[2u64]),
-                        title: uval_str(nr.vals[3u64]),
-                        body: uval_str(nr.vals[4u64]),
-                    })
+    let note_ids: Vec<i64> = []
+    if !query_has_search_modifiers(q) {
+        let escaped = q.replace("\"", "\"\"")
+        let fts_q = "\"${escaped}\"*"
+        let qres = try db.query_params(
+            "SELECT rowid FROM notes_fts WHERE notes_fts MATCH ? LIMIT ?",
+            [bsqlite.OwnedVal.Text(std.bytes.of_str(fts_q)), bsqlite.OwnedVal.Int(lim)],
+        )
+        if qres is .Ok(rs) {
+            for row in rs.rows {
+                if !row.vals.is_empty() {
+                    note_ids.push(uval_i64(row.vals[0u64]))
                 }
             }
         }
+    } else {
+        let ast = parse_search_query(q)
+        if ast.root is .Some(root) {
+            if try_flatten_fts_and(ast, root) is .Some(fts_q) {
+                let qres = try db.query_params(
+                    "SELECT rowid FROM notes_fts WHERE notes_fts MATCH ? LIMIT ?",
+                    [bsqlite.OwnedVal.Text(std.bytes.of_str(fts_q)), bsqlite.OwnedVal.Int(lim)],
+                )
+                if qres is .Ok(rs) {
+                    for row in rs.rows {
+                        if !row.vals.is_empty() {
+                            note_ids.push(uval_i64(row.vals[0u64]))
+                        }
+                    }
+                }
+            } else {
+                note_ids = eval_fts_ast(mut db, "notes_fts", ast, root)
+            }
+        }
     }
-    // Fallback LIKE match for any notes saved before notes_fts existed
-    if out.is_empty() {
+    for nid in note_ids {
+        if out.len().to_i64() >= lim { break }
+        let nres = try db.query_params(
+            "SELECT id, verse_id, COALESCE(end_verse_id, verse_id), title, body FROM notes WHERE id = ? LIMIT 1",
+            [bsqlite.OwnedVal.Int(nid)],
+        )
+        if nres is .Ok(nrs) {
+            if !nrs.rows.is_empty() && nrs.rows[0u64].vals.len() >= 5u64 {
+                let nr = nrs.rows[0u64]
+                out.push(UserNote {
+                    id: uval_i64(nr.vals[0u64]),
+                    verse_id: uval_i64(nr.vals[1u64]),
+                    end_verse_id: uval_i64(nr.vals[2u64]),
+                    title: uval_str(nr.vals[3u64]),
+                    body: uval_str(nr.vals[4u64]),
+                })
+            }
+        }
+    }
+    // Fallback LIKE match for any notes saved before notes_fts existed (plain queries only)
+    if out.is_empty() && !query_has_search_modifiers(q) {
         let pat = "%${q}%"
         let lres = try db.query_params(
             "SELECT id, verse_id, COALESCE(end_verse_id, verse_id), title, body FROM notes WHERE title LIKE ? OR body LIKE ? ORDER BY id DESC LIMIT ?",

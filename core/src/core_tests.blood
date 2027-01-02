@@ -828,3 +828,93 @@ test "v0.2 defaults, markdown study export, and user_db backup" {
         assert std.sys.Fs.exists(bak_path)?
     }
 }
+
+test "boolean and modifier full-text search across Bible, dictionaries, and notes" {
+    provide { std.sys.Host } {
+        let db = "resources/bsb/pack.db"
+        // && and & (with or without surrounding spaces) find verses containing both words
+        let gt_hits = search_pack(db, "grace && truth", 50i64)?
+        assert !gt_hits.is_empty()
+        let saw_john114 = false
+        for h in gt_hits {
+            let lo = h.text.lower()
+            assert lo.contains("grace")
+            assert lo.contains("truth")
+            if h.verse_id == encode_verse_id(43u32, 1u32, 14u32) {
+                saw_john114 = true
+            }
+        }
+        assert saw_john114
+
+        let gt_tight = search_pack(db, "grace&&truth", 50i64)?
+        assert gt_tight.len() == gt_hits.len()
+
+        let gt_amp = search_pack(db, "grace & truth", 50i64)?
+        assert gt_amp.len() == gt_hits.len()
+
+        // Phrase + && + prefix wildcard
+        let begin_created = search_pack(db, "\"In the beginning\" && creat*", 20i64)?
+        assert !begin_created.is_empty()
+        assert begin_created[0u64].verse_id == encode_verse_id(1u32, 1u32, 1u32)
+
+        // Negation: -term and NOT term exclude matching verses
+        let no_truth = search_pack(db, "grace -truth", 30i64)?
+        assert !no_truth.is_empty()
+        for h in no_truth {
+            let lo = h.text.lower()
+            assert lo.contains("grace")
+            assert !lo.contains("truth")
+        }
+        let not_truth = search_pack(db, "grace NOT truth", 30i64)?
+        assert not_truth.len() == no_truth.len()
+
+        // Disjunction: || and OR with grouping (...) && ...
+        let or_hits = search_pack(db, "melchizedek || behemoth", 30i64)?
+        let saw_melch = false
+        let saw_behem = false
+        for h in or_hits {
+            let lo = h.text.lower()
+            if lo.contains("melchizedek") { saw_melch = true }
+            if lo.contains("behemoth") { saw_behem = true }
+        }
+        assert saw_melch && saw_behem
+
+        let grp_hits = search_pack(db, "(grace || mercy) && truth", 50i64)?
+        assert grp_hits.len() >= gt_hits.len()
+        for h in grp_hits {
+            let lo = h.text.lower()
+            assert lo.contains("truth")
+            assert lo.contains("grace") || lo.contains("mercy")
+        }
+
+        // Graceful live-typing recovery for trailing/dangling operators & empty syntax
+        let trailing_and = search_pack(db, "condemnation && ", 20i64)?
+        assert !trailing_and.is_empty()
+        let trailing_or = search_pack(db, "condemnation || ", 20i64)?
+        assert !trailing_or.is_empty()
+        let trailing_not = search_pack(db, "condemnation -", 20i64)?
+        assert !trailing_not.is_empty()
+        let only_ops = search_pack(db, "&& || -", 20i64)?
+        assert only_ops.is_empty()
+
+        // Notes boolean search (&& and -)
+        let tmp = std.r#test.TempDir.with_prefix("sofer-bool-notes-")?
+        defer { let _ = try tmp.close() }
+        let ndb = tmp.join("notes.db")?
+        save_verse_note(ndb, encode_verse_id(43u32, 1u32, 14u32), "Incarnation", "Full of grace and truth.")?
+        save_verse_note(ndb, encode_verse_id(45u32, 8u32, 1u32), "Justification", "Grace without condemnation.")?
+        let n_and = search_notes(ndb, "grace && truth", 10i64)
+        assert n_and.len() == 1u64
+        assert n_and[0u64].verse_id == encode_verse_id(43u32, 1u32, 14u32)
+        let n_not = search_notes(ndb, "grace -truth", 10i64)
+        assert n_not.len() == 1u64
+        assert n_not[0u64].verse_id == encode_verse_id(45u32, 8u32, 1u32)
+
+        // Dictionaries boolean search (&&)
+        if std.sys.Fs.exists("resources/tyndale-dict/pack.db") ?? false {
+            let real_packs = discover_packs("resources")
+            let d_and = search_dictionaries(real_packs, "tyndale-dict", "covenant && sacrifice", 5i64)
+            assert !d_and.is_empty()
+        }
+    }
+}

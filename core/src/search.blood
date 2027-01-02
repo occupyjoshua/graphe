@@ -1,0 +1,481 @@
+namespace sofer_core
+
+// ============================================================================
+// BOOLEAN / MODIFIER FULL-TEXT SEARCH QUERY PARSER & EVALUATOR
+// ============================================================================
+// Supports:
+//   - Implicit space AND, explicit `&&`, `&`, `AND`, `+term`
+//   - Disjunction: `||`, `|`, `OR`
+//   - Exclusion / negation: `-term`, `!term`, `NOT term`, `-"phrase"`, `-(...)`
+//   - Exact phrases `"..."`, prefix wildcards `word*` / `"phrase"*`, grouping `(...)`
+//   - Graceful live-typing recovery for trailing operators and unclosed quotes/parens
+//   - Fast path: pure-conjunction queries flatten into a single native bsqlite FTS5 query
+
+priv enum SearchTok {
+    Term(str)
+    AndOp
+    OrOp
+    NotOp
+    PlusOp
+    LParen
+    RParen
+}
+
+priv enum QueryNode {
+    Term(str)
+    And { left: u64, right: u64 }
+    Or { left: u64, right: u64 }
+    Not { inner: u64 }
+}
+
+pub struct SearchQueryAst {
+    priv nodes: Vec<QueryNode>
+    pub root: Option<u64>
+}
+
+priv fn is_ws_byte(b: u8) -> bool {
+    b == 32u8 || b == 9u8 || b == 10u8 || b == 13u8
+}
+
+priv fn is_fts_bare_byte(b: u8) -> bool {
+    (b >= 97u8 && b <= 122u8) || (b >= 65u8 && b <= 90u8) || (b >= 48u8 && b <= 57u8) || b == 95u8 || b >= 128u8
+}
+
+priv fn has_searchable_char(s: str) -> bool {
+    for i in 0u64..s.len() {
+        let b = s.byte(i)
+        if is_fts_bare_byte(b) {
+            return true
+        }
+    }
+    false
+}
+
+priv fn is_bare_stop_byte(b: u8) -> bool {
+    is_ws_byte(b)
+        || b == 40u8   // '('
+        || b == 41u8   // ')'
+        || b == 34u8   // '"'
+        || b == 38u8   // '&'
+        || b == 124u8  // '|'
+        || b == 33u8   // '!'
+        || b == 43u8   // '+'
+        || b == 42u8   // '*'
+}
+
+priv fn quote_fts_atom(raw: str, prefix: bool) -> str {
+    let escaped = raw.replace("\"", "\"\"")
+    if prefix { "\"${escaped}\"*" } else { "\"${escaped}\"" }
+}
+
+priv fn format_bare_fts_atom(raw: str, prefix: bool) -> str {
+    let all_bare = for i in 0u64..raw.len() {
+        if !is_fts_bare_byte(raw.byte(i)) {
+            break false
+        }
+    } else {
+        true
+    }
+    let reserved = raw == "AND" || raw == "OR" || raw == "NOT" || raw == "NEAR"
+    if all_bare && !reserved {
+        if prefix { "${raw}*" } else { raw.clone() }
+    } else {
+        quote_fts_atom(raw, prefix)
+    }
+}
+
+priv fn tokenize_search_query(raw: str) -> Vec<SearchTok> {
+    let toks: Vec<SearchTok> = []
+    let n = raw.len()
+    let i: u64 = 0u64
+    while i < n {
+        while i < n && is_ws_byte(raw.byte(i)) {
+            i = i + 1u64
+        }
+        if i >= n { break }
+        let b = raw.byte(i)
+        if b == 40u8 { // '('
+            toks.push(.LParen)
+            i = i + 1u64
+        } else if b == 41u8 { // ')'
+            toks.push(.RParen)
+            i = i + 1u64
+        } else if b == 38u8 { // '&' or '&&'
+            if i + 1u64 < n && raw.byte(i + 1u64) == 38u8 {
+                i = i + 2u64
+            } else {
+                i = i + 1u64
+            }
+            toks.push(.AndOp)
+        } else if b == 124u8 { // '|' or '||'
+            if i + 1u64 < n && raw.byte(i + 1u64) == 124u8 {
+                i = i + 2u64
+            } else {
+                i = i + 1u64
+            }
+            toks.push(.OrOp)
+        } else if b == 33u8 || b == 45u8 { // '!' or leading '-'
+            toks.push(.NotOp)
+            i = i + 1u64
+        } else if b == 43u8 { // '+'
+            toks.push(.PlusOp)
+            i = i + 1u64
+        } else if b == 42u8 { // stray leading '*'
+            i = i + 1u64
+        } else if b == 34u8 { // '"' quoted phrase
+            i = i + 1u64
+            let buf = std.bytes.Bytes.new()
+            while i < n {
+                let c = raw.byte(i)
+                if c == 34u8 {
+                    if i + 1u64 < n && raw.byte(i + 1u64) == 34u8 {
+                        buf.push_byte(34u8)
+                        i = i + 2u64
+                    } else {
+                        i = i + 1u64
+                        break
+                    }
+                } else {
+                    buf.push_byte(c)
+                    i = i + 1u64
+                }
+            }
+            let prefix = false
+            if i < n && raw.byte(i) == 42u8 {
+                prefix = true
+                i = i + 1u64
+                while i < n && raw.byte(i) == 42u8 { i = i + 1u64 }
+            }
+            let phrase = buf.to_str() ?? ""
+            if has_searchable_char(phrase) {
+                toks.push(.Term(quote_fts_atom(phrase, prefix)))
+            }
+        } else {
+            let start = i
+            while i < n && !is_bare_stop_byte(raw.byte(i)) {
+                i = i + 1u64
+            }
+            let word = raw[start..i].clone()
+            let prefix = false
+            if i < n && raw.byte(i) == 42u8 {
+                prefix = true
+                i = i + 1u64
+                while i < n && raw.byte(i) == 42u8 { i = i + 1u64 }
+            }
+            if !prefix && word == "AND" {
+                toks.push(.AndOp)
+            } else if !prefix && word == "OR" {
+                toks.push(.OrOp)
+            } else if !prefix && word == "NOT" {
+                toks.push(.NotOp)
+            } else if has_searchable_char(word) {
+                toks.push(.Term(format_bare_fts_atom(word, prefix)))
+            }
+        }
+    }
+    toks
+}
+
+priv struct QueryParser {
+    toks: Vec<SearchTok>
+    pos: u64
+    nodes: Vec<QueryNode>
+}
+
+priv fn QueryParser.push_node(mut p: QueryParser, move node: QueryNode) -> u64 {
+    let id = p.nodes.len()
+    p.nodes.push(move node)
+    id
+}
+
+priv fn QueryParser.parse_or(mut p: QueryParser) -> Option<u64> {
+    // Skip any leading stray binary operators
+    while p.pos < p.toks.len() {
+        match p.toks[p.pos] {
+            .AndOp | .OrOp => p.pos = p.pos + 1u64,
+            _ => break,
+        }
+    }
+    let lhs_opt = p.parse_and()
+    let cur = match lhs_opt {
+        .Some(id) => id,
+        .None => return .None,
+    }
+    while p.pos < p.toks.len() {
+        if !(p.toks[p.pos] is .OrOp) {
+            break
+        }
+        while p.pos < p.toks.len() {
+            match p.toks[p.pos] {
+                .OrOp | .AndOp => p.pos = p.pos + 1u64,
+                _ => break,
+            }
+        }
+        match p.parse_and() {
+            .Some(rhs) => cur = p.push_node(.Or { left: cur, right: rhs }),
+            .None => break,
+        }
+    }
+    .Some(cur)
+}
+
+priv fn QueryParser.parse_and(mut p: QueryParser) -> Option<u64> {
+    let lhs_opt = p.parse_unary()
+    let cur = match lhs_opt {
+        .Some(id) => id,
+        .None => return .None,
+    }
+    while p.pos < p.toks.len() {
+        match p.toks[p.pos] {
+            .OrOp | .RParen => break,
+            .AndOp => {
+                while p.pos < p.toks.len() && (p.toks[p.pos] is .AndOp) {
+                    p.pos = p.pos + 1u64
+                }
+                match p.parse_unary() {
+                    .Some(rhs) => cur = p.push_node(.And { left: cur, right: rhs }),
+                    .None => break,
+                }
+            },
+            _ => {
+                // Implicit space-separated AND
+                match p.parse_unary() {
+                    .Some(rhs) => cur = p.push_node(.And { left: cur, right: rhs }),
+                    .None => break,
+                }
+            },
+        }
+    }
+    .Some(cur)
+}
+
+priv fn QueryParser.parse_unary(mut p: QueryParser) -> Option<u64> {
+    while p.pos < p.toks.len() && (p.toks[p.pos] is .PlusOp) {
+        p.pos = p.pos + 1u64
+    }
+    if p.pos >= p.toks.len() {
+        return .None
+    }
+    if p.toks[p.pos] is .NotOp {
+        p.pos = p.pos + 1u64
+        match p.parse_unary() {
+            .Some(inner) => {
+                // Simplify double negation: NOT (NOT x) => x
+                if p.nodes[inner] is .Not { inner: orig } {
+                    return .Some(orig)
+                }
+                return .Some(p.push_node(.Not { inner }))
+            },
+            .None => return .None,
+        }
+    }
+    p.parse_atom()
+}
+
+priv fn QueryParser.parse_atom(mut p: QueryParser) -> Option<u64> {
+    if p.pos >= p.toks.len() {
+        return .None
+    }
+    match p.toks[p.pos] {
+        .Term(atom) => {
+            p.pos = p.pos + 1u64
+            .Some(p.push_node(.Term(atom.clone())))
+        },
+        .LParen => {
+            p.pos = p.pos + 1u64
+            let inner = p.parse_or()
+            if p.pos < p.toks.len() && (p.toks[p.pos] is .RParen) {
+                p.pos = p.pos + 1u64
+            }
+            inner
+        },
+        _ => .None,
+    }
+}
+
+pub fn parse_search_query(raw: str) -> SearchQueryAst {
+    let toks = tokenize_search_query(raw)
+    if toks.is_empty() {
+        return SearchQueryAst { nodes: [], root: .None }
+    }
+    let parser = QueryParser { toks: move toks, pos: 0u64, nodes: [] }
+    let root: Option<u64> = .None
+    // Loop handles stray closing parens at top level by combining remaining chunks with AND
+    while parser.pos < parser.toks.len() {
+        while parser.pos < parser.toks.len() {
+            match parser.toks[parser.pos] {
+                .RParen | .AndOp | .OrOp => parser.pos = parser.pos + 1u64,
+                _ => break,
+            }
+        }
+        if parser.pos >= parser.toks.len() { break }
+        let before = parser.pos
+        match parser.parse_or() {
+            .Some(chunk) => {
+                root = match root {
+                    .None => .Some(chunk),
+                    .Some(prev) => .Some(parser.push_node(.And { left: prev, right: chunk })),
+                }
+            },
+            .None => {
+                if parser.pos == before {
+                    parser.pos = parser.pos + 1u64
+                }
+            },
+        }
+    }
+    SearchQueryAst { nodes: move parser.nodes, root }
+}
+
+pub fn try_flatten_fts_and(ast: SearchQueryAst, idx: u64) -> Option<str> {
+    match ast.nodes[idx] {
+        .Term(atom) => .Some(atom.clone()),
+        .And { left, right } => {
+            let .Some(l) = try_flatten_fts_and(ast, left) else { return .None }
+            let .Some(r) = try_flatten_fts_and(ast, right) else { return .None }
+            .Some("${l} AND ${r}")
+        },
+        .Or { .. } => .None,
+        .Not { .. } => .None,
+    }
+}
+
+pub fn query_has_search_modifiers(raw: str) -> bool {
+    let t = raw.trim()
+    for i in 0u64..t.len() {
+        let b = t.byte(i)
+        if b == 32u8 || b == 34u8 || b == 38u8 || b == 124u8 || b == 33u8 || b == 43u8 || b == 40u8 || b == 41u8 || b == 42u8 {
+            return true
+        }
+        if b == 45u8 && i == 0u64 {
+            return true
+        }
+    }
+    false
+}
+
+priv fn sorted_intersect(a: Vec<i64>, b: Vec<i64>) -> Vec<i64> {
+    let out: Vec<i64> = []
+    let i: u64 = 0u64
+    let j: u64 = 0u64
+    while i < a.len() && j < b.len() {
+        let va = a[i]
+        let vb = b[j]
+        if va == vb {
+            out.push(va)
+            i = i + 1u64
+            j = j + 1u64
+        } else if va < vb {
+            i = i + 1u64
+        } else {
+            j = j + 1u64
+        }
+    }
+    out
+}
+
+priv fn sorted_union(a: Vec<i64>, b: Vec<i64>) -> Vec<i64> {
+    let out = Vec.with_capacity<i64>(a.len() + b.len())
+    let i: u64 = 0u64
+    let j: u64 = 0u64
+    while i < a.len() && j < b.len() {
+        let va = a[i]
+        let vb = b[j]
+        if va == vb {
+            out.push(va)
+            i = i + 1u64
+            j = j + 1u64
+        } else if va < vb {
+            out.push(va)
+            i = i + 1u64
+        } else {
+            out.push(vb)
+            j = j + 1u64
+        }
+    }
+    while i < a.len() {
+        out.push(a[i])
+        i = i + 1u64
+    }
+    while j < b.len() {
+        out.push(b[j])
+        j = j + 1u64
+    }
+    out
+}
+
+priv fn sorted_diff(a: Vec<i64>, b: Vec<i64>) -> Vec<i64> {
+    let out: Vec<i64> = []
+    let i: u64 = 0u64
+    let j: u64 = 0u64
+    while i < a.len() && j < b.len() {
+        let va = a[i]
+        let vb = b[j]
+        if va == vb {
+            i = i + 1u64
+            j = j + 1u64
+        } else if va < vb {
+            out.push(va)
+            i = i + 1u64
+        } else {
+            j = j + 1u64
+        }
+    }
+    while i < a.len() {
+        out.push(a[i])
+        i = i + 1u64
+    }
+    out
+}
+
+priv fn fts_query_rowids(mut db: bsqlite.Database, fts_table: str, fts_expr: str) -> Vec<i64> needs { std.sys.Fs } {
+    let sql = "SELECT rowid FROM ${fts_table} WHERE ${fts_table} MATCH ? ORDER BY rowid ASC"
+    let rs_res = try db.query_params(
+        sql,
+        [bsqlite.OwnedVal.Text(std.bytes.of_str(fts_expr))],
+    )
+    let out: Vec<i64> = []
+    if rs_res is .Ok(rs) {
+        for row in rs.rows {
+            if !row.vals.is_empty() {
+                if row.vals[0u64] is .Int(id) {
+                    out.push(id)
+                }
+            }
+        }
+    }
+    out
+}
+
+pub fn eval_fts_ast(mut db: bsqlite.Database, fts_table: str, ast: SearchQueryAst, idx: u64) -> Vec<i64> needs { std.sys.Fs } {
+    if try_flatten_fts_and(ast, idx) is .Some(flat) {
+        return fts_query_rowids(mut db, fts_table, flat)
+    }
+    match ast.nodes[idx] {
+        .Term(atom) => fts_query_rowids(mut db, fts_table, atom),
+        .Or { left, right } => {
+            let a = eval_fts_ast(mut db, fts_table, ast, left)
+            let b = eval_fts_ast(mut db, fts_table, ast, right)
+            sorted_union(a, b)
+        },
+        .And { left, right } => {
+            if ast.nodes[right] is .Not { inner } {
+                let a = eval_fts_ast(mut db, fts_table, ast, left)
+                if a.is_empty() { return [] }
+                let b = eval_fts_ast(mut db, fts_table, ast, inner)
+                return sorted_diff(a, b)
+            }
+            if ast.nodes[left] is .Not { inner } {
+                let b = eval_fts_ast(mut db, fts_table, ast, right)
+                if b.is_empty() { return [] }
+                let a = eval_fts_ast(mut db, fts_table, ast, inner)
+                return sorted_diff(b, a)
+            }
+            let a = eval_fts_ast(mut db, fts_table, ast, left)
+            if a.is_empty() { return [] }
+            let b = eval_fts_ast(mut db, fts_table, ast, right)
+            sorted_intersect(a, b)
+        },
+        .Not { .. } => [],
+    }
+}

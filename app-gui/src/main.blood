@@ -1641,6 +1641,7 @@ priv fn execute_jump_or_search(mut s: AppState, raw: str) needs { std.sys.Fs } {
             s.palette_query = ""
             s.palette_hits = []
             s.palette_lex_hits = []
+            s.palette_dict_hits = []
             s.palette_note_hits = []
             persist_workspace(mut s)
         },
@@ -1654,6 +1655,7 @@ priv fn execute_jump_or_search(mut s: AppState, raw: str) needs { std.sys.Fs } {
             s.palette_query = ""
             s.palette_hits = []
             s.palette_lex_hits = []
+            s.palette_dict_hits = []
             s.palette_note_hits = []
             persist_workspace(mut s)
         },
@@ -5622,6 +5624,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             s.palette_sel = 0u64
             s.palette_hits = []
             s.palette_lex_hits = []
+            s.palette_dict_hits = []
             s.palette_note_hits = []
         },
         .SelectVerse(vid) => {
@@ -6017,6 +6020,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
             s.palette_query = ""
             s.palette_hits = []
             s.palette_lex_hits = []
+            s.palette_dict_hits = []
             s.palette_note_hits = []
             if s.layout is .Focus { s.layout = .Inspector }
             persist_workspace(mut s)
@@ -6228,6 +6232,7 @@ priv fn on(mut s: AppState, move msg: Msg, mut cmds: ui.Cmds<Msg>) needs { std.s
                 s.palette_sel = 0u64
                 s.palette_hits = []
                 s.palette_lex_hits = []
+                s.palette_dict_hits = []
                 s.palette_note_hits = []
             } else if s.note_body_focused {
                 s.note_body_focused = false
@@ -7575,5 +7580,50 @@ test "audit UI regressions: modal click bubbling, slash in import, note editor k
         let occ_next_vid = s.active_vid
         on(mut s, Msg.StepWordOccurrence(-1i32), mut c_ws)
         assert s.active_vid != occ_next_vid
+
+        // 25. Ctrl+K prioritizes Bible search + Bible verses over dictionary definitions & supports boolean modifiers
+        on(mut s, Msg.OpenPalette, mut c_ws)
+        on(mut s, Msg.PaletteInput("word"), mut c_ws)
+        assert !s.palette_hits.is_empty()
+        let word_rows = build_palette_rows(s)
+        assert word_rows.len() >= 2u64
+        assert word_rows[0u64].action is .SearchText(_)
+        assert word_rows[1u64].action is .OpenHit { .. }
+        if !s.palette_dict_hits.is_empty() {
+            let first_hit_idx: u64 = 9999u64
+            let first_dict_idx: u64 = 9999u64
+            for ri in 0u64..word_rows.len() {
+                if first_hit_idx == 9999u64 && (word_rows[ri].action is .OpenHit { .. }) {
+                    first_hit_idx = ri
+                }
+                if first_dict_idx == 9999u64 && (word_rows[ri].action is .OpenDictEntry { .. }) {
+                    first_dict_idx = ri
+                }
+            }
+            assert first_hit_idx < first_dict_idx
+        }
+        // Submitting "grace && truth" runs boolean search in Search tab with verses containing both words
+        on(mut s, Msg.PaletteInput("grace && truth"), mut c_ws)
+        assert !s.palette_hits.is_empty()
+        let gt_rows = build_palette_rows(s)
+        assert gt_rows[0u64].action is .SearchText(_)
+        assert gt_rows[1u64].action is .OpenHit { .. }
+        on(mut s, Msg.PaletteSubmit, mut c_ws)
+        assert s.inspector_tab is .Search
+        assert !s.search_hits.is_empty()
+        let saw_john114 = false
+        for sh_hit in s.search_hits {
+            if sh_hit.verse_id == sofer_core.encode_verse_id(43u32, 1u32, 14u32) {
+                saw_john114 = true
+            }
+        }
+        assert saw_john114
+        // Mid-word substring ("men" inside "commentary") must not hijack Bible search
+        on(mut s, Msg.OpenPalette, mut c_ws)
+        on(mut s, Msg.PaletteInput("men"), mut c_ws)
+        let men_rows = build_palette_rows(s)
+        assert !men_rows.is_empty()
+        assert men_rows[0u64].action is .SearchText(_)
+        on(mut s, Msg.CloseOverlay, mut c_ws)
     }
 }

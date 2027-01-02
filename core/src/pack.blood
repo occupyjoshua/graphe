@@ -186,48 +186,75 @@ pub fn BiblePack.passage(mut p: BiblePack, r: PassageRef) -> Vec<Verse> needs { 
     }
 }
 
-priv fn quote_fts_literal(raw: str) -> str {
-    let escaped = raw.replace("\"", "\"\"")
-    "\"${escaped}\""
-}
-
 pub fn BiblePack.search(mut p: BiblePack, query: str, limit: i64) -> Vec<SearchHit> needs { std.sys.Fs } fails { PackError } {
     let trimmed = query.trim()
     if trimmed.is_empty() {
         return []
     }
     let lim = if limit <= 0i64 { 50i64 } else { limit }
-    let sql = "SELECT rowid, text FROM verses_fts WHERE verses_fts MATCH ? ORDER BY rowid ASC LIMIT ?"
-    let rs = try {
-        p.db.query_params(
-            sql,
-            [bsqlite.OwnedVal.Text(std.bytes.of_str(trimmed)), bsqlite.OwnedVal.Int(lim)],
-        )?
-    } catch {
-        _ => {
-            // Fall back to quoted literal search if raw user input has FTS5 syntax chars
-            let safe = quote_fts_literal(trimmed)
-            try {
-                p.db.query_params(
-                    sql,
-                    [bsqlite.OwnedVal.Text(std.bytes.of_str(safe)), bsqlite.OwnedVal.Int(lim)],
-                )?
-            } catch { e => fail .Sql(e) }
-        },
+    let ast = parse_search_query(trimmed)
+    let .Some(root) = ast.root else {
+        return []
     }
-    let out = Vec.with_capacity<SearchHit>(rs.rows.len())
-    for row in rs.rows {
-        if row.vals.len() < 2u64 {
-            fail .MalformedData
+
+    if try_flatten_fts_and(ast, root) is .Some(fts_q) {
+        let sql = "SELECT rowid, text FROM verses_fts WHERE verses_fts MATCH ? ORDER BY rowid ASC LIMIT ?"
+        let rs = try {
+            p.db.query_params(
+                sql,
+                [bsqlite.OwnedVal.Text(std.bytes.of_str(fts_q)), bsqlite.OwnedVal.Int(lim)],
+            )?
+        } catch {
+            e => fail .Sql(e),
         }
-        let verse_id = val_to_i64(row.vals[0u64])?
+        let out = Vec.with_capacity<SearchHit>(rs.rows.len())
+        for row in rs.rows {
+            if row.vals.len() < 2u64 {
+                fail .MalformedData
+            }
+            let verse_id = val_to_i64(row.vals[0u64])?
+            let dec = decode_verse_id(verse_id)
+            let book_name = match book_by_id(dec.book_id) {
+                .Some(b) => b.name,
+                .None => "Unknown",
+            }
+            let ref_label = "${book_name} ${dec.chapter}:${dec.verse}"
+            let text = val_to_str(row.vals[1u64])?
+            out.push(SearchHit {
+                verse_id,
+                book_id: dec.book_id,
+                chapter: dec.chapter,
+                verse: dec.verse,
+                ref_label,
+                text,
+            })
+        }
+        return out
+    }
+
+    let ids = eval_fts_ast(mut p.db, "verses_fts", ast, root)
+    let take_n = std.num.min(ids.len(), lim.to_u64())
+    let out = Vec.with_capacity<SearchHit>(take_n)
+    for i in 0u64..take_n {
+        let verse_id = ids[i]
+        let vres = try {
+            p.db.query_params(
+                "SELECT text FROM verses WHERE verse_id = ? LIMIT 1",
+                [bsqlite.OwnedVal.Int(verse_id)],
+            )?
+        } catch {
+            e => fail .Sql(e),
+        }
+        if vres.rows.is_empty() || vres.rows[0u64].vals.is_empty() {
+            continue
+        }
         let dec = decode_verse_id(verse_id)
         let book_name = match book_by_id(dec.book_id) {
             .Some(b) => b.name,
             .None => "Unknown",
         }
         let ref_label = "${book_name} ${dec.chapter}:${dec.verse}"
-        let text = val_to_str(row.vals[1u64])?
+        let text = val_to_str(vres.rows[0u64].vals[0u64])?
         out.push(SearchHit {
             verse_id,
             book_id: dec.book_id,

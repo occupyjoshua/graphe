@@ -1244,11 +1244,6 @@ priv fn ascii_lower_trim(raw: str) -> str {
     buf.to_str() ?? ""
 }
 
-priv fn quote_dict_fts(raw: str) -> str {
-    let escaped = raw.replace("\"", "\"\"")
-    "\"${escaped}\""
-}
-
 pub fn search_dictionary_pack(p: PackEntry, query: str, limit: i64) -> Vec<DictHit> needs { std.sys.Fs } {
     let out: Vec<DictHit> = []
     let q_norm = ascii_lower_trim(query)
@@ -1297,30 +1292,27 @@ pub fn search_dictionary_pack(p: PackEntry, query: str, limit: i64) -> Vec<DictH
 
     if out.len().to_i64() < lim {
         let rem = lim - out.len().to_i64()
-        let fts_sql = "SELECT rowid FROM entries_fts WHERE entries_fts MATCH ? LIMIT ?"
-        let raw_q = query.trim()
-        let fres = try db.query_params(
-            fts_sql,
-            [bsqlite.OwnedVal.Text(std.bytes.of_str(raw_q)), bsqlite.OwnedVal.Int(rem + 6i64)],
-        )
-        let fts_rows: Option<bsqlite.RowSet> = match move fres {
-            .Ok(rs) => .Some(move rs),
-            .Err(_) => {
-                let safe = quote_dict_fts(raw_q)
-                match try db.query_params(
+        let ast = parse_search_query(query.trim())
+        if ast.root is .Some(root) {
+            let fts_ids: Vec<i64> = []
+            if try_flatten_fts_and(ast, root) is .Some(fts_q) {
+                let fts_sql = "SELECT rowid FROM entries_fts WHERE entries_fts MATCH ? LIMIT ?"
+                let fres = try db.query_params(
                     fts_sql,
-                    [bsqlite.OwnedVal.Text(std.bytes.of_str(safe)), bsqlite.OwnedVal.Int(rem + 6i64)],
-                ) {
-                    .Ok(rs2) => .Some(move rs2),
-                    .Err(_) => .None,
+                    [bsqlite.OwnedVal.Text(std.bytes.of_str(fts_q)), bsqlite.OwnedVal.Int(rem + 6i64)],
+                )
+                if fres is .Ok(frs) {
+                    for frow in frs.rows {
+                        if !frow.vals.is_empty() {
+                            fts_ids.push(cell_i64(frow.vals[0u64]))
+                        }
+                    }
                 }
-            },
-        }
-        if fts_rows is .Some(frs) {
-            for frow in frs.rows {
+            } else {
+                fts_ids = eval_fts_ast(mut db, "entries_fts", ast, root)
+            }
+            for eid in fts_ids {
                 if out.len().to_i64() >= lim { break }
-                if frow.vals.is_empty() { continue }
-                let eid = cell_i64(frow.vals[0u64])
                 if seen.lookup(eid) ?? false { continue }
                 seen.insert(eid, true)
                 let eres = try db.query_params(
