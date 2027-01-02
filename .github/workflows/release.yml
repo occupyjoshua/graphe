@@ -238,6 +238,7 @@ jobs:
     runs-on: ubuntu-24.04
     env:
       BLOOD_CPU: "generic"
+      BLOOD_CC: "clang-19"
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -260,9 +261,13 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y \
-            clang lld patchelf unzip \
+            clang-19 lld-19 patchelf unzip \
             libwayland-dev libxkbcommon-dev libxcb1-dev libxcb-randr0-dev \
             libharfbuzz-dev libfontconfig1-dev libfreetype-dev libdbus-1-dev
+          sudo ln -sf /usr/bin/clang-19 /usr/local/bin/clang
+          sudo ln -sf /usr/bin/lld-19 /usr/local/bin/lld
+          sudo ln -sf /usr/bin/ld.lld-19 /usr/local/bin/ld.lld
+          clang --version
 
       - name: Install wgpu-native ${{ env.WGPU_VERSION }}
         run: |
